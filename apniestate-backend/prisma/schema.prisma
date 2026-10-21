@@ -2004,6 +2004,12 @@ model Company {
   finance_dues     FinanceDue[]
   due_payments     DuePayment[]
 
+  // HRM relations
+  hrm_employees    HrmEmployee[]
+  hrm_attendances  HrmAttendance[]
+  hrm_leaves       HrmLeave[]
+  hrm_salaries     HrmSalary[]
+
   subscriptions   Subscription[]
 
   @@map("companies")
@@ -2685,5 +2691,94 @@ model SubContractorTask {
   @@index([assignment_id], name: "idx_sc_task_assignment")
   @@index([status], name: "idx_sc_task_status")
   @@map("sub_contractor_tasks")
+}
+
+// ─── HRM Models ──────────────────────────────────────────
+
+model HrmEmployee {
+  id             String          @id @default(cuid())
+  company_id     String
+  name           String
+  phone          String?
+  designation    String?
+  joining_date   DateTime        @db.Date
+  monthly_salary Float           @default(0)
+  status         String          @default("ACTIVE") // ACTIVE | INACTIVE
+  created_at     DateTime        @default(now())
+  updated_at     DateTime        @updatedAt
+
+  company     Company         @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  attendances HrmAttendance[]
+  leaves      HrmLeave[]
+  salaries    HrmSalary[]
+
+  @@index([company_id], name: "idx_hrm_employee_company_id")
+  @@index([status], name: "idx_hrm_employee_status")
+  @@map("hrm_employees")
+}
+
+model HrmAttendance {
+  id          String      @id @default(cuid())
+  company_id  String
+  employee_id String
+  date        DateTime    @db.Date
+  status      String      // PRESENT | ABSENT | HALF_DAY
+  notes       String?
+  created_at  DateTime    @default(now())
+  updated_at  DateTime    @updatedAt
+
+  company  Company     @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  employee HrmEmployee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@unique([employee_id, date], name: "uq_hrm_attendance_employee_date")
+  @@index([company_id, date], name: "idx_hrm_attendance_company_date")
+  @@index([employee_id], name: "idx_hrm_attendance_employee_id")
+  @@map("hrm_attendances")
+}
+
+model HrmLeave {
+  id          String      @id @default(cuid())
+  company_id  String
+  employee_id String
+  leave_date  DateTime    @db.Date
+  leave_type  String      // Casual Leave | Sick Leave | Other
+  reason      String?
+  status      String      @default("PENDING") // PENDING | APPROVED | REJECTED
+  action_by   String?
+  action_at   DateTime?
+  created_at  DateTime    @default(now())
+  updated_at  DateTime    @updatedAt
+
+  company  Company     @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  employee HrmEmployee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@index([company_id], name: "idx_hrm_leave_company_id")
+  @@index([employee_id], name: "idx_hrm_leave_employee_id")
+  @@index([status], name: "idx_hrm_leave_status")
+  @@map("hrm_leaves")
+}
+
+model HrmSalary {
+  id             String      @id @default(cuid())
+  company_id     String
+  employee_id    String
+  payroll_month  String      // "YYYY-MM" format e.g. "2026-10"
+  monthly_salary Float
+  deduction      Float       @default(0)
+  advance        Float       @default(0) // Advance Recovery
+  final_payable  Float
+  payment_status String      @default("PENDING") // PAID | PENDING
+  paid_at        DateTime?
+  notes          String?
+  created_at     DateTime    @default(now())
+  updated_at     DateTime    @updatedAt
+
+  company  Company     @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  employee HrmEmployee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@unique([employee_id, payroll_month], name: "uq_hrm_salary_employee_month")
+  @@index([company_id, payroll_month], name: "idx_hrm_salary_company_month")
+  @@index([employee_id], name: "idx_hrm_salary_employee_id")
+  @@map("hrm_salaries")
 }
 

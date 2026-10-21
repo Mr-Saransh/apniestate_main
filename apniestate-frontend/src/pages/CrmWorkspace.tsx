@@ -37,6 +37,7 @@ import AddActivityModal from '@/components/crm/AddActivityModal';
 import AddPropertyModal from '@/components/crm/AddPropertyModal';
 import SharePropertyModal from '@/components/crm/SharePropertyModal';
 import ImportLeadsModal from '@/components/crm/ImportLeadsModal';
+import HrmWorkspaceTab from '@/components/crm/hrm/HrmWorkspaceTab';
 
 type CrmTab =
   | 'overview'
@@ -48,6 +49,11 @@ type CrmTab =
   | 'properties'
   | 'channel-partners'
   | 'team'
+  | 'hrm'
+  | 'hrm-employees'
+  | 'hrm-attendance'
+  | 'hrm-leave'
+  | 'hrm-salary'
   | 'reports'
   | 'settings'
   | 'deals';
@@ -63,7 +69,10 @@ export default function CrmWorkspace() {
   if (rawTab === 'deals') rawTab = 'customers';
 
   // Role tab authorization check
-  if (crmRole === 'TELECALLER' && ['team', 'reports', 'settings', 'customers', 'properties'].includes(rawTab)) {
+  if (
+    crmRole === 'TELECALLER' &&
+    ['team', 'reports', 'settings', 'customers', 'properties', 'hrm', 'hrm-employees', 'hrm-attendance', 'hrm-leave', 'hrm-salary'].includes(rawTab)
+  ) {
     if (rawTab === 'customers') {
       // Allow deals view under personal workspace
     } else {
@@ -367,6 +376,10 @@ export default function CrmWorkspace() {
             handleTabChange('leads');
           }}
         />
+      )}
+
+      {(tab === 'hrm' || tab.startsWith('hrm-')) && (
+        <HrmWorkspaceTab />
       )}
 
       {tab === 'reports' && (

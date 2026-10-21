@@ -151,6 +151,11 @@ export default function App() {
                       <Route path="/crm-properties" element={<Navigate to="/crm?tab=properties" replace />} />
                       <Route path="/channel-partners" element={<Navigate to="/crm?tab=channel-partners" replace />} />
                       <Route path="/crm-channel-partners" element={<Navigate to="/crm?tab=channel-partners" replace />} />
+                      <Route path="/hrm" element={<Navigate to="/crm?tab=hrm-employees" replace />} />
+                      <Route path="/hrm/employees" element={<Navigate to="/crm?tab=hrm-employees" replace />} />
+                      <Route path="/hrm/attendance" element={<Navigate to="/crm?tab=hrm-attendance" replace />} />
+                      <Route path="/hrm/leave" element={<Navigate to="/crm?tab=hrm-leave" replace />} />
+                      <Route path="/hrm/salary" element={<Navigate to="/crm?tab=hrm-salary" replace />} />
 
                       <Route element={<RouteGuard permission="projects.read" />}>
                         <Route path="/projects" element={<ProjectsPage />} />

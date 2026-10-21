@@ -1,5 +1,5 @@
-import { prisma } from "@/lib/prisma";
-import type { JWTPayload, Role } from "@/types";
+import { prisma } from "../../lib/prisma";
+import type { JWTPayload, Role } from "../../types";
 
 export type CrmCapability =
   | "CRM_VIEW_ALL_LEADS"

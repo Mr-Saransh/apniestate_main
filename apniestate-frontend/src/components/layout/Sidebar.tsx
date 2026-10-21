@@ -10,13 +10,22 @@ import {
   BarChart2, FileSpreadsheet, Package, ClipboardList, Archive,
   Truck, BookOpen, FolderOpen, FileBarChart, Bell, Settings, X,
   LogOut, UserCheck, GitCommit, Clock, IndianRupee, Calendar,
-  Sparkles, Layers, Lock, Shield, Handshake, Briefcase, Receipt, ListTodo
+  Sparkles, Layers, Lock, Shield, Handshake, Briefcase, Receipt, ListTodo,
+  ChevronDown, ChevronRight
 } from "lucide-react";
 import { useTranslation } from 'react-i18next';
 import { subscriptionApi, CompanyEntitlements } from '@/api/subscription';
 import { apiClient } from '@/api/client';
 
-type NavItem = { id: string; label: string; icon: React.ElementType; badge?: number; hideOnMobile?: boolean };
+type NavSubItem = { id: string; label: string; icon: React.ElementType };
+type NavItem = {
+  id: string;
+  label: string;
+  icon: React.ElementType;
+  badge?: number;
+  hideOnMobile?: boolean;
+  children?: NavSubItem[];
+};
 type NavGroup = { label: string; items: NavItem[]; hideOnMobile?: boolean };
 
 export default function Sidebar({ onClose }: { onClose?: () => void }) {
@@ -49,6 +58,15 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
       })
       .catch(() => {});
   }, [location.pathname]);
+
+  const isHrmPath = location.pathname === '/crm' && (location.search.includes('tab=hrm') || location.search.includes('tab=hrm-'));
+  const [hrmExpanded, setHrmExpanded] = React.useState(true);
+
+  React.useEffect(() => {
+    if (isHrmPath) {
+      setHrmExpanded(true);
+    }
+  }, [isHrmPath]);
 
   const initials = user?.name ? user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : 'AS';
   const role = user?.role || 'BUILDER';
@@ -115,18 +133,17 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
 
   const managerCrmNavGroups: NavGroup[] = [
     {
-      label: "Sales Core", items: [
+      label: "CRM", items: [
         { id: "/crm?tab=overview", label: "Overview", icon: LayoutDashboard },
         { id: "/crm?tab=leads", label: "Leads", icon: Users },
-        { id: "/crm?tab=customers", label: "Customers", icon: IndianRupee },
-        { id: "/crm?tab=pipeline", label: "Sales Pipeline", icon: GitCommit },
+        { id: "/crm?tab=pipeline", label: "Pipeline", icon: GitCommit },
         { id: "/crm?tab=followups", label: "Follow-ups", icon: Clock },
-      ]
-    },
-    {
-      label: "Team & Performance", items: [
+        { id: "/crm?tab=customers", label: "Customers & Deals", icon: IndianRupee },
+        { id: "/crm?tab=activities", label: "Site Visits & Activities", icon: Calendar },
+        { id: "/crm?tab=properties", label: "Properties", icon: Building2 },
         { id: "/crm?tab=channel-partners", label: "Channel Partners", icon: Handshake },
-        { id: "/crm?tab=team", label: "CRM Team", icon: Users },
+        { id: "/crm?tab=team", label: "Team", icon: Users },
+        { id: "/crm?tab=hrm", label: "HRM", icon: UserCheck },
         { id: "/crm?tab=reports", label: "Reports", icon: FileBarChart },
       ]
     },
@@ -140,26 +157,23 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
 
   const builderCrmNavGroups: NavGroup[] = [
     {
-      label: "Sales Core", items: [
+      label: "CRM", items: [
         { id: "/crm?tab=overview", label: "Overview", icon: LayoutDashboard },
         { id: "/crm?tab=leads", label: "Leads", icon: Users },
-        { id: "/crm?tab=customers", label: "Customers", icon: IndianRupee },
-        { id: "/crm?tab=pipeline", label: "Sales Pipeline", icon: GitCommit },
+        { id: "/crm?tab=pipeline", label: "Pipeline", icon: GitCommit },
         { id: "/crm?tab=followups", label: "Follow-ups", icon: Clock },
-      ]
-    },
-    {
-      label: "Management & Inventory", items: [
+        { id: "/crm?tab=customers", label: "Customers & Deals", icon: IndianRupee },
+        { id: "/crm?tab=activities", label: "Site Visits & Activities", icon: Calendar },
+        { id: "/crm?tab=properties", label: "Properties", icon: Building2 },
         { id: "/crm?tab=channel-partners", label: "Channel Partners", icon: Handshake },
-        { id: "/crm?tab=team", label: "CRM Team", icon: Users },
-        { id: "/crm?tab=activities", label: "Site Visits & Tasks", icon: Calendar },
-        { id: "/crm?tab=properties", label: "Properties Catalog", icon: Building2 },
+        { id: "/crm?tab=team", label: "Team", icon: Users },
+        { id: "/crm?tab=hrm", label: "HRM", icon: UserCheck },
         { id: "/crm?tab=reports", label: "Reports", icon: FileBarChart },
+        { id: "/crm?tab=settings", label: "Settings", icon: Settings },
       ]
     },
     {
-      label: "Administration", items: [
-        { id: "/crm?tab=settings", label: "CRM Settings", icon: Settings },
+      label: "Account", items: [
         { id: "/notifications", label: "Notifications", icon: Bell, badge: unreadCount > 0 ? unreadCount : undefined },
       ]
     }
@@ -313,11 +327,95 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
               if (item.id.startsWith('/crm')) {
                 if (item.id === '/crm?tab=overview') {
                   isActive = location.pathname === '/crm' && (location.search === '' || location.search.includes('tab=overview'));
+                } else if (item.id === '/crm?tab=hrm') {
+                  isActive = location.pathname === '/crm' && (location.search.includes('tab=hrm') || location.search.includes('tab=hrm-'));
                 } else {
                   isActive = pathWithSearch === item.id;
                 }
               } else {
                 isActive = pathWithSearch === targetPath || (item.id === '/dashboard' && location.pathname === '/');
+              }
+
+              if (item.children && item.children.length > 0) {
+                const isAnyChildActive = item.children.some((child) => {
+                  if (child.id.startsWith('/crm')) {
+                    const childTab = new URLSearchParams(child.id.split('?')[1] || '').get('tab');
+                    return (
+                      location.pathname === '/crm' &&
+                      (location.search === `?tab=${childTab}` ||
+                        location.search.includes(`tab=${childTab}`) ||
+                        location.search.includes(`subtab=${childTab?.replace('hrm-', '')}`))
+                    );
+                  }
+                  return pathWithSearch === child.id;
+                });
+
+                return (
+                  <div key={item.id} className={`px-2 ${item.hideOnMobile || group.hideOnMobile ? 'hidden lg:block' : ''}`}>
+                    <button
+                      type="button"
+                      onClick={() => setHrmExpanded((prev) => !prev)}
+                      className={`w-full group flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer ${
+                        isAnyChildActive
+                          ? "bg-white/10 text-[#FCC300] font-bold shadow-inner"
+                          : "text-white/70 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <item.icon
+                          size={16}
+                          className={`transition-transform duration-200 ${
+                            isAnyChildActive
+                              ? "text-[#FCC300] opacity-100 scale-110"
+                              : "opacity-80 group-hover:opacity-100 group-hover:scale-110"
+                          }`}
+                        />
+                        <span className="group-hover:translate-x-0.5 transition-transform duration-200">{item.label}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {hrmExpanded ? (
+                          <ChevronDown size={14} className="text-white/70" />
+                        ) : (
+                          <ChevronRight size={14} className="text-white/70" />
+                        )}
+                      </div>
+                    </button>
+
+                    {/* Children sub-items */}
+                    {hrmExpanded && (
+                      <div className="mt-1 mb-1.5 ml-4 pl-3 border-l border-white/20 space-y-0.5">
+                        {item.children.map((child) => {
+                          const childTab = new URLSearchParams(child.id.split('?')[1] || '').get('tab');
+                          const isChildActive =
+                            location.pathname === '/crm' &&
+                            (location.search === `?tab=${childTab}` ||
+                              location.search.includes(`tab=${childTab}`) ||
+                              location.search.includes(`subtab=${childTab?.replace('hrm-', '')}`));
+                          const ChildIcon = child.icon;
+
+                          return (
+                            <NavLink
+                              key={child.id}
+                              to={child.id}
+                              onClick={() => onClose && onClose()}
+                              className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-all duration-150 ${
+                                isChildActive
+                                  ? "bg-white/20 text-[#FCC300] font-bold shadow-xs"
+                                  : "text-white/70 hover:bg-white/10 hover:text-white font-medium"
+                              }`}
+                            >
+                              <ChildIcon
+                                size={13}
+                                className={isChildActive ? "text-[#FCC300]" : "opacity-70 group-hover:opacity-100"}
+                              />
+                              <span>{child.label}</span>
+                            </NavLink>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
               }
 
               return (
