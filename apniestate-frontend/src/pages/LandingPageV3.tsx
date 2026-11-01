@@ -7,7 +7,6 @@ import LifecycleSection from '@/components/landing-v3/LifecycleStepper';
 import StakeholderSection from '@/components/landing-v3/StakeholdersSection';
 import PlatformSection from '@/components/landing-v3/PlatformSection';
 import BenefitsSection from '@/components/landing-v3/BenefitsSection';
-import PricingSection from '@/components/landing-v3/PricingSection';
 import TrustSection from '@/components/landing-v3/TrustSection';
 import FinalCTA from '@/components/landing-v3/FinalCTA';
 import Footer from '@/components/landing-v3/Footer';
@@ -47,7 +46,6 @@ export default function LandingPageV3() {
       <StakeholderSection />
       <PlatformSection />
       <BenefitsSection />
-      <PricingSection />
       <TrustSection />
       <FinalCTA />
       <Footer />
@@ -70,7 +68,7 @@ export default function LandingPageV3() {
           fontSize: 14, fontWeight: 700, textDecoration: 'none',
           fontFamily: "'Plus Jakarta Sans', sans-serif",
         }}>
-          Start Free Trial
+          Book a Demo
         </Link>
       </div>
     </div>

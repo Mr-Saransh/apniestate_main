@@ -55,7 +55,7 @@ export default function LandingPage() {
           fontSize: 14, fontWeight: 700, textDecoration: 'none',
           fontFamily: "'Plus Jakarta Sans', sans-serif",
         }}>
-          Start Free Trial
+          Book a Demo
         </Link>
       </div>
     </div>

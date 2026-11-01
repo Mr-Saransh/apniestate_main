@@ -214,7 +214,7 @@ export default function HeroSection() {
                   boxShadow: '0 6px 20px rgba(38, 72, 231, 0.35)',
                 }}
               >
-                <span style={{ color: '#FFFFFF', fontWeight: 700 }}>Start Free Trial</span>
+                <span style={{ color: '#FFFFFF', fontWeight: 700 }}>Book a Demo</span>
                 <ArrowRight size={16} style={{ color: '#FFFFFF' }} />
               </Link>
               <button

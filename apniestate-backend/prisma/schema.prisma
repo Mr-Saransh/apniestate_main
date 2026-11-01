@@ -743,6 +743,9 @@ model Milestone {
   actual_end_date     DateTime?
   weight              Int?            @default(1)
   progress_percentage Int?            @default(0)
+  total_area          Float?          @default(0)
+  completed_area      Float?          @default(0)
+  area_unit           String?         @default("sq m")
   status              MilestoneStatus @default(PENDING)
   created_at          DateTime        @default(now())
   updated_at          DateTime        @updatedAt
@@ -1792,6 +1795,7 @@ model DailyReport {
   work_in_progress      String?
   tomorrow_plan         String? // Pending Work
   completion_percentage Float?
+  work_completed_area   Float?
   reasons_for_delay     String?
 
   // Observations

@@ -62,6 +62,8 @@ export default function ProgressWorkspace() {
   const [mName, setMName] = useState('');
   const [mPlannedStartDate, setMPlannedStartDate] = useState('');
   const [mPlannedEndDate, setMPlannedEndDate] = useState('');
+  const [mTotalArea, setMTotalArea] = useState<number | ''>('');
+  const [mAreaUnit, setMAreaUnit] = useState('sq m');
   const [mWeight, setMWeight] = useState(1);
   const [isCreatingMilestone, setIsCreatingMilestone] = useState(false);
 
@@ -106,12 +108,17 @@ export default function ProgressWorkspace() {
         planned_start_date: mPlannedStartDate || null,
         planned_end_date: plannedEnd,
         target_date: plannedEnd,
+        total_area: mTotalArea !== '' ? Number(mTotalArea) : 0,
+        completed_area: 0,
+        area_unit: mAreaUnit || 'sq m',
         weight: mWeight || 1
       });
       setShowAddMilestone(false);
       setMName('');
       setMPlannedStartDate('');
       setMPlannedEndDate('');
+      setMTotalArea('');
+      setMAreaUnit('sq m');
       setMWeight(1);
       fetchData();
     } catch (err) {
@@ -324,11 +331,22 @@ export default function ProgressWorkspace() {
                           </div>
                         </div>
                         
-                        <div className="mt-3 flex items-center gap-3">
-                          <div className="flex-1 bg-muted rounded-full h-1.5 overflow-hidden">
-                            <div className={`h-full ${m.status === 'COMPLETED' ? 'bg-emerald-500' : 'bg-[#2648E7]'}`} style={{ width: `${m.progress_percentage || 0}%` }} />
+                        <div className="mt-3 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-muted-foreground font-medium">
+                              {m.total_area && m.total_area > 0 ? (
+                                <span>
+                                  <strong className="text-foreground font-bold">{m.completed_area || 0}</strong> of <strong className="text-foreground font-bold">{m.total_area}</strong> {m.area_unit || 'sq m'}
+                                </span>
+                              ) : (
+                                <span>Progress</span>
+                              )}
+                            </span>
+                            <span className="font-bold text-foreground text-xs">{m.progress_percentage || 0}%</span>
                           </div>
-                          <span className="text-xs font-bold text-muted-foreground">{m.progress_percentage || 0}%</span>
+                          <div className="flex-1 bg-muted rounded-full h-2 overflow-hidden">
+                            <div className={`h-full transition-all duration-300 ${m.status === 'COMPLETED' ? 'bg-emerald-500' : 'bg-[#2648E7]'}`} style={{ width: `${Math.min(100, m.progress_percentage || 0)}%` }} />
+                          </div>
                         </div>
 
                         <div className="mt-3 pt-3 border-t border-border border-dashed flex items-center justify-between flex-wrap gap-2">
@@ -558,11 +576,22 @@ export default function ProgressWorkspace() {
                                 </button>
                               </div>
                             </div>
-                            <div className="mt-3 flex items-center gap-3 pl-4">
-                              <div className="flex-1 bg-black/5 rounded-full h-1.5 overflow-hidden">
-                                <div className={`h-full ${m.status === 'COMPLETED' ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${m.progress_percentage || 0}%` }} />
+                            <div className="mt-3 space-y-1 pl-4">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-muted-foreground text-[11px]">
+                                  {m.total_area && m.total_area > 0 ? (
+                                    <span>
+                                      <strong>{m.completed_area || 0}</strong> / <strong>{m.total_area}</strong> {m.area_unit || 'sq m'}
+                                    </span>
+                                  ) : (
+                                    <span>Progress</span>
+                                  )}
+                                </span>
+                                <span className="text-xs font-bold text-muted-foreground">{m.progress_percentage || 0}%</span>
                               </div>
-                              <span className="text-xs font-bold text-muted-foreground">{m.progress_percentage || 0}%</span>
+                              <div className="flex-1 bg-black/5 rounded-full h-1.5 overflow-hidden">
+                                <div className={`h-full ${m.status === 'COMPLETED' ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, m.progress_percentage || 0)}%` }} />
+                              </div>
                             </div>
                           </div>
                         ))}
@@ -639,6 +668,38 @@ export default function ProgressWorkspace() {
                 <div>
                   <label className="block text-sm font-semibold mb-1.5">Planned End Date *</label>
                   <input required type="date" value={mPlannedEndDate} onChange={e => setMPlannedEndDate(e.target.value)} className="w-full bg-muted border border-transparent rounded-xl px-3 py-2 text-sm outline-none focus:border-[#2648E7] focus:bg-white" />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">Total Target Area *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={mTotalArea}
+                    onChange={e => setMTotalArea(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full bg-muted border border-transparent rounded-xl px-3 py-2 text-sm outline-none focus:border-[#2648E7] focus:bg-white"
+                    placeholder="e.g. 1000"
+                    required
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">Total scope for progress tracking</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold mb-1.5">Unit of Measure *</label>
+                  <select
+                    value={mAreaUnit}
+                    onChange={e => setMAreaUnit(e.target.value)}
+                    className="w-full bg-muted border border-transparent rounded-xl px-3 py-2 text-sm outline-none focus:border-[#2648E7] focus:bg-white cursor-pointer"
+                  >
+                    <option value="sq m">sq m (Square Meters)</option>
+                    <option value="sq ft">sq ft (Square Feet)</option>
+                    <option value="cu m">cu m (Cubic Meters)</option>
+                    <option value="rft">rft (Running Feet)</option>
+                    <option value="sq yd">sq yd (Square Yards)</option>
+                    <option value="units">units (Nos / Units)</option>
+                  </select>
+                  <p className="text-[11px] text-muted-foreground mt-1">Universal unit for DPR updates</p>
                 </div>
               </div>
               <div className="pt-2 flex justify-end">

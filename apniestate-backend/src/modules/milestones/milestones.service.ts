@@ -87,7 +87,23 @@ export async function createMilestone(data: z.infer<typeof CreateMilestoneSchema
   let actualStartDate: Date | null = rawActualStart ? new Date(rawActualStart) : null;
   let actualEndDate: Date | null = rawActualEnd ? new Date(rawActualEnd) : null;
 
-  const status = data.status || 'PENDING';
+  const totalArea = Number(data.total_area) || 0;
+  const completedArea = Number(data.completed_area) || 0;
+  const areaUnit = data.area_unit?.trim() || 'sq m';
+
+  let calculatedProgress = data.progress_percentage ?? 0;
+  if (totalArea > 0) {
+    calculatedProgress = Math.min(100, Math.round((completedArea / totalArea) * 100));
+  } else if (data.status === 'COMPLETED') {
+    calculatedProgress = 100;
+  }
+
+  const status = calculatedProgress >= 100
+    ? 'COMPLETED'
+    : calculatedProgress > 0
+    ? 'IN_PROGRESS'
+    : (data.status || 'PENDING');
+
   if (status === 'IN_PROGRESS' && !actualStartDate) {
     actualStartDate = new Date();
   } else if (status === 'COMPLETED') {
@@ -107,7 +123,10 @@ export async function createMilestone(data: z.infer<typeof CreateMilestoneSchema
       actual_end_date: actualEndDate,
       actual_date: actualEndDate,
       weight: data.weight || 1,
-      progress_percentage: data.progress_percentage || (status === 'COMPLETED' ? 100 : 0),
+      progress_percentage: calculatedProgress,
+      total_area: totalArea,
+      completed_area: completedArea,
+      area_unit: areaUnit,
       status,
     },
     include: {
@@ -146,6 +165,24 @@ export async function updateMilestone(id: string, data: z.infer<typeof UpdateMil
   if (data.weight !== undefined) updateData.weight = data.weight;
   if (data.progress_percentage !== undefined) updateData.progress_percentage = data.progress_percentage;
 
+  if (data.total_area !== undefined) updateData.total_area = data.total_area !== null ? Number(data.total_area) : 0;
+  if (data.completed_area !== undefined) updateData.completed_area = data.completed_area !== null ? Number(data.completed_area) : 0;
+  if (data.area_unit !== undefined) updateData.area_unit = data.area_unit ? data.area_unit.trim() : 'sq m';
+
+  // Area-based universal progress calculation
+  const effectiveTotalArea = updateData.total_area !== undefined ? updateData.total_area : (existing.total_area || 0);
+  const effectiveCompletedArea = updateData.completed_area !== undefined ? updateData.completed_area : (existing.completed_area || 0);
+
+  if (effectiveTotalArea > 0) {
+    const calcProgress = Math.min(100, Math.round((effectiveCompletedArea / effectiveTotalArea) * 100));
+    updateData.progress_percentage = calcProgress;
+    if (calcProgress >= 100) {
+      updateData.status = 'COMPLETED';
+    } else if (calcProgress > 0 && (!data.status || data.status === 'PENDING')) {
+      updateData.status = 'IN_PROGRESS';
+    }
+  }
+
   // Planned dates update
   const rawPlannedEnd = data.planned_end_date ?? data.plannedEndDate ?? data.target_date;
   if (rawPlannedEnd !== undefined) {
@@ -175,7 +212,7 @@ export async function updateMilestone(id: string, data: z.infer<typeof UpdateMil
   }
 
   // Status transitions
-  if (data.status !== undefined) {
+  if (data.status !== undefined && updateData.status === undefined) {
     updateData.status = data.status;
 
     // Rule: actualStartDate is recorded when work genuinely moves into IN_PROGRESS
@@ -197,10 +234,16 @@ export async function updateMilestone(id: string, data: z.infer<typeof UpdateMil
         updateData.progress_percentage = 100;
       }
     }
-
-    // Rule: Re-opening an activity must not silently destroy historical actual dates
-    // If status moves back from COMPLETED to IN_PROGRESS or PENDING, preserve actual_start_date and actual_end_date
   }
+
+  if (updateData.status === "COMPLETED" && !existing.actual_end_date && !updateData.actual_end_date) {
+    const completedDate = new Date();
+    updateData.actual_end_date = completedDate;
+    updateData.actual_date = completedDate;
+  }
+
+  // Rule: Re-opening an activity must not silently destroy historical actual dates
+  // If status moves back from COMPLETED to IN_PROGRESS or PENDING, preserve actual_start_date and actual_end_date
 
   const milestone = await prisma.milestone.update({
     where: { id },

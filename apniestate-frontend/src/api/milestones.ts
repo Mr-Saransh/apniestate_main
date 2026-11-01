@@ -17,6 +17,9 @@ export interface Milestone {
   daysVariance?: number;
   weight: number | null;
   progress_percentage?: number;
+  total_area?: number | null;
+  completed_area?: number | null;
+  area_unit?: string | null;
   status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'DELAYED';
   created_at: string;
   updated_at: string;
@@ -33,6 +36,9 @@ export interface CreateMilestoneData {
   actual_end_date?: string | null;
   weight?: number | null;
   progress_percentage?: number;
+  total_area?: number | null;
+  completed_area?: number | null;
+  area_unit?: string | null;
   status?: Milestone['status'];
 }
 
@@ -46,6 +52,9 @@ export interface UpdateMilestoneData {
   actual_end_date?: string | null;
   weight?: number | null;
   progress_percentage?: number;
+  total_area?: number | null;
+  completed_area?: number | null;
+  area_unit?: string | null;
   status?: Milestone['status'];
   actual_date?: string | null;
 }

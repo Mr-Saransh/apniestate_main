@@ -92,7 +92,7 @@ export default function FinalCTA() {
                     color: '#0B132B',
                   }}
                 >
-                  <span>Start Free Trial</span>
+                  <span>Book a Demo</span>
                   <ArrowRight size={18} />
                 </Link>
 

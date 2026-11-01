@@ -76,6 +76,8 @@ export default function ProjectDetailPage() {
   const [mName, setMName] = useState('');
   const [mDesc, setMDesc] = useState('');
   const [mTargetDate, setMTargetDate] = useState('');
+  const [mTotalArea, setMTotalArea] = useState<number | ''>('');
+  const [mAreaUnit, setMAreaUnit] = useState('sq m');
   const [mWeight, setMWeight] = useState(1);
   const [milestoneError, setMilestoneError] = useState('');
   const [milestoneSaving, setMilestoneSaving] = useState(false);
@@ -299,6 +301,9 @@ export default function ProjectDetailPage() {
         name: mName,
         description: mDesc || null,
         target_date: new Date(mTargetDate).toISOString(),
+        total_area: mTotalArea !== '' ? Number(mTotalArea) : 0,
+        completed_area: 0,
+        area_unit: mAreaUnit || 'sq m',
         weight: Number(mWeight) || 1,
         status: 'PENDING'
       });
@@ -306,6 +311,8 @@ export default function ProjectDetailPage() {
       setMName('');
       setMDesc('');
       setMTargetDate('');
+      setMTotalArea('');
+      setMAreaUnit('sq m');
       setMWeight(1);
       fetchProjectData();
     } catch (err: any) {
@@ -854,13 +861,19 @@ export default function ProjectDetailPage() {
                     {m.description && <div className="list-card-subtitle">{m.description}</div>}
                     <div className="list-card-subtitle" style={{ marginTop: '4px' }}>
                       Target Date: {new Date(m.target_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      {m.total_area && m.total_area > 0 && ` · Area Scope: ${m.completed_area || 0} / ${m.total_area} ${m.area_unit || 'sq m'} (${m.progress_percentage || 0}%)`}
                       {m.actual_date && ` · Finished: ${new Date(m.actual_date).toLocaleDateString('en-GB')}`}
                       {m.weight && ` · Weight: ${m.weight}`}
                     </div>
+                    {m.total_area && m.total_area > 0 && (
+                      <div style={{ marginTop: '6px', maxWidth: '320px', background: 'rgba(0,0,0,0.06)', borderRadius: '4px', height: '6px', overflow: 'hidden' }}>
+                        <div style={{ background: m.status === 'COMPLETED' ? '#10B981' : '#2648E7', width: `${Math.min(100, m.progress_percentage || 0)}%`, height: '100%', transition: 'width 0.3s' }} />
+                      </div>
+                    )}
                   </div>
                   <div className="list-card-meta" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                     <span className={`badge ${m.status === 'COMPLETED' ? 'badge-active' : m.status === 'DELAYED' ? 'badge-cancelled' : 'badge-pending'}`} style={{ textTransform: 'capitalize' }}>
-                      {m.status.toLowerCase().replace('_', ' ')}
+                      {m.status.toLowerCase().replace('_', ' ')} {m.progress_percentage !== undefined ? `(${m.progress_percentage}%)` : ''}
                     </span>
                     <button className="btn btn-ghost btn-sm text-danger btn-icon" onClick={() => handleDeleteMilestone(m.id)}>
                       <Trash2 size={16} color="#EF4444" />
@@ -1284,6 +1297,23 @@ export default function ProjectDetailPage() {
             <div className="form-group">
               <label className="form-label" htmlFor="m-weight">Weight Factor (1-10)</label>
               <input id="m-weight" type="number" className="form-input" min={1} max={10} value={mWeight} onChange={(e) => setMWeight(Number(e.target.value))} />
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="m-total-area">Total Area / Scope *</label>
+              <input id="m-total-area" type="number" min={0} step="any" className="form-input" placeholder="e.g. 1000" value={mTotalArea} onChange={(e) => setMTotalArea(e.target.value ? Number(e.target.value) : '')} required />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="m-unit">Area Unit *</label>
+              <select id="m-unit" className="form-input" value={mAreaUnit} onChange={(e) => setMAreaUnit(e.target.value)}>
+                <option value="sq m">sq m (Square Meters)</option>
+                <option value="sq ft">sq ft (Square Feet)</option>
+                <option value="cu m">cu m (Cubic Meters)</option>
+                <option value="rft">rft (Running Feet)</option>
+                <option value="sq yd">sq yd (Square Yards)</option>
+                <option value="units">units (Nos / Units)</option>
+              </select>
             </div>
           </div>
         </form>

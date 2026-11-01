@@ -18,6 +18,7 @@ export const CreateDprSchema = z.object({
   work_in_progress: z.string().optional().nullable(),
   tomorrow_plan: z.string().optional().nullable(),
   completion_percentage: z.number().min(0).max(100).optional().nullable(),
+  work_completed_area: z.number().nonnegative().optional().nullable(),
   reasons_for_delay: z.string().optional().nullable(),
   
   // Observations

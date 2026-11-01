@@ -15,6 +15,7 @@ export interface DPR {
   work_in_progress?: string | null;
   tomorrow_plan?: string | null;
   completion_percentage?: number | null;
+  work_completed_area?: number | null;
   reasons_for_delay?: string | null;
   safety_observations?: string | null;
   quality_observations?: string | null;
@@ -52,6 +53,9 @@ export interface DPR {
     name: string;
     status?: string;
     progress_percentage?: number;
+    total_area?: number | null;
+    completed_area?: number | null;
+    area_unit?: string | null;
   };
 }
 
@@ -148,6 +152,7 @@ export interface CreateDprData {
   work_in_progress?: string | null;
   tomorrow_plan?: string | null;
   completion_percentage?: number | null;
+  work_completed_area?: number | null;
   reasons_for_delay?: string | null;
   safety_observations?: string | null;
   quality_observations?: string | null;

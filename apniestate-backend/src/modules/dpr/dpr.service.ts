@@ -21,7 +21,7 @@ export async function getDprs(filters?: { project_id?: string; site_id?: string;
     include: {
       site: { select: { id: true, name: true, project: { select: { id: true, name: true } } } },
       submitter: { select: { id: true, name: true } },
-      milestone: { select: { id: true, name: true, status: true, progress_percentage: true } },
+      milestone: { select: { id: true, name: true, status: true, progress_percentage: true, total_area: true, completed_area: true, area_unit: true } },
       material_consumptions: {
         include: {
           material: { select: { id: true, name: true, unit: true, category: true } }
@@ -43,7 +43,7 @@ export async function getDprById(id: string, companyId?: string) {
     include: {
       site: { select: { id: true, name: true, project: { select: { id: true, name: true } } } },
       submitter: { select: { id: true, name: true } },
-      milestone: { select: { id: true, name: true, status: true, progress_percentage: true } },
+      milestone: { select: { id: true, name: true, status: true, progress_percentage: true, total_area: true, completed_area: true, area_unit: true } },
       material_consumptions: {
         include: {
           material: { select: { id: true, name: true, unit: true, category: true } }
@@ -289,6 +289,7 @@ export async function createDpr(data: CreateDprInput, userId: string, companyId?
         work_in_progress: data.work_in_progress,
         tomorrow_plan: data.tomorrow_plan,
         completion_percentage: data.completion_percentage,
+        work_completed_area: data.work_completed_area !== undefined && data.work_completed_area !== null ? Number(data.work_completed_area) : null,
         reasons_for_delay: data.reasons_for_delay,
         safety_observations: data.safety_observations,
         quality_observations: data.quality_observations,
@@ -324,20 +325,43 @@ export async function createDpr(data: CreateDprInput, userId: string, companyId?
       );
     }
 
-    // 3. Update milestone progress if specified
-    if (data.milestone_id && data.completion_percentage && data.completion_percentage > 0) {
+    // 3. Update milestone progress based on actual completed area
+    if (data.milestone_id) {
       const milestone = await tx.milestone.findUnique({ where: { id: data.milestone_id } });
       if (milestone) {
-        const newProgress = Math.min((milestone.progress_percentage || 0) + data.completion_percentage, 100);
-        const isCompleted = newProgress === 100 || data.completion_percentage === 100;
+        const areaDone = data.work_completed_area !== undefined && data.work_completed_area !== null ? Number(data.work_completed_area) : null;
+        let newCompletedArea = milestone.completed_area || 0;
+        let newProgress = milestone.progress_percentage || 0;
+
+        if (areaDone !== null && areaDone > 0) {
+          newCompletedArea = (milestone.completed_area || 0) + areaDone;
+          const totalArea = milestone.total_area || 0;
+          if (totalArea > 0) {
+            newProgress = Math.min(100, Math.round((newCompletedArea / totalArea) * 100));
+          } else if (data.completion_percentage && data.completion_percentage > 0) {
+            newProgress = Math.min(100, (milestone.progress_percentage || 0) + data.completion_percentage);
+          }
+        } else if (data.completion_percentage && data.completion_percentage > 0) {
+          newProgress = Math.min(100, (milestone.progress_percentage || 0) + data.completion_percentage);
+        }
+
+        const isCompleted = newProgress >= 100;
         await tx.milestone.update({
           where: { id: milestone.id },
           data: {
+            completed_area: newCompletedArea,
             progress_percentage: isCompleted ? 100 : newProgress,
-            status: isCompleted ? 'COMPLETED' : 'IN_PROGRESS',
-            ...(isCompleted ? { actual_date: reportDate } : {})
+            status: isCompleted ? 'COMPLETED' : newProgress > 0 ? 'IN_PROGRESS' : milestone.status,
+            ...(isCompleted ? { actual_date: reportDate, actual_end_date: reportDate } : {})
           }
         });
+
+        if (newProgress !== data.completion_percentage) {
+          await tx.dailyReport.update({
+            where: { id: dpr.id },
+            data: { completion_percentage: newProgress }
+          });
+        }
       }
     }
 
@@ -347,7 +371,7 @@ export async function createDpr(data: CreateDprInput, userId: string, companyId?
       include: {
         site: { select: { id: true, name: true, project: { select: { id: true, name: true } } } },
         submitter: { select: { id: true, name: true } },
-        milestone: { select: { id: true, name: true, status: true, progress_percentage: true } },
+        milestone: { select: { id: true, name: true, status: true, progress_percentage: true, total_area: true, completed_area: true, area_unit: true } },
         material_consumptions: {
           include: {
             material: { select: { id: true, name: true, unit: true, category: true } }
@@ -387,21 +411,38 @@ export async function updateDpr(id: string, data: UpdateDprInput, companyId?: st
       );
     }
 
-    // 2. Update Milestone if linked and completion specified
+    // 2. Update Milestone if linked and area or completion specified
     const targetMilestoneId = data.milestone_id !== undefined ? data.milestone_id : existing.milestone_id;
+    const targetAreaDone = data.work_completed_area !== undefined ? data.work_completed_area : existing.work_completed_area;
     const targetCompletionPct = data.completion_percentage !== undefined ? data.completion_percentage : existing.completion_percentage;
 
-    if (targetMilestoneId && targetCompletionPct && targetCompletionPct > 0) {
+    if (targetMilestoneId) {
       const milestone = await tx.milestone.findUnique({ where: { id: targetMilestoneId } });
       if (milestone) {
-        const newProgress = Math.min((milestone.progress_percentage || 0) + targetCompletionPct, 100);
-        const isCompleted = newProgress === 100 || targetCompletionPct === 100;
+        let newCompletedArea = milestone.completed_area || 0;
+        let newProgress = milestone.progress_percentage || 0;
+
+        if (targetAreaDone !== undefined && targetAreaDone !== null && Number(targetAreaDone) > 0) {
+          const prevDprArea = existing.work_completed_area || 0;
+          newCompletedArea = Math.max(0, (milestone.completed_area || 0) - prevDprArea + Number(targetAreaDone));
+          const totalArea = milestone.total_area || 0;
+          if (totalArea > 0) {
+            newProgress = Math.min(100, Math.round((newCompletedArea / totalArea) * 100));
+          } else if (targetCompletionPct && targetCompletionPct > 0) {
+            newProgress = Math.min(100, (milestone.progress_percentage || 0) + targetCompletionPct);
+          }
+        } else if (targetCompletionPct && targetCompletionPct > 0) {
+          newProgress = Math.min(100, (milestone.progress_percentage || 0) + targetCompletionPct);
+        }
+
+        const isCompleted = newProgress >= 100;
         await tx.milestone.update({
           where: { id: milestone.id },
           data: {
+            completed_area: newCompletedArea,
             progress_percentage: isCompleted ? 100 : newProgress,
-            status: isCompleted ? 'COMPLETED' : 'IN_PROGRESS',
-            ...(isCompleted ? { actual_date: reportDate } : {})
+            status: isCompleted ? 'COMPLETED' : newProgress > 0 ? 'IN_PROGRESS' : milestone.status,
+            ...(isCompleted ? { actual_date: reportDate, actual_end_date: reportDate } : {})
           }
         });
       }
@@ -427,7 +468,7 @@ export async function updateDpr(id: string, data: UpdateDprInput, companyId?: st
       include: {
         site: { select: { id: true, name: true, project: { select: { id: true, name: true } } } },
         submitter: { select: { id: true, name: true } },
-        milestone: { select: { id: true, name: true, status: true, progress_percentage: true } },
+        milestone: { select: { id: true, name: true, status: true, progress_percentage: true, total_area: true, completed_area: true, area_unit: true } },
         material_consumptions: {
           include: {
             material: { select: { id: true, name: true, unit: true, category: true } }

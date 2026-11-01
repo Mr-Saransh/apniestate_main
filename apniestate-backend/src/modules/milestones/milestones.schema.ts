@@ -15,6 +15,9 @@ export const CreateMilestoneSchema = z.object({
   actualEndDate: z.string().optional().nullable(),
   weight: z.number().int().positive().default(1),
   progress_percentage: z.number().min(0).max(100).optional(),
+  total_area: z.number().nonnegative().optional().nullable(),
+  completed_area: z.number().nonnegative().optional().nullable(),
+  area_unit: z.string().optional().nullable(),
   status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED", "DELAYED"]).optional(),
 }).refine(data => data.target_date || data.planned_end_date || data.plannedEndDate, {
   message: "Planned end date or target date is required",
@@ -35,5 +38,8 @@ export const UpdateMilestoneSchema = z.object({
   actualEndDate: z.string().optional().nullable(),
   weight: z.number().int().positive().optional(),
   progress_percentage: z.number().min(0).max(100).optional(),
+  total_area: z.number().nonnegative().optional().nullable(),
+  completed_area: z.number().nonnegative().optional().nullable(),
+  area_unit: z.string().optional().nullable(),
   status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED", "DELAYED"]).optional(),
 });

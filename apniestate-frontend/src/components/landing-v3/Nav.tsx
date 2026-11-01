@@ -16,7 +16,6 @@ export default function LandingNav() {
     { label: 'Features', href: '#features' },
     { label: 'Solutions', href: '#solutions' },
     { label: 'Platform', href: '#platform' },
-    { label: 'Pricing', href: '#pricing' },
   ];
 
   return (
@@ -69,7 +68,7 @@ export default function LandingNav() {
           <Link to="/signup" className="ae-btn ae-btn-gold" style={{
             padding: '10px 24px', fontSize: 14,
           }}>
-            Get Started Free
+            Book a Demo
           </Link>
         </div>
 
@@ -122,7 +121,7 @@ export default function LandingNav() {
               Log In
             </Link>
             <Link to="/signup" onClick={() => setMenuOpen(false)} className="ae-btn ae-btn-gold" style={{ textAlign: 'center' }}>
-              Get Started Free
+              Book a Demo
             </Link>
           </div>
         </div>
