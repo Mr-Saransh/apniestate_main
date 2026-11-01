@@ -13,6 +13,7 @@ import {
   Plus,
   Trash2,
   Camera,
+  Image as ImageIcon,
   ChevronDown,
   Info,
   Calendar,
@@ -295,8 +296,10 @@ export default function SmartDprModal({
   const [formMilestoneId, setFormMilestoneId] = useState('');
   const [formWorkCompletedArea, setFormWorkCompletedArea] = useState<number | ''>('');
 
-  const [photoUrl, setPhotoUrl] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   // Speech Recognition States (100% browser-native Web Speech API, zero AI dependency)
   const [inputMode, setInputMode] = useState<'voice' | 'text'>('text');
@@ -327,7 +330,6 @@ export default function SmartDprModal({
   const userWantsListeningRef = useRef(false);
   const currentTextRef = useRef('');
   const restartTimeoutRef = useRef<any>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const finalizedChunksRef = useRef<string[]>([]);
   const lastProcessedFinalIdxRef = useRef(-1);
@@ -650,31 +652,37 @@ export default function SmartDprModal({
     });
   };
 
-  // Handle Photo Upload
+  // Handle Photo Upload (supports multiple files from camera or gallery)
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
 
     try {
       setIsUploadingPhoto(true);
       const token = localStorage.getItem('access_token');
-      const formData = new FormData();
-      formData.append('file', file);
-
       const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
-      const res = await fetch(`${baseUrl}/cloudinary/upload`, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: formData,
+
+      const uploadPromises = Array.from(files).map(async (file) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch(`${baseUrl}/cloudinary/upload`, {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: formData,
+        });
+        const data = await res.json();
+        return data.success && data.result?.secure_url ? (data.result.secure_url as string) : null;
       });
-      const data = await res.json();
-      if (data.success && data.result?.secure_url) {
-        setPhotoUrl(data.result.secure_url);
+
+      const uploadedUrls = (await Promise.all(uploadPromises)).filter(Boolean) as string[];
+      if (uploadedUrls.length > 0) {
+        setPhotos((prev) => [...prev, ...uploadedUrls]);
       }
     } catch (err) {
       alert('Failed to upload site photo');
     } finally {
       setIsUploadingPhoto(false);
+      if (e.target) e.target.value = '';
     }
   };
 
@@ -742,7 +750,7 @@ export default function SmartDprModal({
         completion_percentage: calculatedProgressPercentage,
         status: targetStatus,
         consumptions: approvedConsumptions.length > 0 ? approvedConsumptions : undefined,
-        photos: photoUrl ? [photoUrl] : undefined,
+        photos: photos.length > 0 ? photos : undefined,
         remarks: unlistedRemarks || undefined,
       };
 
@@ -1106,44 +1114,81 @@ export default function SmartDprModal({
                   </p>
                 )}
 
-                {/* Photo Evidence Optional Strip */}
-                <div className="pt-2 border-t border-gray-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      ref={fileInputRef}
-                      onChange={handlePhotoUpload}
-                      className="hidden"
-                    />
+                {/* Photo Evidence Section */}
+                <div className="pt-3 border-t border-gray-100 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-gray-800 flex items-center gap-1.5">
+                      <Camera size={13} className="text-[#2648E7]" />
+                      Site Evidence Photos
+                    </span>
+                    {photos.length > 0 && (
+                      <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                        {photos.length} Photo{photos.length > 1 ? 's' : ''} Attached
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Hidden inputs for Camera (click photo) and Gallery */}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    ref={cameraInputRef}
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    ref={galleryInputRef}
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+
+                  {/* Action Buttons: Click Photo & Choose from Gallery */}
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={() => cameraInputRef.current?.click()}
                       disabled={isUploadingPhoto}
-                      className="px-2.5 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="flex items-center justify-center gap-2 py-2 px-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer disabled:opacity-50"
                     >
                       {isUploadingPhoto ? (
-                        <Loader2 size={13} className="animate-spin text-[#2648E7]" />
+                        <Loader2 size={14} className="animate-spin text-white" />
                       ) : (
-                        <Camera size={13} className="text-gray-500" />
+                        <Camera size={14} />
                       )}
-                      <span>{photoUrl ? 'Change Site Photo' : 'Attach Site Photo (Optional)'}</span>
+                      <span>Click Photo</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => galleryInputRef.current?.click()}
+                      disabled={isUploadingPhoto}
+                      className="flex items-center justify-center gap-2 py-2 px-3 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 rounded-xl text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                    >
+                      <ImageIcon size={14} className="text-gray-500" />
+                      <span>Choose from Gallery</span>
                     </button>
                   </div>
 
-                  {photoUrl && (
-                    <div className="flex items-center gap-1.5">
-                      <div className="size-7 rounded-lg overflow-hidden border border-gray-200">
-                        <img src={photoUrl} alt="evidence" className="w-full h-full object-cover" />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setPhotoUrl('')}
-                        className="text-gray-400 hover:text-red-500 p-1 cursor-pointer"
-                        title="Remove photo"
-                      >
-                        <X size={13} />
-                      </button>
+                  {/* Uploaded Photos Preview Grid */}
+                  {photos.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {photos.map((url, idx) => (
+                        <div key={idx} className="relative size-14 rounded-xl overflow-hidden border border-gray-200 group shadow-xs">
+                          <img src={url} alt={`evidence-${idx}`} className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                            className="absolute top-0.5 right-0.5 bg-black/60 hover:bg-red-600 text-white p-0.5 rounded-full transition-colors cursor-pointer"
+                            title="Remove photo"
+                          >
+                            <X size={11} />
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

@@ -2946,7 +2946,7 @@ function PurchaseModals({
 
                 <div className="mt-4">
                   <ChallanCameraUpload
-                    label="Delivery Challan / Vendor Bill (Optional)"
+                    label="Delivery Challan / Vendor Bill"
                     helperText="Snap a photo using your device camera or upload a file to attach it to this GRN and print inside the generated PDF"
                     value={formData.billFile}
                     currentUrl={formData.billUrl}

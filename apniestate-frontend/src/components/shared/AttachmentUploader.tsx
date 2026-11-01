@@ -226,7 +226,7 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
             }}
           >
             <Camera size={24} />
-            Take Photo
+            Click Photo
           </button>
           
           <input
@@ -269,7 +269,7 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
             />
             <Upload size={20} color="var(--color-text-muted)" style={{ margin: '0 auto 4px' }} />
             <p style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text)', margin: 0 }}>
-              Upload Files
+              Choose from Gallery / Files
             </p>
             <p style={{ fontSize: '11px', color: 'var(--color-text-muted)', margin: '4px 0 0' }}>
               Drag & drop or click

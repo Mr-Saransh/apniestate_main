@@ -11,7 +11,7 @@ interface ChallanCameraUploadProps {
 }
 
 export default function ChallanCameraUpload({
-  label = "Upload Bill / Challan (Optional)",
+  label = "Upload Bill / Challan",
   helperText = "Snap a photo of the physical challan/bill or upload from your device",
   value,
   currentUrl,
@@ -205,7 +205,7 @@ export default function ChallanCameraUpload({
           className="flex items-center justify-center gap-2 py-2.5 px-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all transform active:scale-[0.98] cursor-pointer"
         >
           <Camera size={15} className="animate-pulse" />
-          <span>Click Camera Photo</span>
+          <span>Click Photo</span>
         </button>
 
         {/* Choose File Button */}
@@ -215,7 +215,7 @@ export default function ChallanCameraUpload({
           className="flex items-center justify-center gap-2 py-2.5 px-3 bg-muted/60 hover:bg-muted border border-border rounded-xl text-xs font-bold text-foreground transition-all cursor-pointer"
         >
           <UploadCloud size={15} className="text-muted-foreground" />
-          <span>Choose from Device</span>
+          <span>Choose from Gallery</span>
         </button>
 
         {/* Hidden File Input */}

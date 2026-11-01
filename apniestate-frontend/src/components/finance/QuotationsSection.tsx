@@ -910,7 +910,7 @@ export default function QuotationsSection() {
               {/* Quotation Challan / Bill Document Camera Upload */}
               <div className="pt-2">
                 <ChallanCameraUpload
-                  label="Quotation Slip / Bill / Reference Drawing (Optional)"
+                  label="Quotation Slip / Bill / Reference Drawing"
                   helperText="Snap a photo using your device camera or upload a file to attach directly to this Quotation and print inside the generated PDF"
                   value={attachmentFile}
                   currentUrl={attachmentUrl}
