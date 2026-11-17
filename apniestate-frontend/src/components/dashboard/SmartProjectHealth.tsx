@@ -90,7 +90,7 @@ function formatSmartCurrency(val: number | null | undefined): string {
 export default function SmartProjectHealth({
   data,
   className = "",
-  initiallyExpanded = true
+  initiallyExpanded = false
 }: {
   data: ProjectHealthData | null;
   className?: string;
@@ -390,24 +390,24 @@ export default function SmartProjectHealth({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className={`size-10 rounded-xl flex items-center justify-center shrink-0 ${ratingTheme.softBg} ${ratingTheme.textColor}`}>
-              <HeartPulse size={22} className="animate-pulse" />
+              <HeartPulse size={20} className="animate-pulse" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-foreground tracking-tight">
-                  Construction Health Intelligence
+                  Health Index
                 </h3>
-                <span className={`text-[10px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full border ${ratingTheme.badgeBg}`}>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${ratingTheme.badgeBg}`}>
                   {ratingLabel}
                 </span>
               </div>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Real-time cross-functional evaluation across Procurement, Finance, Schedule & Site Operations
+                Cross-domain indicators across budget, procurement, schedule & site
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 self-end sm:self-auto">
+          <div className="flex items-center gap-2.5 self-end sm:self-auto">
             {/* Health Score Pill */}
             <div className="flex items-baseline gap-1 bg-muted/50 border border-border px-3 py-1.5 rounded-xl">
               <span className={`text-xl font-extrabold ${ratingTheme.textColor}`}>
@@ -416,15 +416,15 @@ export default function SmartProjectHealth({
               <span className="text-[11px] text-muted-foreground font-semibold">/100</span>
             </div>
 
-            {/* View Construction Health link */}
+            {/* View Full Analysis */}
             <button
               type="button"
               onClick={() => navigate('/project-intelligence?tab=construction-health')}
               className="px-2.5 py-1.5 bg-[#2648E7]/10 hover:bg-[#2648E7]/20 text-[#2648E7] rounded-lg transition-colors flex items-center gap-1 text-xs font-semibold"
               title="View Detailed Construction Health"
             >
-              <span>View Construction Health</span>
-              <ArrowUpRight size={14} />
+              <span>Detailed</span>
+              <ArrowUpRight size={13} />
             </button>
 
             {/* Expand / Collapse toggle */}
@@ -433,21 +433,21 @@ export default function SmartProjectHealth({
               onClick={() => setExpanded(!expanded)}
               className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/60 rounded-lg transition-colors flex items-center gap-1 text-xs font-semibold"
             >
-              <span>{expanded ? 'Collapse' : 'Inspect'}</span>
-              {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <span>{expanded ? 'Collapse' : 'Breakdown'}</span>
+              {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
             </button>
           </div>
         </div>
 
         {/* Global Progress Line */}
-        <div className="mt-3.5 space-y-1.5">
+        <div className="mt-3 space-y-1">
           <div className="h-2 w-full bg-muted rounded-full overflow-hidden flex">
             <div
               className={`h-full transition-all duration-700 ease-out ${ratingTheme.bgColor}`}
               style={{ width: `${compositeScore}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] text-muted-foreground font-medium">
+          <div className="flex items-center justify-between text-[9px] text-muted-foreground font-medium">
             <span>Critical (&lt;60)</span>
             <span>Watch (60-74)</span>
             <span>Stable (75-89)</span>
@@ -455,27 +455,52 @@ export default function SmartProjectHealth({
           </div>
         </div>
 
-        {/* Dynamic AI-Style Synthesis Banner */}
-        <div className={`mt-3 px-3 py-2 rounded-xl text-xs flex items-center gap-2 border ${ratingTheme.softBg} ${ratingTheme.borderColor}`}>
-          <Sparkles size={14} className={`${ratingTheme.textColor} shrink-0`} />
-          <span className="text-foreground text-[11px] font-medium leading-relaxed">
-            <strong className={ratingTheme.textColor}>Diagnostic Insight:</strong> {recommendationText}
+        {/* Interactive 4-Pillar Glanceable Shortcut Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+          {factors.map((factor) => {
+            const shortTitle = factor.id === 'finance' ? 'Finance' : factor.id === 'procurement' ? 'Procurement' : factor.id === 'schedule' ? 'Schedule' : 'Operations';
+            return (
+              <button
+                key={factor.id}
+                type="button"
+                onClick={() => navigate(factor.link)}
+                className="group flex items-center justify-between p-2.5 rounded-xl border border-border/80 bg-slate-50/50 hover:bg-white hover:border-[#2648E7]/40 hover:shadow-xs transition-all text-left cursor-pointer"
+                title={`Jump to ${factor.pageName}`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="size-6 rounded-lg bg-white border border-border/60 flex items-center justify-center shrink-0 shadow-2xs">
+                    {factor.icon}
+                  </span>
+                  <div className="truncate">
+                    <p className="text-[11px] font-bold text-foreground group-hover:text-[#2648E7] transition-colors truncate">
+                      {shortTitle}
+                    </p>
+                    <span className="text-[10px] text-muted-foreground truncate block">
+                      {factor.statusLabel}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0 pl-1">
+                  <span className="text-xs font-bold text-foreground">{factor.score}</span>
+                  <ArrowUpRight size={11} className="text-muted-foreground group-hover:text-[#2648E7] transition-colors" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Dynamic Diagnostic Banner */}
+        <div className={`mt-2.5 px-3 py-1.5 rounded-xl text-xs flex items-center gap-2 border ${ratingTheme.softBg} ${ratingTheme.borderColor}`}>
+          <Sparkles size={13} className={`${ratingTheme.textColor} shrink-0`} />
+          <span className="text-foreground text-[11px] font-medium truncate">
+            <strong className={ratingTheme.textColor}>Diagnostic:</strong> {recommendationText}
           </span>
         </div>
       </div>
 
-      {/* Expandable Breakdown of All Factors & Direct Workspace Links */}
+      {/* Expandable Breakdown of All Factors */}
       {expanded && (
         <div className="p-4 sm:p-5 bg-muted/20 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-              Departmental Health Diagnostics
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              Click any factor card to jump to that workspace
-            </span>
-          </div>
-
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {factors.map((factor) => (
               <div
@@ -532,16 +557,12 @@ export default function SmartProjectHealth({
             ))}
           </div>
 
-          <div className="pt-1 flex items-center justify-between text-[11px] text-muted-foreground px-1">
-            <span className="flex items-center gap-1.5">
-              <Info size={13} className="text-blue-600" />
-              Factors update dynamically with site logs, PO deliveries, bill clearances, and BOQ material issuances.
-            </span>
+          <div className="pt-1 flex items-center justify-end text-[11px] text-muted-foreground px-1">
             <button
               onClick={() => navigate('/progress?tab=timeline')}
-              className="text-[#2648E7] font-bold hover:underline shrink-0 ml-2"
+              className="text-[#2648E7] font-bold hover:underline shrink-0"
             >
-              View Full Gantt Timeline →
+              View Full Timeline →
             </button>
           </div>
         </div>

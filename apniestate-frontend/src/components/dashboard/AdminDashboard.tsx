@@ -43,12 +43,12 @@ export default function AdminDashboard() {
   }
 
   const kpis = [
-    { title: 'Total Members', value: data.overview.totalUsers || 0, icon: Users, color: '#3B82F6', bg: 'rgba(59, 132, 246, 0.06)' },
-    { title: 'Active Members', value: data.overview.activeUsers || 0, icon: Activity, color: '#10B981', bg: 'rgba(16, 185, 129, 0.06)' },
-    { title: 'Projects Created', value: data.overview.totalProjects || 0, icon: FolderKanban, color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.06)' },
-    { title: 'Sites Supervised', value: data.overview.totalSites || 0, icon: MapPin, color: '#8B5CF6', bg: 'rgba(139, 92, 246, 0.06)' },
-    { title: 'Active Workers', value: data.overview.totalWorkers || 0, icon: HardHat, color: '#EF4444', bg: 'rgba(239, 68, 68, 0.06)' },
-    { title: 'System Security Health', value: 100, suffix: '%', icon: Shield, color: '#EC4899', bg: 'rgba(236, 72, 153, 0.06)' },
+    { title: 'Total Members', value: data.overview.totalUsers || 0, icon: Users, color: '#3B82F6', bg: 'rgba(59, 132, 246, 0.06)', path: '/users' },
+    { title: 'Active Members', value: data.overview.activeUsers || 0, icon: Activity, color: '#10B981', bg: 'rgba(16, 185, 129, 0.06)', path: '/users' },
+    { title: 'Projects Created', value: data.overview.totalProjects || 0, icon: FolderKanban, color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.06)', path: '/projects' },
+    { title: 'Sites Supervised', value: data.overview.totalSites || 0, icon: MapPin, color: '#8B5CF6', bg: 'rgba(139, 92, 246, 0.06)', path: '/sites' },
+    { title: 'Active Workers', value: data.overview.totalWorkers || 0, icon: HardHat, color: '#EF4444', bg: 'rgba(239, 68, 68, 0.06)', path: '/operations?tab=labour' },
+    { title: 'System Security Health', value: 100, suffix: '%', icon: Shield, color: '#EC4899', bg: 'rgba(236, 72, 153, 0.06)', path: '/settings' },
   ];
 
   const roleChartData = data.usersByRole.map((u: any) => ({

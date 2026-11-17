@@ -97,9 +97,6 @@ export default function SubContractorDashboardPage() {
               Sub Contractor
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Overview of your project work, budget usage, and pending tasks
-          </p>
         </div>
 
         {/* Multi-project selector if assigned to multiple */}
@@ -156,30 +153,60 @@ export default function SubContractorDashboardPage() {
           </div>
         </div>
 
-        {/* Budget Cards Row */}
+        {/* Budget Cards Row: Info + Shortcut */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-          <div className="p-4 rounded-2xl bg-white border border-border shadow-2xs">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Allocated Budget</p>
-            <p className="text-xl sm:text-2xl font-black text-foreground mt-1">
-              {fmtINR(activeAssignment.allocated_budget)}
-            </p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Approved project allocation</p>
+          <div
+            onClick={() => navigate('/subcontractor/expenses')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-border shadow-2xs hover:border-[#2648E7]/40 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Allocated Budget</p>
+              <p className="text-xl sm:text-2xl font-black text-foreground mt-1">
+                {fmtINR(activeAssignment.allocated_budget)}
+              </p>
+            </div>
+            <div className="pt-2 mt-2 border-t border-border/60 flex items-center justify-between text-[10px] font-bold text-[#2648E7]">
+              <span>Approved Cap</span>
+              <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100 shadow-2xs">
-            <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Amount Used</p>
-            <p className="text-xl sm:text-2xl font-black text-emerald-700 mt-1">
-              {fmtINR(activeAssignment.used_budget)}
-            </p>
-            <p className="text-[11px] text-emerald-600 mt-0.5">From approved expenses</p>
+          <div
+            onClick={() => navigate('/subcontractor/expenses')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100 shadow-2xs hover:border-emerald-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Amount Used</p>
+              <p className="text-xl sm:text-2xl font-black text-emerald-700 mt-1">
+                {fmtINR(activeAssignment.used_budget)}
+              </p>
+            </div>
+            <div className="pt-2 mt-2 border-t border-emerald-100 flex items-center justify-between text-[10px] font-bold text-emerald-700">
+              <span>View Bills</span>
+              <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-100 shadow-2xs">
-            <p className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">Remaining Budget</p>
-            <p className="text-xl sm:text-2xl font-black text-amber-700 mt-1">
-              {fmtINR(activeAssignment.remaining_budget)}
-            </p>
-            <p className="text-[11px] text-amber-600 mt-0.5">Available for your work</p>
+          <div
+            onClick={() => navigate('/subcontractor/expenses')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-amber-50/50 border border-amber-100 shadow-2xs hover:border-amber-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <p className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">Remaining Budget</p>
+              <p className="text-xl sm:text-2xl font-black text-amber-700 mt-1">
+                {fmtINR(activeAssignment.remaining_budget)}
+              </p>
+            </div>
+            <div className="pt-2 mt-2 border-t border-amber-100 flex items-center justify-between text-[10px] font-bold text-amber-700">
+              <span>Submit Claim</span>
+              <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
+            </div>
           </div>
         </div>
 
@@ -206,42 +233,39 @@ export default function SubContractorDashboardPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div
             onClick={() => navigate('/subcontractor/tasks')}
-            className="p-4 rounded-2xl bg-white border border-border shadow-xs hover:border-[#2648E7]/40 transition-colors cursor-pointer flex items-center justify-between"
+            className="group p-4 rounded-2xl bg-white border border-border shadow-xs hover:border-[#2648E7]/40 hover:shadow-md transition-all cursor-pointer flex items-center justify-between"
           >
             <div>
               <p className="text-[11px] font-bold text-muted-foreground uppercase">Pending Tasks</p>
               <p className="text-2xl font-black text-blue-700 mt-1">{activeAssignment.pending_tasks_count}</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">In progress or open</p>
             </div>
-            <div className="size-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="size-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:scale-105 transition-transform">
               <Clock size={20} />
             </div>
           </div>
 
           <div
             onClick={() => navigate('/subcontractor/tasks')}
-            className="p-4 rounded-2xl bg-white border border-border shadow-xs hover:border-[#2648E7]/40 transition-colors cursor-pointer flex items-center justify-between"
+            className="group p-4 rounded-2xl bg-white border border-border shadow-xs hover:border-[#2648E7]/40 hover:shadow-md transition-all cursor-pointer flex items-center justify-between"
           >
             <div>
-              <p className="text-[11px] font-bold text-muted-foreground uppercase">Awaiting Builder Approval</p>
+              <p className="text-[11px] font-bold text-muted-foreground uppercase">Awaiting Approval</p>
               <p className="text-2xl font-black text-purple-700 mt-1">{activeAssignment.completed_awaiting_approval_count}</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">Submitted for signoff</p>
             </div>
-            <div className="size-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+            <div className="size-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center group-hover:scale-105 transition-transform">
               <Sparkles size={20} />
             </div>
           </div>
 
           <div
             onClick={() => navigate('/subcontractor/tasks')}
-            className="p-4 rounded-2xl bg-white border border-border shadow-xs hover:border-[#2648E7]/40 transition-colors cursor-pointer flex items-center justify-between"
+            className="group p-4 rounded-2xl bg-white border border-border shadow-xs hover:border-[#2648E7]/40 hover:shadow-md transition-all cursor-pointer flex items-center justify-between"
           >
             <div>
               <p className="text-[11px] font-bold text-muted-foreground uppercase">Approved Tasks</p>
               <p className="text-2xl font-black text-emerald-700 mt-1">{activeAssignment.approved_tasks_count}</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">Fully approved by Builder</p>
             </div>
-            <div className="size-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <div className="size-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition-transform">
               <CheckCircle2 size={20} />
             </div>
           </div>

@@ -197,64 +197,111 @@ export default function CrmOverviewTab({
 
         {/* Telecaller Personal KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">My Leads</span>
-              <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#2648E7] flex items-center justify-center">
-                <Users size={16} />
+          <div
+            onClick={() => onNavigateTab('leads')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-[#2648E7]/40 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">My Leads</span>
+                <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#2648E7] flex items-center justify-center transition-transform group-hover:scale-105">
+                  <Users size={16} />
+                </div>
               </div>
+              <p className="text-2xl font-black text-slate-900 mt-2">{myLeadsCount}</p>
             </div>
-            <p className="text-2xl font-black text-slate-900 mt-2">{myLeadsCount}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Assigned to you</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-[#2648E7]">
+              <span>View Leads</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Pending Follow-ups</span>
-              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                <Clock size={16} />
+          <div
+            onClick={() => onNavigateTab('followups')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-amber-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">Pending Follow-ups</span>
+                <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                  <Clock size={16} />
+                </div>
               </div>
+              <p className="text-2xl font-black text-slate-900 mt-2">{pendingFollowups.length}</p>
             </div>
-            <p className="text-2xl font-black text-slate-900 mt-2">{pendingFollowups.length}</p>
-            <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
-              <span className="text-amber-600 font-bold">{todayFollowups.length} today</span>
-              {overdueFollowups.length > 0 && <span className="text-red-600 font-bold ml-1.5">• {overdueFollowups.length} overdue</span>}
-            </p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-amber-700">
+              <span>{todayFollowups.length} Today</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Overdue Calls</span>
-              <div className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
-                <AlertTriangle size={16} />
+          <div
+            onClick={() => onNavigateTab('followups')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-red-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">Overdue Calls</span>
+                <div className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                  <AlertTriangle size={16} />
+                </div>
               </div>
+              <p className={`text-2xl font-black mt-2 ${overdueCount > 0 ? 'text-red-600' : 'text-slate-900'}`}>
+                {overdueCount}
+              </p>
             </div>
-            <p className={`text-2xl font-black mt-2 ${overdueCount > 0 ? 'text-red-600' : 'text-slate-900'}`}>
-              {overdueCount}
-            </p>
-            <p className="text-[11px] text-red-500 font-semibold mt-0.5">Requires attention</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-red-600">
+              <span>Action Due</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">My Site Visits</span>
-              <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-                <Calendar size={16} />
+          <div
+            onClick={() => onNavigateTab('pipeline')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-purple-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">My Site Visits</span>
+                <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                  <Calendar size={16} />
+                </div>
               </div>
+              <p className="text-2xl font-black text-slate-900 mt-2">{myVisitsCount}</p>
             </div>
-            <p className="text-2xl font-black text-slate-900 mt-2">{myVisitsCount}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Visits coordinated</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-purple-700">
+              <span>Pipeline</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm col-span-2 lg:col-span-1">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">My Bookings</span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <CheckCircle2 size={16} />
+          <div
+            onClick={() => onNavigateTab('pipeline')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm col-span-2 lg:col-span-1 hover:border-emerald-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">My Bookings</span>
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                  <CheckCircle2 size={16} />
+                </div>
               </div>
+              <p className="text-2xl font-black text-emerald-600 mt-2">{myBookingsCount}</p>
             </div>
-            <p className="text-2xl font-black text-emerald-600 mt-2">{myBookingsCount}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Units closed</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-emerald-700">
+              <span>Closed Deals</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
         </div>
 
@@ -538,65 +585,115 @@ export default function CrmOverviewTab({
           </div>
         </div>
 
-        {/* Manager KPI Metrics */}
+        {/* Manager KPI Metrics: Info + Shortcut */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Team Leads</span>
-              <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#2648E7] flex items-center justify-center">
-                <Users size={16} />
+          <div
+            onClick={() => onNavigateTab('leads')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-[#2648E7]/40 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">Team Leads</span>
+                <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#2648E7] flex items-center justify-center transition-transform group-hover:scale-105">
+                  <Users size={16} />
+                </div>
               </div>
+              <p className="text-2xl font-black text-slate-900 mt-2">{totalLeads}</p>
             </div>
-            <p className="text-2xl font-black text-slate-900 mt-2">{totalLeads}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">All active leads</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-[#2648E7]">
+              <span>Manage Leads</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Unassigned Leads</span>
-              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                <AlertCircle size={16} />
+          <div
+            onClick={() => onNavigateTab('leads')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-amber-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">Unassigned</span>
+                <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                  <AlertCircle size={16} />
+                </div>
               </div>
+              <p className={`text-2xl font-black mt-2 ${unassignedCount > 0 ? 'text-amber-600' : 'text-slate-900'}`}>
+                {unassignedCount}
+              </p>
             </div>
-            <p className={`text-2xl font-black mt-2 ${unassignedCount > 0 ? 'text-amber-600' : 'text-slate-900'}`}>
-              {unassignedCount}
-            </p>
-            <p className="text-[11px] text-amber-600 font-semibold mt-0.5">Needs assignment</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-amber-700">
+              <span>Assign Now</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Today's Follow-ups</span>
-              <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                <Clock size={16} />
+          <div
+            onClick={() => onNavigateTab('followups')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-indigo-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">Today's Agenda</span>
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                  <Clock size={16} />
+                </div>
               </div>
+              <p className="text-2xl font-black text-slate-900 mt-2">{analytics?.todayFollowups || todayFollowups.length}</p>
             </div>
-            <p className="text-2xl font-black text-slate-900 mt-2">{analytics?.todayFollowups || todayFollowups.length}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Team follow-ups today</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-indigo-700">
+              <span>Follow-ups</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Overdue Follow-ups</span>
-              <div className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
-                <AlertTriangle size={16} />
+          <div
+            onClick={() => onNavigateTab('followups')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:border-red-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">Overdue Follow-ups</span>
+                <div className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                  <AlertTriangle size={16} />
+                </div>
               </div>
+              <p className={`text-2xl font-black mt-2 ${(analytics?.overdueFollowups || 0) > 0 ? 'text-red-600' : 'text-slate-900'}`}>
+                {analytics?.overdueFollowups || overdueFollowups.length}
+              </p>
             </div>
-            <p className={`text-2xl font-black mt-2 ${(analytics?.overdueFollowups || 0) > 0 ? 'text-red-600' : 'text-slate-900'}`}>
-              {analytics?.overdueFollowups || overdueFollowups.length}
-            </p>
-            <p className="text-[11px] text-red-500 font-semibold mt-0.5">Team action required</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-red-600">
+              <span>Action Due</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm col-span-2 lg:col-span-1">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">Team Bookings</span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <CheckCircle2 size={16} />
+          <div
+            onClick={() => onNavigateTab('pipeline')}
+            role="button"
+            tabIndex={0}
+            className="group p-4 rounded-2xl bg-white border border-slate-200/80 shadow-sm col-span-2 lg:col-span-1 hover:border-emerald-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500">Team Bookings</span>
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                  <CheckCircle2 size={16} />
+                </div>
               </div>
+              <p className="text-2xl font-black text-emerald-600 mt-2">{totalDeals}</p>
             </div>
-            <p className="text-2xl font-black text-emerald-600 mt-2">{totalDeals}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Total closed units</p>
+            <div className="pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-emerald-700">
+              <span>Closed Units</span>
+              <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
         </div>
 
@@ -793,64 +890,91 @@ export default function CrmOverviewTab({
         </div>
       </div>
 
-      {/* Builder KPI Overview Grid */}
+      {/* Builder KPI Overview Grid: Info + Shortcut */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Total Inquiries / Leads</span>
-            <div className="size-9 rounded-2xl bg-blue-50 text-[#2648E7] flex items-center justify-center">
-              <Users size={18} />
+        <div
+          onClick={() => onNavigateTab('leads')}
+          role="button"
+          tabIndex={0}
+          className="group p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm hover:border-[#2648E7]/40 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Inquiries / Leads</span>
+              <div className="size-9 rounded-2xl bg-blue-50 text-[#2648E7] flex items-center justify-center transition-transform group-hover:scale-105">
+                <Users size={18} />
+              </div>
             </div>
+            <p className="text-3xl font-black text-slate-900 mt-2">{totalLeads}</p>
           </div>
-          <p className="text-3xl font-black text-slate-900">{totalLeads}</p>
-          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-            <span>Active: {analytics?.activeLeads || totalLeads}</span>
-            <span className="font-bold text-[#2648E7]">{conversionRate}% conv.</span>
+          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 mt-2">
+            <span>{analytics?.activeLeads || totalLeads} active</span>
+            <span className="font-bold text-[#2648E7]">Leads →</span>
           </div>
         </div>
 
-        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Total Bookings & Deals</span>
-            <div className="size-9 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 size={18} />
+        <div
+          onClick={() => onNavigateTab('pipeline')}
+          role="button"
+          tabIndex={0}
+          className="group p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm hover:border-emerald-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Bookings & Deals</span>
+              <div className="size-9 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                <CheckCircle2 size={18} />
+              </div>
             </div>
+            <p className="text-3xl font-black text-emerald-600 mt-2">{totalDeals}</p>
           </div>
-          <p className="text-3xl font-black text-emerald-600">{totalDeals}</p>
-          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-            <span>High-intent clients: {totalCustomers}</span>
-            <span className="text-emerald-600 font-bold">Closed</span>
+          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 mt-2">
+            <span>{totalCustomers} clients</span>
+            <span className="font-bold text-emerald-600">Pipeline →</span>
           </div>
         </div>
 
-        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Closed Deal Value</span>
-            <div className="size-9 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <IndianRupee size={18} />
+        <div
+          onClick={() => onNavigateTab('customers')}
+          role="button"
+          tabIndex={0}
+          className="group p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm hover:border-amber-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Closed Deal Value</span>
+              <div className="size-9 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                <IndianRupee size={18} />
+              </div>
             </div>
+            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-2 truncate">
+              ₹{totalRevenue >= 10000000 ? `${(totalRevenue / 10000000).toFixed(2)} Cr` : totalRevenue >= 100000 ? `${(totalRevenue / 100000).toFixed(2)} L` : totalRevenue.toLocaleString()}
+            </p>
           </div>
-          <p className="text-3xl font-black text-slate-900">
-            ₹{totalRevenue >= 10000000 ? `${(totalRevenue / 10000000).toFixed(2)} Cr` : totalRevenue >= 100000 ? `${(totalRevenue / 100000).toFixed(2)} L` : totalRevenue.toLocaleString()}
-          </p>
-          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-            <span>Commission: ₹{totalCommission.toLocaleString()}</span>
+          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 mt-2">
+            <span>₹{totalCommission.toLocaleString()} com.</span>
+            <span className="font-bold text-amber-700">Customers →</span>
           </div>
         </div>
 
-        <div className="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Active CRM Team</span>
-            <div className="size-9 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center">
-              <Users size={18} />
+        <div
+          onClick={() => onNavigateTab('team')}
+          role="button"
+          tabIndex={0}
+          className="group p-5 rounded-3xl bg-white border border-slate-200/80 shadow-sm hover:border-purple-300 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">CRM Team</span>
+              <div className="size-9 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center transition-transform group-hover:scale-105">
+                <Users size={18} />
+              </div>
             </div>
+            <p className="text-3xl font-black text-slate-900 mt-2">{analytics?.crmTeamCount || 1}</p>
           </div>
-          <p className="text-3xl font-black text-slate-900">{analytics?.crmTeamCount || 1}</p>
-          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-            <span>Managers & Telecallers</span>
-            <button onClick={() => onNavigateTab('team')} className="text-[#2648E7] font-bold hover:underline">
-              View Team →
-            </button>
+          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 mt-2">
+            <span>Staff members</span>
+            <span className="font-bold text-purple-700">Team →</span>
           </div>
         </div>
       </div>

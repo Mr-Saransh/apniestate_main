@@ -1,10 +1,12 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useDashboardQuery } from '@/hooks/useDashboardQuery';
 import { IndianRupee, FileText, FileDown, ArrowDownToLine, TrendingUp, AlertTriangle } from 'lucide-react';
 import { KPI, Card } from '@/components/shared/FigmaComponents';
 
 export default function AccountantDashboard() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { data, isLoading } = useDashboardQuery<any>('/dashboard/accountant', {
     refetchInterval: 12000
@@ -50,10 +52,38 @@ export default function AccountantDashboard() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KPI label="Cash In (Today)" value={`₹${cashIn.toLocaleString()}`} icon={TrendingUp} trend={{ up: true, v: "15%" }} />
-        <KPI label="Cash Out (Today)" value={`₹${cashOut.toLocaleString()}`} icon={ArrowDownToLine} trend={{ up: true, v: "8%" }} />
-        <KPI label="Pending Invoices" value={pendingInvoices.toString()} icon={FileText} trend={{ up: false, v: "-2" }} />
-        <KPI label="Unverified POs" value={unverifiedPO.toString()} icon={FileDown} trend={{ up: false, v: "+1" }} />
+        <KPI
+          label="Cash In (Today)"
+          value={`₹${cashIn.toLocaleString()}`}
+          icon={TrendingUp}
+          trend={{ up: true, v: "15%" }}
+          onClick={() => navigate('/finance')}
+          shortcutText="Cashbook"
+        />
+        <KPI
+          label="Cash Out (Today)"
+          value={`₹${cashOut.toLocaleString()}`}
+          icon={ArrowDownToLine}
+          trend={{ up: true, v: "8%" }}
+          onClick={() => navigate('/finance?tab=expenses')}
+          shortcutText="Expenses"
+        />
+        <KPI
+          label="Pending Invoices"
+          value={pendingInvoices.toString()}
+          icon={FileText}
+          trend={{ up: false, v: "-2" }}
+          onClick={() => navigate('/finance?tab=invoices')}
+          shortcutText="Invoices"
+        />
+        <KPI
+          label="Unverified POs"
+          value={unverifiedPO.toString()}
+          icon={FileDown}
+          trend={{ up: false, v: "+1" }}
+          onClick={() => navigate('/purchase?tab=orders')}
+          shortcutText="Orders"
+        />
       </div>
 
       <Card title="Pending Transactions" noPad>

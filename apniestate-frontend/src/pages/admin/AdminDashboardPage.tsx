@@ -136,19 +136,43 @@ export default function AdminDashboardPage() {
       </div>
 
       <div className="admin-stats">
-        <div className="admin-stat-card total">
+        <div
+          className={`admin-stat-card total cursor-pointer transition-all hover:scale-[1.02] ${activeTab === 'ALL' ? 'ring-2 ring-primary ring-offset-2' : ''}`}
+          onClick={() => setActiveTab('ALL')}
+          role="button"
+          tabIndex={0}
+          title="Filter by all users"
+        >
           <div className="stat-label">Total Users</div>
           <div className="stat-value">{stats.total}</div>
         </div>
-        <div className="admin-stat-card paid">
+        <div
+          className={`admin-stat-card paid cursor-pointer transition-all hover:scale-[1.02] ${activeTab === 'ACTIVE' ? 'ring-2 ring-emerald-500 ring-offset-2' : ''}`}
+          onClick={() => setActiveTab('ACTIVE')}
+          role="button"
+          tabIndex={0}
+          title="Filter by active users"
+        >
           <div className="stat-label">Paid Active</div>
           <div className="stat-value">{stats.paid}</div>
         </div>
-        <div className="admin-stat-card trial">
+        <div
+          className={`admin-stat-card trial cursor-pointer transition-all hover:scale-[1.02] ${activeTab === 'ACTIVE' ? 'ring-2 ring-blue-500 ring-offset-2' : ''}`}
+          onClick={() => setActiveTab('ACTIVE')}
+          role="button"
+          tabIndex={0}
+          title="Filter by trial active users"
+        >
           <div className="stat-label">Trial Active</div>
           <div className="stat-value">{stats.trial}</div>
         </div>
-        <div className="admin-stat-card pending">
+        <div
+          className={`admin-stat-card pending cursor-pointer transition-all hover:scale-[1.02] ${activeTab === 'PENDING' ? 'ring-2 ring-amber-500 ring-offset-2' : ''}`}
+          onClick={() => setActiveTab('PENDING')}
+          role="button"
+          tabIndex={0}
+          title="Filter by pending approval"
+        >
           <div className="stat-label">Pending Approval</div>
           <div className="stat-value">{stats.pending}</div>
         </div>

@@ -320,6 +320,10 @@ export default function ProjectsPage() {
               text: 'text-blue-700',
               icon: Building2,
               border: 'border-blue-100/50',
+              onClick: () => {
+                document.getElementById('active-projects')?.scrollIntoView({ behavior: 'smooth' });
+              },
+              shortcut: 'View',
             },
             {
               label: 'Completed',
@@ -328,6 +332,10 @@ export default function ProjectsPage() {
               text: 'text-amber-700',
               icon: Activity,
               border: 'border-amber-100/50',
+              onClick: () => {
+                document.getElementById('completed-projects')?.scrollIntoView({ behavior: 'smooth' });
+              },
+              shortcut: 'History',
             },
             {
               label: 'Spend',
@@ -336,17 +344,27 @@ export default function ProjectsPage() {
               text: 'text-emerald-700',
               icon: Target,
               border: 'border-emerald-100/50',
+              onClick: () => navigate('/finance'),
+              shortcut: 'Finance',
             },
           ].map((s) => (
             <div
               key={s.label}
-              className={`${s.bg} ${s.border} border rounded-xl md:rounded-2xl p-2 md:p-5 flex flex-col md:flex-row items-center md:items-start text-center md:text-left gap-1 md:gap-4 transition-transform duration-300 hover:scale-[1.02] cursor-default`}
+              onClick={s.onClick}
+              role="button"
+              tabIndex={0}
+              className={`group ${s.bg} ${s.border} border rounded-xl md:rounded-2xl p-2 md:p-5 flex flex-col md:flex-row items-center md:items-start text-center md:text-left gap-1 md:gap-4 transition-all duration-200 hover:scale-[1.02] hover:shadow-md cursor-pointer`}
             >
-              <div className={`w-8 h-8 md:w-12 md:h-12 rounded-full bg-white shadow-sm flex items-center justify-center shrink-0 ${s.text}`}>
+              <div className={`w-8 h-8 md:w-12 md:h-12 rounded-full bg-white shadow-sm flex items-center justify-center shrink-0 ${s.text} transition-transform group-hover:scale-105`}>
                 <s.icon className="w-4 h-4 md:w-5 md:h-5" strokeWidth={2.5} />
               </div>
               <div className="flex-1 w-full truncate">
-                <p className={`text-base md:text-2xl font-black ${s.text} tracking-tight truncate`}>{s.value}</p>
+                <div className="flex items-center justify-between">
+                  <p className={`text-base md:text-2xl font-black ${s.text} tracking-tight truncate`}>{s.value}</p>
+                  <span className="hidden md:inline-block text-[10px] font-bold text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {s.shortcut} →
+                  </span>
+                </div>
                 <p className="text-[10px] md:text-sm font-semibold text-slate-600/80 mt-0.5 truncate">{s.label}</p>
               </div>
             </div>
@@ -355,7 +373,7 @@ export default function ProjectsPage() {
       </div>
 
       {/* Active Projects */}
-      <div>
+      <div id="active-projects">
         <SectionLabel icon={Activity}>Active & Planning ({active.length})</SectionLabel>
         {active.length === 0 ? (
           <div className="p-8 text-center bg-white rounded-3xl border border-slate-100 shadow-sm text-slate-500 font-medium">
@@ -449,7 +467,7 @@ export default function ProjectsPage() {
 
       {/* Done Projects */}
       {done.length > 0 && (
-        <div>
+        <div id="completed-projects">
           <SectionLabel icon={Building2}>Completed & Archived ({done.length})</SectionLabel>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {done.map((p) => (

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useProject } from '@/context/ProjectContext';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   projectIntelligenceApi,
   type ProjectIntelligenceData,
@@ -138,8 +138,28 @@ const MilestoneTooltip = ({ active, payload }: any) => {
 
 // ─── Card Component ─────────────────────────────────────────
 
-function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`bg-white rounded-2xl shadow-sm border border-border ${className}`}>{children}</div>;
+function Card({
+  children,
+  className = '',
+  onClick,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  onClick?: () => void;
+}) {
+  const isClickable = Boolean(onClick);
+  return (
+    <div
+      onClick={onClick}
+      role={isClickable ? "button" : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      className={`bg-white rounded-2xl shadow-sm border border-border transition-all duration-200 ${
+        isClickable ? "cursor-pointer hover:border-[#2648E7]/40 hover:shadow-md hover:-translate-y-0.5" : ""
+      } ${className}`}
+    >
+      {children}
+    </div>
+  );
 }
 
 // ─── Main Page Component ────────────────────────────────────
@@ -269,10 +289,18 @@ export default function ProjectIntelligencePage() {
 // ═══════════════════════════════════════════════════════════
 
 function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null }) {
+  const navigate = useNavigate();
   if (!data) return null;
 
   const { health, milestoneComparison, overallScheduleProgress, workforce, procurement } = data;
   const theme = getScoreTheme(health.compositeScore);
+
+  const getFactorLink = (id: string) => {
+    if (id === 'finance') return '/finance';
+    if (id === 'procurement') return '/purchase';
+    if (id === 'schedule') return '/progress?tab=timeline';
+    return '/operations?tab=labour';
+  };
 
   const factors = [
     { id: 'finance', title: 'Finance & Budget', icon: <Wallet size={16} className="text-emerald-600" />, factor: health.factors.finance },
@@ -633,12 +661,16 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
               return (
                 <div
                   key={cat.category}
-                  className={`p-3 rounded-xl border ${
+                  onClick={() => navigate('/finance?tab=budgets')}
+                  role="button"
+                  tabIndex={0}
+                  className={`group p-3 rounded-xl border cursor-pointer hover:border-[#2648E7]/40 hover:shadow-xs transition-all ${
                     isOverrun ? 'bg-rose-50/30 border-rose-200' : 'bg-muted/20 border-border'
                   }`}
+                  title="Click to view category budget"
                 >
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs font-bold text-foreground truncate max-w-[150px]">
+                    <span className="text-xs font-bold text-foreground truncate max-w-[150px] group-hover:text-[#2648E7] transition-colors">
                       {cat.name}
                     </span>
                     <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${
@@ -666,15 +698,16 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
                     />
                   </div>
 
-                  {isOverrun ? (
-                    <p className="text-[10px] text-rose-600 font-bold mt-1.5">
-                      Over limit by {fmt(cat.overrunAmount)}
-                    </p>
-                  ) : (
-                    <p className="text-[10px] text-muted-foreground mt-1.5">
-                      {fmt(cat.remaining)} remaining
-                    </p>
-                  )}
+                  <div className="flex items-center justify-between mt-1.5 text-[10px]">
+                    {isOverrun ? (
+                      <span className="text-rose-600 font-bold">Over limit by {fmt(cat.overrunAmount)}</span>
+                    ) : (
+                      <span className="text-muted-foreground">{fmt(cat.remaining)} remaining</span>
+                    )}
+                    <span className="text-[#2648E7] font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                      Budget →
+                    </span>
+                  </div>
                 </div>
               );
             })}
@@ -689,11 +722,22 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
           {factors.map((f) => {
             const st = getScoreTheme(f.factor.score);
             return (
-              <Card key={f.id} className="p-4">
+              <Card
+                key={f.id}
+                onClick={() => navigate(getFactorLink(f.id))}
+                className="p-4 cursor-pointer hover:border-[#2648E7]/40 hover:shadow-md transition-all group"
+              >
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2">
-                    <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center">{f.icon}</div>
-                    <h4 className="text-xs font-bold text-foreground">{f.title}</h4>
+                    <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center transition-transform group-hover:scale-105">
+                      {f.icon}
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-foreground group-hover:text-[#2648E7] transition-colors flex items-center gap-1">
+                        {f.title}
+                        <ArrowUpRight size={12} className="opacity-0 group-hover:opacity-100 transition-opacity text-[#2648E7]" />
+                      </h4>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getStatusColor(f.factor.status)}`}>{f.factor.status}</span>

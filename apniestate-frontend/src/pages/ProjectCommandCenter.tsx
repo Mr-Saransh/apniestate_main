@@ -6,7 +6,7 @@ import SmartProjectHealth from '@/components/dashboard/SmartProjectHealth';
 import {
   Users, IndianRupee, Package, CloudSun,
   ChevronRight, Calendar, TrendingUp, ShoppingCart, Wallet, HardHat,
-  AlertTriangle, Clock, CheckCircle2
+  AlertTriangle, Clock, CheckCircle2, ArrowUpRight, ChevronDown, ChevronUp
 } from 'lucide-react';
 
 interface ProjectIntelligence {
@@ -54,9 +54,30 @@ function SectionLabel({ children, className = "mb-3" }: { children: React.ReactN
   );
 }
 
-function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+function Card({
+  children,
+  className = "",
+  onClick,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  onClick?: () => void;
+}) {
+  const isClickable = Boolean(onClick);
   return (
-    <div className={`bg-white rounded-2xl shadow-sm border border-border ${className}`}>{children}</div>
+    <div
+      onClick={onClick}
+      role={isClickable ? "button" : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      onKeyDown={isClickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } } : undefined}
+      className={`bg-white rounded-2xl shadow-sm border border-border transition-all duration-200 ${
+        isClickable
+          ? "cursor-pointer hover:border-[#2648E7]/40 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0"
+          : ""
+      } ${className}`}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -70,6 +91,7 @@ export default function ProjectCommandCenter() {
   const navigate = useNavigate();
   const [data, setData] = useState<ProjectSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showVariance, setShowVariance] = useState(false);
 
   useEffect(() => {
     if (!activeProjectId) {
@@ -96,10 +118,10 @@ export default function ProjectCommandCenter() {
 
   if (!activeProjectId || !activeProject) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 p-6 text-center">
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3 p-6 text-center">
         <h2 className="text-xl font-bold text-foreground">Select a Project</h2>
-        <p className="text-sm text-muted-foreground max-w-xs">
-          Choose a project from the switcher above to view your command center.
+        <p className="text-xs text-muted-foreground max-w-xs">
+          Choose a project from the switcher above to open your dashboard.
         </p>
       </div>
     );
@@ -115,97 +137,168 @@ export default function ProjectCommandCenter() {
   const remainingBudget = intel?.remainingBudget ?? Math.max(0, budgetNum - actualSpendNum);
   const todayLabourCost = intel?.todayLabourCost ?? (summary?.labourCost || 0);
   const paymentExposure = intel?.pendingPaymentExposure ?? (summary?.pendingVendorPaymentAmount || 0);
+  const budgetUtilizationPct = budgetNum > 0 ? Math.min(100, Math.round((actualSpendNum / budgetNum) * 100)) : 0;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      {/* Hero */}
-      <div className="rounded-2xl p-5 text-white" style={{ backgroundColor: "#2648E7" }}>
-        <div className="flex items-start justify-between mb-4">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5 animate-in fade-in duration-300">
+      {/* Hero Overview Banner (Clickable Shortcut to Timeline) */}
+      <div
+        onClick={() => navigate('/progress?tab=timeline')}
+        role="button"
+        tabIndex={0}
+        title="Click to view Project Timeline"
+        className="group relative rounded-2xl p-5 text-white cursor-pointer shadow-sm hover:shadow-lg transition-all duration-200 overflow-hidden"
+        style={{ backgroundColor: "#2648E7" }}
+      >
+        <div className="flex items-start justify-between gap-4 mb-3 relative z-10">
           <div>
-            <p className="text-sm text-blue-200 font-medium">Project Progress</p>
-            <p className="text-3xl font-bold mt-0.5" style={{ fontFamily: "var(--font-display)" }}>{project?.progress_percentage || 0}%</p>
-            <p className="text-sm text-blue-200 mt-0.5">
-              Budget used: {fmt(project?.actual_cost)} of {fmt(project?.budget)}
-              {budgetNum > 0 && (
-                <span className="ml-2 px-2 py-0.5 text-xs font-bold bg-white/20 rounded-full inline-block">
-                  Rem: {fmt(remainingBudget)}
-                </span>
-              )}
-            </p>
-          </div>
-          <div className="text-right">
-            <div className="flex items-center gap-1.5 justify-end mb-1">
-              <CloudSun size={16} />
-              <span className="text-xl font-bold">32°C</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-blue-200 font-semibold uppercase tracking-wider">Progress</span>
+              <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-bold">
+                Budget: {budgetUtilizationPct}% used
+              </span>
             </div>
-            <p className="text-xs text-blue-200">Clear · Good visibility</p>
-            <p className="text-xs text-blue-200 mt-0.5">
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="text-3xl font-extrabold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
+                {project?.progress_percentage || 0}%
+              </span>
+              <span className="text-xs text-blue-200">
+                {fmt(project?.actual_cost)} / {fmt(project?.budget)}
+              </span>
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <div className="flex items-center gap-1.5 justify-end">
+              <CloudSun size={16} />
+              <span className="text-lg font-bold">32°C</span>
+            </div>
+            <p className="text-[11px] text-blue-200 mt-0.5">
               Due: {project?.end_date ? new Date(project.end_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '--'}
             </p>
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-white/90 group-hover:text-white group-hover:translate-x-0.5 transition-all mt-1">
+              Timeline <ChevronRight size={12} />
+            </span>
           </div>
         </div>
-        <div className="h-2 rounded-full bg-white/20 overflow-hidden">
-          <div className="h-full rounded-full bg-white" style={{ width: `${project?.progress_percentage || 0}%` }} />
+
+        <div className="h-2 rounded-full bg-white/20 overflow-hidden relative z-10">
+          <div
+            className="h-full rounded-full bg-white transition-all duration-700 ease-out"
+            style={{ width: `${project?.progress_percentage || 0}%` }}
+          />
         </div>
       </div>
 
-      {/* Stats row */}
+      {/* Info + Shortcut KPI Row */}
       <div className="grid grid-cols-3 gap-3">
         {[
-          { icon: <Users size={18} className="text-[#2648E7]" />, val: `${summary?.labourCount || 0}`, label: "Workers Today", bg: "bg-[#2648E7]/8" },
-          { icon: <IndianRupee size={18} className="text-red-500" />, val: fmt(summary?.todayExpense), label: "Today's Spend", bg: "bg-red-50" },
-          { icon: <Package size={18} className="text-amber-600" />, val: `${summary?.pendingMaterialRequests || 0}`, label: "Pending Material", bg: "bg-amber-50" },
+          {
+            icon: <Users size={18} className="text-[#2648E7]" />,
+            val: `${summary?.labourCount || 0}`,
+            label: "Workers Today",
+            bg: "bg-[#2648E7]/8",
+            shortcut: "Labour",
+            link: "/operations?tab=labour",
+          },
+          {
+            icon: <IndianRupee size={18} className="text-red-500" />,
+            val: fmt(summary?.todayExpense),
+            label: "Today's Spend",
+            bg: "bg-red-50",
+            shortcut: "Finance",
+            link: "/finance",
+          },
+          {
+            icon: <Package size={18} className="text-amber-600" />,
+            val: `${summary?.pendingMaterialRequests || 0}`,
+            label: "Pending Materials",
+            bg: "bg-amber-50",
+            shortcut: "Requests",
+            link: "/purchase?tab=requests",
+          },
         ].map((s, i) => (
-          <Card key={i} className="p-4 text-center">
-            <div className={`size-9 rounded-xl ${s.bg} flex items-center justify-center mx-auto mb-2`}>{s.icon}</div>
-            <p className="text-xl font-bold text-foreground">{s.val}</p>
-            <p className="text-xs text-muted-foreground mt-0.5 leading-tight">{s.label}</p>
+          <Card
+            key={i}
+            onClick={() => navigate(s.link)}
+            className="p-3.5 text-center group flex flex-col justify-between"
+          >
+            <div>
+              <div className={`size-8 rounded-xl ${s.bg} flex items-center justify-center mx-auto mb-1.5 transition-transform group-hover:scale-105`}>
+                {s.icon}
+              </div>
+              <p className="text-lg sm:text-xl font-bold text-foreground leading-tight">{s.val}</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{s.label}</p>
+            </div>
+            <div className="pt-2 mt-1 border-t border-border/50 flex items-center justify-center gap-1 text-[10px] font-bold text-[#2648E7] opacity-80 group-hover:opacity-100">
+              <span>{s.shortcut}</span>
+              <ChevronRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </Card>
         ))}
       </div>
 
-      {/* Practical Project Intelligence */}
+      {/* Practical Project Intelligence: Info + Shortcut Cards */}
       <div>
-        <div className="flex items-center justify-between mb-3">
-          <SectionLabel className="mb-0">Project Intelligence</SectionLabel>
+        <div className="flex items-center justify-between mb-2.5">
+          <SectionLabel className="mb-0">Budget & Cost Exposure</SectionLabel>
           <button
             onClick={() => navigate('/project-intelligence?tab=intelligence')}
             className="text-xs font-semibold text-[#2648E7] hover:text-[#1e3bbd] hover:underline flex items-center gap-1 transition-colors"
           >
-            <span>View Detailed Analysis</span>
-            <ChevronRight size={14} />
+            <span>Full Analysis</span>
+            <ChevronRight size={13} />
           </button>
         </div>
+
         <div className="grid grid-cols-3 gap-3">
-          <Card className="p-3.5 flex flex-col justify-between">
+          <Card
+            onClick={() => navigate('/finance?tab=budgets')}
+            className="p-3.5 flex flex-col justify-between group"
+          >
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Remaining</span>
               <span className="size-5 rounded-md bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-[10px]">₹</span>
             </div>
-            <p className="text-base font-bold text-foreground truncate">{fmt(remainingBudget)}</p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">Budget Balance</p>
+            <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(remainingBudget)}</p>
+            <div className="flex items-center justify-between mt-0.5">
+              <p className="text-[10px] text-muted-foreground">Budget Balance</p>
+              <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Budgets →</span>
+            </div>
           </Card>
 
-          <Card className="p-3.5 flex flex-col justify-between">
+          <Card
+            onClick={() => navigate('/operations?tab=labour')}
+            className="p-3.5 flex flex-col justify-between group"
+          >
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Labour Cost</span>
               <span className="size-5 rounded-md bg-purple-50 text-purple-600 flex items-center justify-center">
                 <Users size={10} />
               </span>
             </div>
-            <p className="text-base font-bold text-foreground truncate">{fmt(todayLabourCost)}</p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">Today's Wage Cost</p>
+            <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(todayLabourCost)}</p>
+            <div className="flex items-center justify-between mt-0.5">
+              <p className="text-[10px] text-muted-foreground">Today's Wages</p>
+              <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Labour →</span>
+            </div>
           </Card>
 
-          <Card className="p-3.5 flex flex-col justify-between">
+          <Card
+            onClick={() => navigate('/finance?tab=invoices')}
+            className="p-3.5 flex flex-col justify-between group"
+          >
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Payments Due</span>
               <span className="size-5 rounded-md bg-red-50 text-red-600 flex items-center justify-center">
                 <IndianRupee size={10} />
               </span>
             </div>
-            <p className="text-base font-bold text-foreground truncate">{fmt(paymentExposure)}</p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">{intel?.pendingPaymentCount || summary?.pendingVendorPayments || 0} Invoices</p>
+            <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(paymentExposure)}</p>
+            <div className="flex items-center justify-between mt-0.5">
+              <p className="text-[10px] text-muted-foreground truncate">{intel?.pendingPaymentCount || summary?.pendingVendorPayments || 0} Bills</p>
+              <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Invoices →</span>
+            </div>
           </Card>
         </div>
 
@@ -215,183 +308,207 @@ export default function ProjectCommandCenter() {
             {(Number(intel?.lowStockCount) > 0) && (
               <div 
                 onClick={() => navigate('/purchase?tab=inventory')}
-                className="cursor-pointer bg-amber-50/90 hover:bg-amber-100 border border-amber-200 rounded-xl p-3 flex items-center justify-between transition-colors"
+                className="cursor-pointer bg-amber-50/90 hover:bg-amber-100 border border-amber-200 rounded-xl p-2.5 sm:p-3 flex items-center justify-between transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="size-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
                     <AlertTriangle size={14} />
                   </span>
                   <div className="truncate">
-                    <p className="text-xs font-bold text-amber-900">Low Stock Reorder Warning ({intel?.lowStockCount} items)</p>
-                    <p className="text-[11px] text-amber-700 truncate">
-                      {intel?.lowStockItems?.[0]?.name ? `${intel.lowStockItems[0].name} (${intel.lowStockItems[0].quantity} ${intel.lowStockItems[0].unit} left)` : 'Stock below minimum threshold'}
+                    <p className="text-xs font-bold text-amber-900 truncate">
+                      Low Stock: {intel?.lowStockItems?.[0]?.name ? `${intel.lowStockItems[0].name} (${intel.lowStockItems[0].quantity} ${intel.lowStockItems[0].unit} left)` : `${intel?.lowStockCount} items below threshold`}
                     </p>
                   </div>
                 </div>
-                <ChevronRight size={14} className="text-amber-600 shrink-0" />
+                <span className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
+                  Inventory <ChevronRight size={12} />
+                </span>
               </div>
             )}
 
             {(Number(intel?.procurementDelayCount) > 0) && (
               <div 
                 onClick={() => navigate('/purchase?tab=orders')}
-                className="cursor-pointer bg-red-50/90 hover:bg-red-100 border border-red-200 rounded-xl p-3 flex items-center justify-between transition-colors"
+                className="cursor-pointer bg-red-50/90 hover:bg-red-100 border border-red-200 rounded-xl p-2.5 sm:p-3 flex items-center justify-between transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="size-7 rounded-lg bg-red-100 text-red-700 flex items-center justify-center shrink-0">
                     <Clock size={14} />
                   </span>
                   <div className="truncate">
-                    <p className="text-xs font-bold text-red-900">Procurement Delay Warning ({intel?.procurementDelayCount} orders)</p>
-                    <p className="text-[11px] text-red-700 truncate">Purchase orders past expected delivery date</p>
+                    <p className="text-xs font-bold text-red-900 truncate">
+                      Procurement Delay ({intel?.procurementDelayCount} orders past due)
+                    </p>
                   </div>
                 </div>
-                <ChevronRight size={14} className="text-red-600 shrink-0" />
+                <span className="text-[10px] font-bold text-red-800 bg-red-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
+                  Orders <ChevronRight size={12} />
+                </span>
               </div>
             )}
 
             {(Number(intel?.overdueMilestoneCount) > 0) && (
               <div 
                 onClick={() => navigate('/progress?tab=timeline')}
-                className="cursor-pointer bg-rose-50/90 hover:bg-rose-100 border border-rose-200 rounded-xl p-3 flex items-center justify-between transition-colors"
+                className="cursor-pointer bg-rose-50/90 hover:bg-rose-100 border border-rose-200 rounded-xl p-2.5 sm:p-3 flex items-center justify-between transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="size-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
                     <Calendar size={14} />
                   </span>
                   <div className="truncate">
-                    <p className="text-xs font-bold text-rose-900">Milestone Delay Warning ({intel?.overdueMilestoneCount} overdue)</p>
-                    <p className="text-[11px] text-rose-700 truncate">
-                      {intel?.overdueMilestones?.[0]?.name || 'Milestone target date exceeded'}
+                    <p className="text-xs font-bold text-rose-900 truncate">
+                      Milestone Delay: {intel?.overdueMilestones?.[0]?.name || `${intel?.overdueMilestoneCount} overdue`}
                     </p>
                   </div>
                 </div>
-                <ChevronRight size={14} className="text-rose-600 shrink-0" />
+                <span className="text-[10px] font-bold text-rose-800 bg-rose-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
+                  Timeline <ChevronRight size={12} />
+                </span>
               </div>
             )}
           </div>
         ) : null}
 
-        {/* Material Usage Variance where BOQ data exists */}
+        {/* Material Usage Variance (Collapsible for Clean Compact View) */}
         {intel?.materialVariances && intel.materialVariances.length > 0 && (
           <Card className="mt-2.5 p-3.5">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-foreground">Material Usage vs Planned Quantities</span>
+            <div className="flex items-center justify-between">
+              <div
+                onClick={() => setShowVariance(!showVariance)}
+                className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-foreground hover:text-[#2648E7] transition-colors"
+              >
+                <span>Material Planned vs Actual</span>
+                <span className="text-[10px] text-muted-foreground font-semibold">({intel.materialVariances.length})</span>
+                {showVariance ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </div>
               <button 
                 onClick={() => navigate('/purchase?tab=boq')}
-                className="text-[11px] font-bold text-[#2648E7] hover:underline"
+                className="text-[11px] font-bold text-[#2648E7] hover:underline flex items-center gap-0.5"
               >
-                View Materials →
+                <span>Materials</span>
+                <ChevronRight size={12} />
               </button>
             </div>
-            <div className="space-y-2">
-              {intel.materialVariances.slice(0, 3).map((item) => (
-                <div key={item.id} className="text-xs">
-                  <div className="flex justify-between font-medium text-foreground mb-0.5">
-                    <span className="truncate pr-2">{item.name}</span>
-                    <span className="shrink-0 text-muted-foreground text-[11px]">
-                      {item.used} / {item.planned} {item.unit} ({item.percentUsed}%)
-                    </span>
+            {showVariance && (
+              <div className="space-y-2 mt-3 pt-2.5 border-t border-border/60">
+                {intel.materialVariances.slice(0, 4).map((item) => (
+                  <div key={item.id} className="text-xs">
+                    <div className="flex justify-between font-medium text-foreground mb-0.5">
+                      <span className="truncate pr-2">{item.name}</span>
+                      <span className="shrink-0 text-muted-foreground text-[11px]">
+                        {item.used} / {item.planned} {item.unit} ({item.percentUsed}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                      <div 
+                        className={`h-full rounded-full transition-all ${item.percentUsed > 90 ? 'bg-red-500' : item.percentUsed > 70 ? 'bg-amber-500' : 'bg-[#2648E7]'}`}
+                        style={{ width: `${Math.min(100, item.percentUsed)}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                    <div 
-                      className={`h-full rounded-full transition-all ${item.percentUsed > 90 ? 'bg-red-500' : item.percentUsed > 70 ? 'bg-amber-500' : 'bg-[#2648E7]'}`}
-                      style={{ width: `${Math.min(100, item.percentUsed)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </Card>
         )}
       </div>
 
       {/* Smart Cross-Functional Project Health Index */}
-      <SmartProjectHealth data={data} />
+      <SmartProjectHealth data={data} initiallyExpanded={false} />
 
-      {/* Needs attention */}
+      {/* Needs Attention (Streamlined Action Shortcuts) */}
       <div>
         <SectionLabel>Needs Attention</SectionLabel>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
           {[
-            { color: "#f59e0b", icon: <Package size={16} className="text-amber-500" />, title: `${summary?.pendingMaterialRequests || 0} Material Requests Pending`, sub: "Approval needed", link: "/purchase?tab=requests" },
-            { color: "#ef4444", icon: <IndianRupee size={16} className="text-red-500" />, title: `${summary?.pendingVendorPayments || 0} Vendor Payments Due`, sub: "Overdue payments", link: "/finance" },
-            { color: "#6366f1", icon: <Users size={16} className="text-indigo-500" />, title: "Attendance Not Submitted", sub: "Mark today's attendance now", link: "/operations?tab=labour" },
+            { color: "#f59e0b", icon: <Package size={16} className="text-amber-500" />, title: `${summary?.pendingMaterialRequests || 0} Material Requests`, action: "Review", link: "/purchase?tab=requests" },
+            { color: "#ef4444", icon: <IndianRupee size={16} className="text-red-500" />, title: `${summary?.pendingVendorPayments || 0} Vendor Payments Due`, action: "Pay", link: "/finance?tab=invoices" },
+            { color: "#6366f1", icon: <Users size={16} className="text-indigo-500" />, title: "Attendance Pending", action: "Log", link: "/operations?tab=labour" },
           ].map((a) => (
             <button
               key={a.title}
               onClick={() => navigate(a.link)}
-              className="w-full bg-white rounded-xl px-4 py-3.5 border-l-4 flex items-center gap-3 shadow-sm hover:shadow-md transition-shadow text-left"
+              className="group w-full bg-white rounded-xl px-3.5 py-3 border-l-4 flex items-center gap-3 shadow-2xs hover:shadow-md transition-all text-left cursor-pointer"
               style={{ borderLeftColor: a.color }}
             >
               <span className="shrink-0">{a.icon}</span>
               <div className="flex-1 min-w-0">
                 <p className="text-xs sm:text-sm font-semibold text-foreground truncate">{a.title}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{a.sub}</p>
               </div>
-              <ChevronRight size={14} className="text-muted-foreground shrink-0" />
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-muted group-hover:bg-[#2648E7] group-hover:text-white transition-colors shrink-0">
+                {a.action} →
+              </span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Quick actions */}
+      {/* Quick Actions */}
       <div>
         <SectionLabel>Quick Actions</SectionLabel>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
           {[
-            { icon: <IndianRupee size={20} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
-            { icon: <Package size={20} />, label: "Material Request", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=requests" },
-            { icon: <Users size={20} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
-            { icon: <TrendingUp size={20} />, label: "Daily Progress", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/progress?tab=timeline" },
-            { icon: <ShoppingCart size={20} />, label: "Purchase", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=boq" },
-            { icon: <Wallet size={20} />, label: "Finance", bg: "bg-rose-50", textClass: "text-rose-700", link: "/finance" },
+            { icon: <IndianRupee size={18} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
+            { icon: <Package size={18} />, label: "Material Request", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=requests" },
+            { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
+            { icon: <TrendingUp size={18} />, label: "Daily Progress", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/progress?tab=timeline" },
+            { icon: <ShoppingCart size={18} />, label: "Purchase", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=boq" },
+            { icon: <Wallet size={18} />, label: "Finance", bg: "bg-rose-50", textClass: "text-rose-700", link: "/finance" },
           ].map(({ icon, label, style, bg, textClass, link }) => (
             <button
               key={label}
               onClick={() => navigate(link)}
-              className={`rounded-2xl p-4 flex flex-col items-center gap-2 border border-transparent shadow-sm hover:shadow-md transition-shadow active:scale-95 ${bg ?? ""} ${textClass}`}
+              className={`rounded-xl p-3.5 flex flex-col items-center gap-1.5 border border-transparent shadow-2xs hover:shadow-md transition-all active:scale-95 cursor-pointer ${bg ?? ""} ${textClass}`}
               style={style}
             >
               {icon}
-              <p className="text-xs font-bold text-center leading-tight">{label}</p>
+              <p className="text-[11px] font-bold text-center leading-tight">{label}</p>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Next milestone & Supervisor side-by-side */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Next milestone */}
+      {/* Next Milestone & Site Command (Info + Direct Shortcut Cards) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {/* Next Milestone */}
         <div>
           <SectionLabel>Next Milestone</SectionLabel>
           {progress?.nextMilestone ? (
-            <Card className="p-4 flex items-center gap-4 h-[calc(100%-24px)]">
-              <div className="size-12 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: "#FCC300" }}>
-                <Calendar size={20} className="text-gray-900" />
+            <Card
+              onClick={() => navigate('/progress?tab=timeline')}
+              className="p-3.5 flex items-center gap-3.5 h-[calc(100%-24px)] group"
+            >
+              <div className="size-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: "#FCC300" }}>
+                <Calendar size={18} className="text-gray-900" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-bold text-foreground truncate">{progress.nextMilestone.name}</p>
-                <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                  Due: {new Date(progress.nextMilestone.targetDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                <p className="font-bold text-sm text-foreground truncate group-hover:text-[#2648E7] transition-colors">
+                  {progress.nextMilestone.name}
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                  Due: {new Date(progress.nextMilestone.targetDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                 </p>
               </div>
               <div className="text-right shrink-0">
-                <p className="font-bold text-amber-600">
-                  {Math.max(0, Math.ceil((new Date(progress.nextMilestone.targetDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))} days
-                </p>
-                <p className="text-[10px] text-muted-foreground">remaining</p>
+                <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-block">
+                  {Math.max(0, Math.ceil((new Date(progress.nextMilestone.targetDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))}d left
+                </span>
               </div>
             </Card>
           ) : (
-            <Card className="p-4 flex items-center gap-4 h-[calc(100%-24px)]">
-              <div className="size-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                <CheckCircle2 size={20} />
+            <Card
+              onClick={() => navigate('/progress?tab=timeline')}
+              className="p-3.5 flex items-center gap-3.5 h-[calc(100%-24px)] group"
+            >
+              <div className="size-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <CheckCircle2 size={18} />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-bold text-foreground">All Milestones Completed</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Project schedule up to date</p>
+                <p className="font-bold text-sm text-foreground">All Milestones Completed</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5">Schedule is on track</p>
               </div>
+              <ChevronRight size={14} className="text-muted-foreground group-hover:text-[#2648E7]" />
             </Card>
           )}
         </div>
@@ -399,15 +516,22 @@ export default function ProjectCommandCenter() {
         {/* Supervisor */}
         <div>
           <SectionLabel>Site Command</SectionLabel>
-          <Card className="p-4 flex items-center gap-3 h-[calc(100%-24px)]">
+          <Card
+            onClick={() => navigate('/operations?tab=labour')}
+            className="p-3.5 flex items-center gap-3 h-[calc(100%-24px)] group"
+          >
             <div className="size-10 rounded-full bg-[#2648E7]/10 flex items-center justify-center shrink-0">
               <HardHat size={18} className="text-[#2648E7]" />
             </div>
-            <div className="min-w-0">
-              <p className="text-xs text-muted-foreground">Site Supervisor</p>
-              <p className="font-bold text-sm text-foreground truncate">{project?.supervisor || 'Not Assigned'}</p>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Supervisor</p>
+              <p className="font-bold text-sm text-foreground truncate group-hover:text-[#2648E7] transition-colors">
+                {project?.supervisor || 'Not Assigned'}
+              </p>
             </div>
-            <span className="ml-auto text-xs bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full font-bold shrink-0">On Site</span>
+            <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full font-bold shrink-0">
+              On Site →
+            </span>
           </Card>
         </div>
       </div>

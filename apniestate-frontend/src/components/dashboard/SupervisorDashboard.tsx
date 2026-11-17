@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useDashboardQuery } from '@/hooks/useDashboardQuery';
 import { HardHat, Package, AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -6,6 +7,7 @@ import { KPI, Card } from '@/components/shared/FigmaComponents';
 import { SiteProcurementWidget } from './builder/SiteProcurementWidget';
 
 export default function SupervisorDashboard() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { data, isLoading } = useDashboardQuery<any>('/dashboard/supervisor', {
     refetchInterval: 12000
@@ -53,10 +55,38 @@ export default function SupervisorDashboard() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KPI label="Present Workers" value={presentWorkers.toString()} icon={HardHat} trend={{ up: true, v: "+2" }} />
-        <KPI label="Pending Requests" value={pendingRequests.toString()} icon={Package} trend={{ up: false, v: "-1" }} />
-        <KPI label="Open Issues" value={openIssues.toString()} icon={AlertCircle} trend={{ up: false, v: "-3" }} />
-        <KPI label="Tasks Done" value={`${tasksProgress}%`} icon={CheckCircle2} trend={{ up: true, v: "+15%" }} />
+        <KPI
+          label="Present Workers"
+          value={presentWorkers.toString()}
+          icon={HardHat}
+          trend={{ up: true, v: "+2" }}
+          onClick={() => navigate('/operations?tab=labour')}
+          shortcutText="Labour"
+        />
+        <KPI
+          label="Pending Requests"
+          value={pendingRequests.toString()}
+          icon={Package}
+          trend={{ up: false, v: "-1" }}
+          onClick={() => navigate('/purchase?tab=requests')}
+          shortcutText="Requests"
+        />
+        <KPI
+          label="Open Issues"
+          value={openIssues.toString()}
+          icon={AlertCircle}
+          trend={{ up: false, v: "-3" }}
+          onClick={() => navigate('/tasks')}
+          shortcutText="Tasks"
+        />
+        <KPI
+          label="Tasks Done"
+          value={`${tasksProgress}%`}
+          icon={CheckCircle2}
+          trend={{ up: true, v: "+15%" }}
+          onClick={() => navigate('/progress?tab=timeline')}
+          shortcutText="Timeline"
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4">

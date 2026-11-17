@@ -1,10 +1,12 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useDashboardQuery } from '@/hooks/useDashboardQuery';
 import { Briefcase, CalendarClock, Target, Activity } from 'lucide-react';
 import { KPI, Card } from '@/components/shared/FigmaComponents';
 
 export default function ProjectManagerDashboard() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { data, isLoading } = useDashboardQuery<any>('/dashboard/manager', {
     refetchInterval: 12000
@@ -50,10 +52,38 @@ export default function ProjectManagerDashboard() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KPI label="My Projects" value={activeProjects.toString()} icon={Briefcase} trend={{ up: true, v: "Stable" }} />
-        <KPI label="Milestones" value={`${milestoneProgress}%`} icon={Target} trend={{ up: true, v: "+5%" }} />
-        <KPI label="Deadlines (7d)" value={upcomingDeadlines.toString()} icon={CalendarClock} trend={{ up: false, v: "-1" }} />
-        <KPI label="Budget Burn" value={`${budgetBurn}%`} icon={Activity} trend={{ up: true, v: "On Track" }} />
+        <KPI
+          label="My Projects"
+          value={activeProjects.toString()}
+          icon={Briefcase}
+          trend={{ up: true, v: "Stable" }}
+          onClick={() => navigate('/projects')}
+          shortcutText="Projects"
+        />
+        <KPI
+          label="Milestones"
+          value={`${milestoneProgress}%`}
+          icon={Target}
+          trend={{ up: true, v: "+5%" }}
+          onClick={() => navigate('/progress?tab=timeline')}
+          shortcutText="Timeline"
+        />
+        <KPI
+          label="Deadlines (7d)"
+          value={upcomingDeadlines.toString()}
+          icon={CalendarClock}
+          trend={{ up: false, v: "-1" }}
+          onClick={() => navigate('/progress?tab=calendar')}
+          shortcutText="Schedule"
+        />
+        <KPI
+          label="Budget Burn"
+          value={`${budgetBurn}%`}
+          icon={Activity}
+          trend={{ up: true, v: "On Track" }}
+          onClick={() => navigate('/finance?tab=budgets')}
+          shortcutText="Budgets"
+        />
       </div>
 
       <Card title="Project Timelines" noPad>

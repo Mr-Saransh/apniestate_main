@@ -612,8 +612,20 @@ export default function ProjectDetailPage() {
                 : 'Not set'
               }
             />
-            <InfoCard icon={<MapPin size={18} />} label="Total Sites" value={`${project._count?.sites || project.sites?.length || 0} sites`} />
-            <InfoCard icon={<Wallet size={18} />} label="Project Budget" value={project.budget ? `₹${project.budget.toLocaleString('en-IN')}` : 'Not set'} />
+            <InfoCard
+              icon={<MapPin size={18} />}
+              label="Total Sites"
+              value={`${project._count?.sites || project.sites?.length || 0} sites`}
+              onClick={() => setActiveTab('Sites')}
+              shortcut="Sites"
+            />
+            <InfoCard
+              icon={<Wallet size={18} />}
+              label="Project Budget"
+              value={project.budget ? `₹${project.budget.toLocaleString('en-IN')}` : 'Not set'}
+              onClick={() => setActiveTab('Finance')}
+              shortcut="Finance"
+            />
           </div>
 
           <div className="grid-2" style={{ marginBottom: 'var(--space-5)' }}>
@@ -623,13 +635,27 @@ export default function ProjectDetailPage() {
                 Project Entities
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 'var(--space-4)' }}>
-                <div style={{ textAlign: 'center', padding: 'var(--space-3)', background: 'var(--color-primary-50)', borderRadius: 'var(--radius-lg)' }}>
+                <div
+                  onClick={() => setActiveTab('Tasks')}
+                  role="button"
+                  tabIndex={0}
+                  className="cursor-pointer hover:opacity-90 hover:scale-[1.02] transition-all"
+                  style={{ textAlign: 'center', padding: 'var(--space-3)', background: 'var(--color-primary-50)', borderRadius: 'var(--radius-lg)' }}
+                  title="View Tasks"
+                >
                   <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--color-primary)' }}>{totalTasksCount}</div>
-                  <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>Tasks Count</div>
+                  <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>Tasks Count →</div>
                 </div>
-                <div style={{ textAlign: 'center', padding: 'var(--space-3)', background: 'var(--color-info-bg)', borderRadius: 'var(--radius-lg)' }}>
+                <div
+                  onClick={() => navigate('/operations?tab=labour')}
+                  role="button"
+                  tabIndex={0}
+                  className="cursor-pointer hover:opacity-90 hover:scale-[1.02] transition-all"
+                  style={{ textAlign: 'center', padding: 'var(--space-3)', background: 'var(--color-info-bg)', borderRadius: 'var(--radius-lg)' }}
+                  title="View Labour Register"
+                >
                   <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--color-info)' }}>{project._count?.workers || 0}</div>
-                  <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>Linked Workers</div>
+                  <div style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>Linked Workers →</div>
                 </div>
               </div>
             </div>
@@ -1547,20 +1573,49 @@ export default function ProjectDetailPage() {
   );
 }
 
-function InfoCard({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function InfoCard({
+  icon,
+  label,
+  value,
+  onClick,
+  shortcut,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  onClick?: () => void;
+  shortcut?: string;
+}) {
+  const isClickable = Boolean(onClick);
   return (
-    <div className="card">
+    <div
+      onClick={onClick}
+      role={isClickable ? "button" : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      className={`card transition-all duration-200 ${
+        isClickable
+          ? "cursor-pointer hover:border-[var(--color-primary)] hover:shadow-md hover:-translate-y-0.5"
+          : ""
+      }`}
+    >
       <div className="card-body" style={{ padding: 'var(--space-4)' }}>
         <div style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 'var(--space-2)',
+          justifyContent: 'space-between',
           color: 'var(--color-text-muted)',
           fontSize: 'var(--font-size-sm)',
           marginBottom: 'var(--space-2)',
         }}>
-          {icon}
-          {label}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            {icon}
+            {label}
+          </div>
+          {shortcut && isClickable && (
+            <span style={{ fontSize: '10px', fontWeight: 600, color: 'var(--color-primary)' }}>
+              {shortcut} →
+            </span>
+          )}
         </div>
         <div style={{ fontWeight: 'var(--font-weight-semibold)', fontSize: 'var(--font-size-base)' }}>
           {value}

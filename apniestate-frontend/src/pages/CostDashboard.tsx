@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { TrendingUp, AlertTriangle, CheckCircle, IndianRupee } from 'lucide-react';
 import { PH, Card, KPI } from '@/components/shared/FigmaComponents';
 import { costIntelligenceApi, type CostIntelligenceDashboard } from '@/api/costIntelligence';
@@ -7,6 +8,7 @@ import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import { useAuth } from '@/context/AuthContext';
 
 export default function CostDashboard() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { activeProjectId, loading: projectLoading } = useProject();
   const [loading, setLoading] = useState(false);
@@ -84,25 +86,33 @@ export default function CostDashboard() {
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <KPI
-          label="From Quantity of Materials"
+          label="Estimated Material Budget"
           value={`₹${data.estimatedBudget.toLocaleString()}`}
           icon={IndianRupee}
+          onClick={() => navigate('/purchase?tab=boq')}
+          shortcutText="Materials"
         />
         <KPI
           label="Actuals (POs, Payroll, Exp)"
           value={`₹${data.totalActualCost.toLocaleString()}`}
           icon={TrendingUp}
+          onClick={() => navigate('/finance')}
+          shortcutText="Cashbook"
         />
         <KPI
           label={data.variance < 0 ? "Over Budget" : "Under Budget"}
           value={`₹${Math.abs(data.variance).toLocaleString()}`}
           icon={IndianRupee}
           trend={{ up: data.variance >= 0, v: `${data.variancePercentage.toFixed(1)}%` }}
+          onClick={() => navigate('/finance?tab=budgets')}
+          shortcutText="Budgets"
         />
         <KPI
-          label="Available to spend"
+          label="Available to Spend"
           value={`₹${Math.max(0, data.variance).toLocaleString()}`}
           icon={IndianRupee}
+          onClick={() => navigate('/finance?tab=budgets')}
+          shortcutText="Balance"
         />
       </div>
 

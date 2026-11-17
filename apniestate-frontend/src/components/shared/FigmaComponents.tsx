@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, ArrowUp, ArrowDown } from 'lucide-react';
+import { Search, ArrowUp, ArrowDown, ChevronRight, ArrowUpRight } from 'lucide-react';
 
 export type ChipColor = "blue" | "green" | "yellow" | "red" | "gray";
 
@@ -16,25 +16,66 @@ export function Chip({ children, color = "gray" }: { children: React.ReactNode; 
   );
 }
 
-export function KPI({ label, value, icon: Icon, trend }: {
-  label: string; value: string; icon: React.ElementType;
+export function KPI({
+  label,
+  value,
+  icon: Icon,
+  trend,
+  onClick,
+  shortcutText,
+  badge,
+}: {
+  label: string;
+  value: string;
+  icon: React.ElementType;
   trend?: { up: boolean; v: string };
+  onClick?: () => void;
+  shortcutText?: string;
+  badge?: string;
 }) {
+  const isClickable = Boolean(onClick);
   return (
-    <div className="bg-card rounded-xl p-4 border border-border">
+    <div
+      onClick={onClick}
+      role={isClickable ? "button" : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      onKeyDown={isClickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } } : undefined}
+      className={`group relative bg-card rounded-xl p-3.5 sm:p-4 border border-border transition-all duration-200 ${
+        isClickable
+          ? "cursor-pointer hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0"
+          : ""
+      }`}
+    >
       <div className="flex items-center justify-between mb-2">
-        <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center">
+        <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center transition-colors group-hover:bg-primary/10">
           <Icon className="w-4 h-4 text-primary" />
         </div>
-        {trend && (
-          <span className={`flex items-center gap-0.5 text-[10px] font-semibold ${trend.up ? "text-emerald-600" : "text-red-500"}`}>
-            {trend.up ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
-            {trend.v}
+        <div className="flex items-center gap-1.5">
+          {badge && (
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+              {badge}
+            </span>
+          )}
+          {trend && (
+            <span className={`flex items-center gap-0.5 text-[10px] font-semibold ${trend.up ? "text-emerald-600" : "text-red-500"}`}>
+              {trend.up ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
+              {trend.v}
+            </span>
+          )}
+          {isClickable && (
+            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60 transition-transform duration-200 group-hover:text-primary group-hover:translate-x-0.5" />
+          )}
+        </div>
+      </div>
+      <p className="text-xl font-bold text-foreground leading-tight">{value}</p>
+      <div className="flex items-center justify-between mt-0.5">
+        <p className="text-[11px] text-muted-foreground truncate">{label}</p>
+        {shortcutText && (
+          <span className="text-[10px] font-semibold text-primary opacity-0 group-hover:opacity-100 transition-opacity truncate ml-1">
+            {shortcutText} →
           </span>
         )}
       </div>
-      <p className="text-xl font-bold text-foreground leading-tight">{value}</p>
-      <p className="text-[11px] text-muted-foreground mt-0.5">{label}</p>
     </div>
   );
 }
