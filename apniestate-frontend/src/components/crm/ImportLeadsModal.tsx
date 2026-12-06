@@ -1,15 +1,21 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X, UploadCloud, FileSpreadsheet, AlertCircle, CheckCircle2,
-  Download, HelpCircle, Info, Sparkles, ArrowRight
+  Download, UserCheck
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { crmApi } from '@/api/crm';
+import { crmApi, type CrmLeadFolder, type CrmTeamMember } from '@/api/crm';
+import { useAuth } from '@/context/AuthContext';
+import { getUserCrmRole } from '@/config/crm-permissions';
+import LeadFolderSelect from './LeadFolderSelect';
 
 interface ImportLeadsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  folders?: CrmLeadFolder[];
+  defaultFolderId?: string | null;
+  onFolderCreated?: (folder: CrmLeadFolder) => void;
 }
 
 // Canonical known attributes and their common variations/aliases
@@ -27,13 +33,50 @@ const ALIAS_MAP: Record<string, string[]> = {
   notes: ['notes', 'note', 'remarks', 'comments', 'description', 'requirement', 'requirements', 'preference', 'preferences'],
 };
 
-export default function ImportLeadsModal({ isOpen, onClose, onSuccess }: ImportLeadsModalProps) {
+export default function ImportLeadsModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  folders = [],
+  defaultFolderId = null,
+  onFolderCreated,
+}: ImportLeadsModalProps) {
+  const { user } = useAuth();
+  const crmRole = getUserCrmRole(user);
+  const isManagerOrBuilder = crmRole === 'BUILDER' || crmRole === 'CRM_MANAGER' || user?.role === 'BUILDER' || user?.role === 'ADMIN';
+
+  const resolvedDefaultFolder =
+    defaultFolderId && defaultFolderId !== 'ALL' && defaultFolderId !== 'UNFILED'
+      ? defaultFolderId
+      : '';
+
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<any[]>([]);
   const [detectedColumns, setDetectedColumns] = useState<{ mapped: string[]; extra: string[] }>({ mapped: [], extra: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importStats, setImportStats] = useState<{ created: number; updated: number; skipped: number; total: number } | null>(null);
+  const [importFolderId, setImportFolderId] = useState(resolvedDefaultFolder);
+  const [importAssigneeId, setImportAssigneeId] = useState('');
+  const [teamMembers, setTeamMembers] = useState<CrmTeamMember[]>([]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setImportFolderId(resolvedDefaultFolder);
+      setImportAssigneeId('');
+      setError(null);
+      setImportStats(null);
+      setParsedRows([]);
+      setFile(null);
+      if (isManagerOrBuilder) {
+        crmApi.getTeam().then((res) => {
+          if (res.success && res.data) {
+            setTeamMembers(res.data.members.filter((m) => m.status === 'ACTIVE' && m.crm_role !== 'BUILDER'));
+          }
+        }).catch(() => {});
+      }
+    }
+  }, [isOpen, resolvedDefaultFolder, isManagerOrBuilder]);
 
   if (!isOpen) return null;
 
@@ -194,7 +237,11 @@ export default function ImportLeadsModal({ isOpen, onClose, onSuccess }: ImportL
     try {
       setLoading(true);
       setError(null);
-      const res = await crmApi.importLeads(parsedRows);
+      const res = await crmApi.importLeads(parsedRows, {
+        folder_id: importFolderId || null,
+        assigned_to: isManagerOrBuilder ? (importAssigneeId || null) : undefined,
+        upload_date: new Date().toISOString(),
+      });
       if (res.success && res.data) {
         setImportStats(res.data as any);
         onSuccess();
@@ -269,51 +316,64 @@ export default function ImportLeadsModal({ isOpen, onClose, onSuccess }: ImportL
 
           {!importStats && (
             <>
-              {/* Guidance & Sample Download Banner */}
-              <div className="flex items-center justify-between p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 text-xs text-blue-900">
-                <div className="flex items-center gap-2">
-                  <Info size={16} className="text-[#2648E7] shrink-0" />
-                  <span>Have questions on formatting? Download our pre-configured template.</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleDownloadSample}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-[#2648E7] hover:bg-[#1e3bbd] shadow-sm flex items-center gap-1 shrink-0 ml-2"
-                >
-                  <Download size={13} /> Sample .xlsx
-                </button>
+              {/* Folder & Optional Assignee */}
+              <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200/60 grid grid-cols-1 md:grid-cols-2 gap-3">
+                <LeadFolderSelect
+                  folders={folders}
+                  value={importFolderId}
+                  onChange={setImportFolderId}
+                  canCreate={isManagerOrBuilder}
+                  onFolderCreated={onFolderCreated}
+                  label="Target Folder"
+                />
+                {isManagerOrBuilder && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+                      <UserCheck size={13} className="text-[#2648E7]" />
+                      <span>Assign Telecaller (Optional)</span>
+                    </label>
+                    <select
+                      value={importAssigneeId}
+                      onChange={(e) => setImportAssigneeId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-xs font-semibold bg-white border border-blue-200 rounded-xl focus:outline-none focus:border-[#2648E7]"
+                    >
+                      <option value="">Leave Unassigned (Assign Later)</option>
+                      {user && <option value={user.id}>Myself ({user.name})</option>}
+                      {teamMembers
+                        .filter(m => m.id !== user?.id)
+                        .map(m => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.crm_role === 'CRM_MANAGER' ? 'Manager' : 'Telecaller'})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               {/* Upload Dropzone */}
               <div className="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center hover:border-[#2648E7] transition-colors bg-slate-50/50">
                 <FileSpreadsheet className="w-10 h-10 text-[#2648E7] mx-auto mb-2 opacity-80" />
-                <p className="text-sm font-bold text-slate-800">Drag & Drop your Lead Spreadsheet</p>
-                <p className="text-xs text-slate-500 mt-1 mb-4">
-                  Supports Excel (<code>.xlsx</code>, <code>.xls</code>) or <code>.csv</code> format
-                </p>
-
-                <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[#2648E7] rounded-xl hover:bg-[#1e3bbd] cursor-pointer shadow-sm active:scale-95 transition-all">
-                  <UploadCloud size={16} /> Choose File
-                  <input
-                    type="file"
-                    accept=".csv, .xlsx, .xls"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                </label>
+                <p className="text-sm font-bold text-slate-800">Upload Excel (.xlsx, .xls) or CSV</p>
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
+                  <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[#2648E7] rounded-xl hover:bg-[#1e3bbd] cursor-pointer shadow-sm active:scale-95 transition-all">
+                    <UploadCloud size={16} /> Choose File
+                    <input
+                      type="file"
+                      accept=".csv, .xlsx, .xls"
+                      onChange={handleFileUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSample}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold text-[#2648E7] bg-white border border-blue-200 hover:bg-blue-50 flex items-center gap-1"
+                  >
+                    <Download size={13} /> Sample .xlsx
+                  </button>
+                </div>
                 {file && <p className="text-xs font-semibold text-slate-700 mt-3">Selected: {file.name}</p>}
-              </div>
-
-              {/* Robust Attribute Handling Indicator */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1.5">
-                <p className="font-bold text-slate-800 flex items-center gap-1.5">
-                  <Sparkles size={14} className="text-amber-500" /> Smart Attribute Handling:
-                </p>
-                <ul className="text-slate-600 list-disc list-inside space-y-0.5 text-[11px]">
-                  <li><strong>Fewer attributes?</strong> Missing fields (status, priority, budget, type) auto-fill with standard defaults.</li>
-                  <li><strong>More attributes?</strong> Extra fields (e.g. <em>Requirement, Remarks, Possession Year</em>) are automatically saved into the lead notes.</li>
-                  <li><strong>Duplicates?</strong> Matches existing leads by phone number and updates details instead of creating duplicates.</li>
-                </ul>
               </div>
 
               {/* Preview Table */}

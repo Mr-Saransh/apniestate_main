@@ -1,18 +1,52 @@
 import { NextRequest } from "next/server";
 import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
-import { ok, badRequest, serverError } from "@/lib/response";
+import { ok, badRequest, forbidden, serverError } from "@/lib/response";
+import { getCrmUserContext } from "@/modules/crm/crm-permissions";
 
-// POST /api/crm/leads/import — High performance bulk import with batch queries (100x faster)
-export const POST = withCrmAuth(async (req, user) => {
+// POST /api/crm/leads/import — High performance bulk import with batch queries
+export const POST = withCrmAuth(async (req: NextRequest, user) => {
   try {
     if (!user.company_id) return badRequest("No company context");
+
+    const crmCtx = await getCrmUserContext(user);
+    if (!crmCtx) {
+      return forbidden("You do not have CRM permissions in this company.");
+    }
+
     const body = await req.json();
-    const { leads } = body;
+    const { leads, folder_id, assigned_to, upload_date } = body;
 
     if (!Array.isArray(leads) || leads.length === 0) {
       return badRequest("Provide a non-empty array of leads");
     }
+
+    // Validate folder if specified
+    let validFolderId: string | null = null;
+    if (folder_id) {
+      const folder = await prisma.crmLeadFolder.findFirst({
+        where: { id: String(folder_id), company_id: user.company_id },
+        select: { id: true },
+      });
+      if (!folder) return badRequest("Selected lead folder not found");
+      validFolderId = folder.id;
+    }
+
+    // Determine default assignee for newly imported leads
+    // Telecallers own their imported leads; Builders/Managers import into Unassigned pool unless specified
+    let resolvedAssignee: string | null = null;
+    if (crmCtx.leadScope === "OWN") {
+      resolvedAssignee = user.sub;
+    } else if (assigned_to) {
+      const targetUser = await prisma.user.findFirst({
+        where: { id: String(assigned_to) },
+        select: { id: true },
+      });
+      if (targetUser) resolvedAssignee = targetUser.id;
+    }
+
+    const importDate = upload_date ? new Date(upload_date) : new Date();
+    const effectiveUploadDate = Number.isNaN(importDate.getTime()) ? new Date() : importDate;
 
     const colors = ["#2648E7", "#10B981", "#3B82F6", "#8B5CF6", "#EC4899", "#F59E0B", "#EF4444"];
     const validStatuses = new Set(["NEW", "CONTACTED", "QUALIFIED", "SITE_VISIT", "NEGOTIATION", "BOOKED", "LOST"]);
@@ -86,6 +120,7 @@ export const POST = withCrmAuth(async (req, user) => {
 
       preparedLeads.push({
         company_id: user.company_id,
+        folder_id: validFolderId,
         name,
         initials,
         avatar_color,
@@ -99,8 +134,9 @@ export const POST = withCrmAuth(async (req, user) => {
         priority,
         tags,
         notes: notes || null,
-        assigned_to: user.sub,
+        assigned_to: resolvedAssignee,
         created_by: user.sub,
+        upload_date: effectiveUploadDate,
       });
     }
 
@@ -116,7 +152,7 @@ export const POST = withCrmAuth(async (req, user) => {
           company_id: user.company_id,
           phone: { in: phoneList },
         },
-        select: { id: true, phone: true, notes: true, tags: true, email: true, budget: true, city: true },
+        select: { id: true, phone: true, notes: true, tags: true, email: true, budget: true, city: true, folder_id: true },
       });
       for (const ex of existing) {
         if (ex.phone) existingMap.set(ex.phone, ex);
@@ -145,6 +181,7 @@ export const POST = withCrmAuth(async (req, user) => {
               city: lead.city || ex.city,
               notes: mergedNotes,
               tags: mergedTags,
+              ...(validFolderId ? { folder_id: validFolderId, upload_date: effectiveUploadDate } : {}),
             },
           })
         );
@@ -164,6 +201,7 @@ export const POST = withCrmAuth(async (req, user) => {
       updated: updatePromises.length,
       skipped,
       total: leads.length,
+      upload_date: effectiveUploadDate.toISOString(),
     }, "Import completed");
   } catch (err: any) {
     console.error("CRM Import error:", err);

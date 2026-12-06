@@ -3,11 +3,12 @@ import {
   X, Phone, MessageCircle, Mail, MapPin, IndianRupee, Tag,
   Building2, Calendar, Clock, Plus, CheckCircle2, AlertCircle,
   FileText, ArrowRight, UserCheck, Trash2, Edit3, Share2,
-  Flame, Zap, Sprout, AlertTriangle, Ban, User, Sparkles, Check, ChevronDown
+  Flame, Zap, Sprout, AlertTriangle, Ban, User, Sparkles, Check, ChevronDown, Folder
 } from 'lucide-react';
-import { crmApi, type CrmLead, type CrmFollowup, type CrmActivity, type CrmDeal, type CrmTeamMember } from '@/api/crm';
+import { crmApi, type CrmLead, type CrmFollowup, type CrmActivity, type CrmDeal, type CrmTeamMember, type CrmLeadFolder } from '@/api/crm';
 import { useAuth } from '@/context/AuthContext';
 import { getUserCrmRole } from '@/config/crm-permissions';
+import { formatUploadDateLabel } from '@/utils/dateFilter';
 
 interface LeadDetailModalProps {
   leadId: string | null;
@@ -17,6 +18,8 @@ interface LeadDetailModalProps {
   onOpenEdit: (lead: CrmLead) => void;
   onOpenAddFollowup: (leadId: string) => void;
   onOpenAddDeal: (lead: CrmLead) => void;
+  folders?: CrmLeadFolder[];
+  onDeleteLead?: (leadId: string) => void;
 }
 
 export default function LeadDetailModal({
@@ -27,6 +30,8 @@ export default function LeadDetailModal({
   onOpenEdit,
   onOpenAddFollowup,
   onOpenAddDeal,
+  folders = [],
+  onDeleteLead,
 }: LeadDetailModalProps) {
   const { user } = useAuth();
   const crmRole = getUserCrmRole(user);
@@ -140,6 +145,17 @@ export default function LeadDetailModal({
     }
   };
 
+  const handleFolderChange = async (folderId: string | null) => {
+    if (!lead) return;
+    try {
+      await crmApi.updateLead(lead.id, { folder_id: folderId });
+      await fetchLeadDetails();
+      onLeadUpdated();
+    } catch (err) {
+      console.error('Failed to update lead folder:', err);
+    }
+  };
+
   const handleSaveNotes = async () => {
     if (!lead) return;
     try {
@@ -232,7 +248,7 @@ export default function LeadDetailModal({
               </div>
               <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
                 {lead?.city && <span>{lead.city} •</span>}
-                <span>Added {lead ? new Date(lead.created_at).toLocaleDateString() : ''}</span>
+                <span>Uploaded {lead ? formatUploadDateLabel(lead.upload_date || lead.created_at) : ''}</span>
               </p>
             </div>
           </div>
@@ -242,9 +258,21 @@ export default function LeadDetailModal({
               <button
                 onClick={() => onOpenEdit(lead)}
                 className="p-2 rounded-xl text-slate-500 hover:text-[#2648E7] hover:bg-slate-100 transition-colors"
-                title="Full Edit Form"
+                title="Edit Lead"
               >
                 <Edit3 size={16} />
+              </button>
+            )}
+            {lead && isManagerOrBuilder && onDeleteLead && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onDeleteLead(lead.id);
+                }}
+                className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                title="Delete Lead"
+              >
+                <Trash2 size={16} />
               </button>
             )}
             <button
@@ -426,38 +454,49 @@ export default function LeadDetailModal({
               </div>
             </div>
 
-            {/* Telecaller Assignment (Manager / Builder) */}
+            {/* Telecaller Assignment & Folder (Manager / Builder) */}
             {isManagerOrBuilder && (
-              <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2">
-                  <div className="size-8 rounded-xl bg-[#2648E7] text-white flex items-center justify-center shrink-0">
-                    <UserCheck size={16} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">Lead Assignee</p>
-                    <p className="text-[10px] text-slate-500">
-                      {lead.assignee ? `Currently: ${lead.assignee.name}` : 'Currently Unassigned'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5">
+              <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 mb-1">
+                    <UserCheck size={13} className="text-[#2648E7]" />
+                    <span>Assigned Telecaller</span>
+                  </label>
                   <select
                     value={lead.assigned_to || ''}
                     onChange={(e) => handleReassign(e.target.value || null)}
-                    className="px-3 py-1.5 text-xs font-bold bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#2648E7]"
+                    className="w-full px-3 py-1.5 text-xs font-bold bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#2648E7]"
                   >
-                    <option value="">⚠️ Move to Unassigned</option>
+                    <option value="">Unassigned</option>
                     {user && (
-                      <option value={user.id}>⭐ Assign to Myself ({user.name})</option>
+                      <option value={user.id}>Myself ({user.name})</option>
                     )}
                     {teamMembers
                       .filter((m) => m.id !== user?.id)
                       .map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.name} ({m.crm_role === 'CRM_MANAGER' ? 'Manager' : 'Executive'})
+                          {m.name} ({m.crm_role === 'CRM_MANAGER' ? 'Manager' : 'Telecaller'})
                         </option>
                       ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 mb-1">
+                    <Folder size={13} className="text-[#2648E7]" />
+                    <span>Folder</span>
+                  </label>
+                  <select
+                    value={lead.folder_id || ''}
+                    onChange={(e) => handleFolderChange(e.target.value || null)}
+                    className="w-full px-3 py-1.5 text-xs font-bold bg-white border border-blue-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#2648E7]"
+                  >
+                    <option value="">Unfiled</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

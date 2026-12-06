@@ -1,18 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { X, Edit, Phone, Mail, MapPin, IndianRupee, Tag, Building2, UserCheck } from 'lucide-react';
-import { crmApi, type CrmLead, type CrmTeamMember } from '@/api/crm';
+import { crmApi, type CrmLead, type CrmTeamMember, type CrmLeadFolder } from '@/api/crm';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { getUserCrmRole } from '@/config/crm-permissions';
+import LeadFolderSelect from './LeadFolderSelect';
 
 interface EditLeadModalProps {
   lead: CrmLead | null;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (updatedLead: CrmLead) => void;
+  folders?: CrmLeadFolder[];
+  onFolderCreated?: (folder: CrmLeadFolder) => void;
 }
 
-export default function EditLeadModal({ lead, isOpen, onClose, onSuccess }: EditLeadModalProps) {
+export default function EditLeadModal({
+  lead,
+  isOpen,
+  onClose,
+  onSuccess,
+  folders = [],
+  onFolderCreated,
+}: EditLeadModalProps) {
   const { projects } = useProject();
   const { user } = useAuth();
   const crmRole = getUserCrmRole(user);
@@ -33,6 +43,7 @@ export default function EditLeadModal({ lead, isOpen, onClose, onSuccess }: Edit
     city: '',
     source: 'Website',
     project_id: '',
+    folder_id: '',
     assigned_to: '',
     tagInput: '',
     tags: [] as string[],
@@ -62,6 +73,7 @@ export default function EditLeadModal({ lead, isOpen, onClose, onSuccess }: Edit
         city: lead.city || '',
         source: lead.source || 'Website',
         project_id: lead.project_id || '',
+        folder_id: lead.folder_id || '',
         assigned_to: lead.assigned_to || '',
         tagInput: '',
         tags: lead.tags || [],
@@ -111,6 +123,7 @@ export default function EditLeadModal({ lead, isOpen, onClose, onSuccess }: Edit
         city: formData.city || null,
         source: formData.source,
         project_id: formData.project_id || null,
+        folder_id: formData.folder_id || null,
         tags: formData.tags,
         notes: formData.notes || null,
       };
@@ -217,25 +230,38 @@ export default function EditLeadModal({ lead, isOpen, onClose, onSuccess }: Edit
             </div>
           </div>
 
-          {/* Assigned Telecaller (Builder / Manager Only) */}
+          {/* Assigned Telecaller & Folder (Builder / Manager Only) */}
           {isManagerOrBuilder && (
-            <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200/60">
-              <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                <UserCheck size={14} className="text-[#2648E7]" />
-                <span>Assigned Telecaller / Sales Executive</span>
-              </label>
-              <select
-                value={formData.assigned_to}
-                onChange={e => setFormData({ ...formData, assigned_to: e.target.value })}
-                className="w-full px-3.5 py-2 text-xs font-semibold bg-white border border-blue-200 rounded-xl focus:outline-none focus:border-[#2648E7]"
-              >
-                <option value="">⚠️ Unassigned Pool (Anyone can claim / Smart Distribute)</option>
-                {teamMembers.map(m => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.crm_role === 'CRM_MANAGER' ? 'Manager' : 'Executive'}) — {m.assigned_leads_count} current leads
-                  </option>
-                ))}
-              </select>
+            <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200/60 grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                  <UserCheck size={14} className="text-[#2648E7]" />
+                  <span>Assigned Telecaller</span>
+                </label>
+                <select
+                  value={formData.assigned_to}
+                  onChange={e => setFormData({ ...formData, assigned_to: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-xs font-semibold bg-white border border-blue-200 rounded-xl focus:outline-none focus:border-[#2648E7]"
+                >
+                  <option value="">Unassigned</option>
+                  {user && <option value={user.id}>Myself ({user.name})</option>}
+                  {teamMembers
+                    .filter(m => m.id !== user?.id)
+                    .map(m => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.crm_role === 'CRM_MANAGER' ? 'Manager' : 'Telecaller'}) — {m.assigned_leads_count}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <LeadFolderSelect
+                folders={folders}
+                value={formData.folder_id}
+                onChange={(val) => setFormData({ ...formData, folder_id: val })}
+                canCreate={isManagerOrBuilder}
+                onFolderCreated={onFolderCreated}
+                label="Lead Folder"
+              />
             </div>
           )}
 

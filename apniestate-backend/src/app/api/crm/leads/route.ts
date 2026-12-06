@@ -19,6 +19,9 @@ export const GET = withCrmAuth(async (req, user) => {
     const search = url.searchParams.get("search");
     const projectId = url.searchParams.get("project_id");
     const assignedTo = url.searchParams.get("assigned_to");
+    const folderId = url.searchParams.get("folder_id");
+    const uploadDate = url.searchParams.get("upload_date");
+    const tzOffsetParam = url.searchParams.get("tz_offset");
 
     const where: any = { company_id: user.company_id };
 
@@ -42,6 +45,23 @@ export const GET = withCrmAuth(async (req, user) => {
 
     if (status) where.status = status;
     if (projectId) where.project_id = projectId;
+    if (folderId) {
+      if (folderId === "unfiled" || folderId === "none") {
+        where.folder_id = null;
+      } else {
+        where.folder_id = folderId;
+      }
+    }
+    if (uploadDate && /^\d{4}-\d{2}-\d{2}$/.test(uploadDate)) {
+      const [y, m, d] = uploadDate.split("-").map(Number);
+      const offsetMin = tzOffsetParam !== null && !Number.isNaN(Number(tzOffsetParam)) ? Number(tzOffsetParam) : 0;
+      const startUtcMs = Date.UTC(y, m - 1, d, 0, 0, 0, 0) + offsetMin * 60 * 1000;
+      const endUtcMs = Date.UTC(y, m - 1, d, 23, 59, 59, 999) + offsetMin * 60 * 1000;
+      where.upload_date = {
+        gte: new Date(startUtcMs),
+        lte: new Date(endUtcMs),
+      };
+    }
     if (search) {
       const searchFilter = [
         { name: { contains: search, mode: "insensitive" } },
@@ -68,6 +88,7 @@ export const GET = withCrmAuth(async (req, user) => {
         assignee: { select: { id: true, name: true, email: true } },
         creator: { select: { id: true, name: true, email: true } },
         project: { select: { id: true, name: true } },
+        folder: { select: { id: true, name: true, color: true } },
         _count: { select: { followups: true, deals: true } },
       },
     });
@@ -106,15 +127,29 @@ export const POST = withCrmAuth(async (req, user) => {
 
     // Enforce assignment rules:
     // Telecallers cannot assign leads to others; assigned_to must be self
-    let assigned_to = user.sub;
+    let assigned_to: string | null = user.sub;
     if (crmCtx.leadScope !== "OWN") {
-      assigned_to = body.assigned_to !== undefined ? body.assigned_to : user.sub;
+      assigned_to = body.assigned_to ? String(body.assigned_to) : null;
     }
+
+    // Validate folder_id belongs to company if supplied
+    let validFolderId: string | null = null;
+    if (body.folder_id) {
+      const folder = await prisma.crmLeadFolder.findFirst({
+        where: { id: String(body.folder_id), company_id: user.company_id },
+        select: { id: true },
+      });
+      if (!folder) return badRequest("Invalid lead folder");
+      validFolderId = folder.id;
+    }
+
+    const uploadDate = body.upload_date ? new Date(body.upload_date) : new Date();
 
     const lead = await prisma.crmLead.create({
       data: {
         company_id: user.company_id,
         project_id: body.project_id || null,
+        folder_id: validFolderId,
         name: body.name,
         initials,
         avatar_color,
@@ -130,11 +165,13 @@ export const POST = withCrmAuth(async (req, user) => {
         assigned_to,
         created_by: user.sub,
         notes: body.notes || null,
+        upload_date: Number.isNaN(uploadDate.getTime()) ? new Date() : uploadDate,
       },
       include: {
         assignee: { select: { id: true, name: true, email: true } },
         creator: { select: { id: true, name: true, email: true } },
         project: { select: { id: true, name: true } },
+        folder: { select: { id: true, name: true, color: true } },
       },
     });
 

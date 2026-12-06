@@ -461,8 +461,9 @@ model User {
   memberships                CompanyMembership[]
 
   // CRM relations
-  crm_leads_assigned   CrmLead[]      @relation("CrmLeadAssignee")
-  crm_leads_created    CrmLead[]      @relation("CrmLeadCreator")
+  crm_leads_assigned   CrmLead[]       @relation("CrmLeadAssignee")
+  crm_leads_created    CrmLead[]       @relation("CrmLeadCreator")
+  crm_lead_folders     CrmLeadFolder[] @relation("CrmLeadFolderCreator")
   crm_followups        CrmFollowup[]
   crm_activities       CrmActivity[]
   crm_deals            CrmDeal[]
@@ -1999,8 +2000,9 @@ model Company {
   LabourCategory LabourCategory[]
 
   // CRM relations
-  crm_leads       CrmLead[]
-  crm_followups   CrmFollowup[]
+  crm_leads        CrmLead[]
+  crm_lead_folders CrmLeadFolder[]
+  crm_followups    CrmFollowup[]
   crm_activities  CrmActivity[]
   crm_deals       CrmDeal[]
   crm_properties  CrmProperty[]
@@ -2372,33 +2374,54 @@ model OtpVerification {
 
 // ─── CRM Models ──────────────────────────────────────────
 
-model CrmLead {
-  id          String          @id @default(cuid())
-  company_id  String
-  project_id  String?
-  name        String
-  initials    String?
-  avatar_color String?       @default("#2648E7")
-  phone       String?
-  email       String?
-  type        CrmLeadType    @default(BUYER)
-  status      CrmLeadStatus  @default(NEW)
-  priority    CrmLeadPriority @default(MEDIUM)
-  source      String?        @default("Direct")
-  budget      String?
-  city        String?
-  tags        String[]       @default([])
-  assigned_to String?
-  created_by  String
-  notes       String?
-  last_contacted_at DateTime?
-  created_at  DateTime       @default(now())
-  updated_at  DateTime       @updatedAt
+model CrmLeadFolder {
+  id         String   @id @default(cuid())
+  company_id String
+  name       String
+  color      String?  @default("#2648E7")
+  created_by String
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
 
-  company    Company    @relation(fields: [company_id], references: [id])
-  project    Project?   @relation(fields: [project_id], references: [id])
-  assignee   User?      @relation("CrmLeadAssignee", fields: [assigned_to], references: [id])
-  creator    User       @relation("CrmLeadCreator", fields: [created_by], references: [id])
+  company Company   @relation(fields: [company_id], references: [id])
+  creator User      @relation("CrmLeadFolderCreator", fields: [created_by], references: [id])
+  leads   CrmLead[]
+
+  @@unique([company_id, name], name: "uniq_crm_folder_company_name")
+  @@index([company_id], name: "idx_crmleadfolder_company")
+  @@map("crm_lead_folders")
+}
+
+model CrmLead {
+  id                String          @id @default(cuid())
+  company_id        String
+  project_id        String?
+  folder_id         String?
+  name              String
+  initials          String?
+  avatar_color      String?         @default("#2648E7")
+  phone             String?
+  email             String?
+  type              CrmLeadType     @default(BUYER)
+  status            CrmLeadStatus   @default(NEW)
+  priority          CrmLeadPriority @default(MEDIUM)
+  source            String?         @default("Direct")
+  budget            String?
+  city              String?
+  tags              String[]        @default([])
+  assigned_to       String?
+  created_by        String
+  notes             String?
+  last_contacted_at DateTime?
+  upload_date       DateTime        @default(now())
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+
+  company    Company        @relation(fields: [company_id], references: [id])
+  project    Project?       @relation(fields: [project_id], references: [id])
+  folder     CrmLeadFolder? @relation(fields: [folder_id], references: [id], onDelete: SetNull)
+  assignee   User?          @relation("CrmLeadAssignee", fields: [assigned_to], references: [id])
+  creator    User           @relation("CrmLeadCreator", fields: [created_by], references: [id])
   followups  CrmFollowup[]
   activities CrmActivity[]
   deals      CrmDeal[]
@@ -2407,6 +2430,8 @@ model CrmLead {
   @@index([status], name: "idx_crmlead_status")
   @@index([assigned_to], name: "idx_crmlead_assignee")
   @@index([project_id], name: "idx_crmlead_project")
+  @@index([folder_id], name: "idx_crmlead_folder")
+  @@index([upload_date], name: "idx_crmlead_upload_date")
   @@map("crm_leads")
 }
 

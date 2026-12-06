@@ -12,6 +12,7 @@ interface DistributeLeadsModalProps {
   selectedLeadIds?: string[];
   allLeads?: CrmLead[];
   unassignedCount?: number;
+  isFilteredView?: boolean;
 }
 
 export default function DistributeLeadsModal({
@@ -21,6 +22,7 @@ export default function DistributeLeadsModal({
   selectedLeadIds = [],
   allLeads = [],
   unassignedCount = 0,
+  isFilteredView = false,
 }: DistributeLeadsModalProps) {
   const [teamMembers, setTeamMembers] = useState<CrmTeamMember[]>([]);
   const [loadingTeam, setLoadingTeam] = useState(true);
@@ -177,7 +179,11 @@ export default function DistributeLeadsModal({
       if (scope === 'SELECTED') {
         leadIdsToSend = selectedLeadIds;
       } else if (scope === 'UNASSIGNED') {
-        distributeUnassigned = true;
+        if (isFilteredView) {
+          leadIdsToSend = allLeads.filter((l) => !l.assigned_to).map((l) => l.id);
+        } else {
+          distributeUnassigned = true;
+        }
       } else {
         leadIdsToSend = allLeads.map((l) => l.id);
       }

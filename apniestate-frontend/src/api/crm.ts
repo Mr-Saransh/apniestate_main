@@ -2,10 +2,24 @@ import { apiClient, type ApiResponse } from './client';
 
 // ─── Types ───────────────────────────────────────────────────
 
+export interface CrmLeadFolder {
+  id: string;
+  company_id: string;
+  name: string;
+  color?: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  total_leads?: number;
+  unassigned_leads?: number;
+  creator?: { id: string; name: string } | null;
+}
+
 export interface CrmLead {
   id: string;
   company_id: string;
   project_id?: string | null;
+  folder_id?: string | null;
   name: string;
   initials?: string;
   avatar_color?: string;
@@ -22,11 +36,13 @@ export interface CrmLead {
   created_by: string;
   notes?: string | null;
   last_contacted_at?: string | null;
+  upload_date?: string;
   created_at: string;
   updated_at: string;
   assignee?: { id: string; name: string; email?: string } | null;
   creator?: { id: string; name: string; email?: string } | null;
   project?: { id: string; name: string } | null;
+  folder?: { id: string; name: string; color?: string | null } | null;
   _count?: { followups: number; deals: number };
   followups?: CrmFollowup[];
   activities?: CrmActivity[];
@@ -253,13 +269,32 @@ export interface CrmMemberActivityResponse {
 // ─── API Client ──────────────────────────────────────────────
 
 export const crmApi = {
+  // Lead Folders
+  getFolders: () => apiClient.get<CrmLeadFolder[]>('/crm/folders'),
+  createFolder: (data: { name: string; color?: string }) =>
+    apiClient.post<CrmLeadFolder>('/crm/folders', data),
+  updateFolder: (id: string, data: { name?: string; color?: string }) =>
+    apiClient.put<CrmLeadFolder>(`/crm/folders/${id}`, data),
+  deleteFolder: (id: string) => apiClient.delete(`/crm/folders/${id}`),
+
   // Leads
-  getLeads: (params?: { search?: string; status?: string; project_id?: string; assigned_to?: string }) => {
+  getLeads: (params?: {
+    search?: string;
+    status?: string;
+    project_id?: string;
+    assigned_to?: string;
+    folder_id?: string;
+    upload_date?: string;
+    tz_offset?: number;
+  }) => {
     const sp = new URLSearchParams();
     if (params?.search) sp.set('search', params.search);
     if (params?.status) sp.set('status', params.status);
     if (params?.project_id) sp.set('project_id', params.project_id);
     if (params?.assigned_to) sp.set('assigned_to', params.assigned_to);
+    if (params?.folder_id) sp.set('folder_id', params.folder_id);
+    if (params?.upload_date) sp.set('upload_date', params.upload_date);
+    if (params?.tz_offset !== undefined) sp.set('tz_offset', String(params.tz_offset));
     const qs = sp.toString();
     return apiClient.get<CrmLead[]>(`/crm/leads${qs ? `?${qs}` : ''}`);
   },
@@ -270,7 +305,10 @@ export const crmApi = {
     data: Partial<CrmLead> & { activity_title?: string; activity_type?: string }
   ) => apiClient.put<CrmLead>(`/crm/leads/${id}`, data),
   deleteLead: (id: string) => apiClient.delete(`/crm/leads/${id}`),
-  importLeads: (leads: any[]) => apiClient.post('/crm/leads/import', { leads }),
+  importLeads: (
+    leads: any[],
+    options?: { folder_id?: string | null; assigned_to?: string | null; upload_date?: string }
+  ) => apiClient.post('/crm/leads/import', { leads, ...options }),
 
   // Followups
   getFollowups: (filter?: string) => {
@@ -346,8 +384,9 @@ export const crmApi = {
 
   bulkUpdateLeads: (data: {
     lead_ids: string[];
-    action: 'ASSIGN' | 'UNASSIGN' | 'STATUS_CHANGE' | 'DELETE';
+    action: 'ASSIGN' | 'UNASSIGN' | 'STATUS_CHANGE' | 'MOVE_FOLDER' | 'DELETE';
     assigned_to?: string | null;
     status?: string;
+    folder_id?: string | null;
   }) => apiClient.post<{ success: boolean; count: number; message: string }>('/crm/leads/bulk', data),
 };

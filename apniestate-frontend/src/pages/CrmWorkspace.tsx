@@ -8,7 +8,7 @@ import {
   Layers,
   CheckCircle2,
 } from 'lucide-react';
-import { crmApi, type CrmLead, type CrmAnalytics, type CrmFollowup, type CrmProperty } from '@/api/crm';
+import { crmApi, type CrmLead, type CrmAnalytics, type CrmFollowup, type CrmProperty, type CrmLeadFolder } from '@/api/crm';
 import { subscriptionApi, type CompanyEntitlements } from '@/api/subscription';
 import { useAppMode } from '@/context/AppModeContext';
 import { useAuth } from '@/context/AuthContext';
@@ -85,6 +85,8 @@ export default function CrmWorkspace() {
   const tab = rawTab;
 
   const [leads, setLeads] = useState<CrmLead[]>([]);
+  const [folders, setFolders] = useState<CrmLeadFolder[]>([]);
+  const [activeFolderId, setActiveFolderId] = useState<string>('ALL');
   const [followups, setFollowups] = useState<CrmFollowup[]>([]);
   const [analytics, setAnalytics] = useState<CrmAnalytics | null>(null);
   const [entitlements, setEntitlements] = useState<CompanyEntitlements | null>(null);
@@ -125,13 +127,15 @@ export default function CrmWorkspace() {
         }
       }
 
-      const [leadsRes, followupsRes, analyticsRes] = await Promise.all([
+      const [leadsRes, foldersRes, followupsRes, analyticsRes] = await Promise.all([
         crmApi.getLeads(),
+        crmApi.getFolders(),
         crmApi.getFollowups(),
         crmApi.getAnalytics(),
       ]);
 
       if (leadsRes.success && leadsRes.data) setLeads(leadsRes.data);
+      if (foldersRes.success && foldersRes.data) setFolders(foldersRes.data);
       if (followupsRes.success && followupsRes.data) setFollowups(followupsRes.data);
       if (analyticsRes.success && analyticsRes.data) setAnalytics(analyticsRes.data);
     } catch (err: any) {
@@ -278,19 +282,10 @@ export default function CrmWorkspace() {
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300">
       {/* Workspace Header */}
-      <div className="border-b border-slate-200/80 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900 tracking-tight" style={{ fontFamily: 'var(--font-display)' }}>
-            Real Estate CRM
-          </h1>
-          <p className="text-xs md:text-sm text-slate-500 font-medium mt-0.5">
-            {crmRole === 'TELECALLER'
-              ? 'Manage your assigned leads, sales follow-ups, and property bookings'
-              : crmRole === 'CRM_MANAGER'
-              ? 'Manage sales team leads, telecallers, pipeline funnel, and performance'
-              : 'Enterprise CRM Command Center: Leads, team hierarchy, and bookings'}
-          </p>
-        </div>
+      <div className="border-b border-slate-200/80 pb-3 flex items-center justify-between gap-2">
+        <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight" style={{ fontFamily: 'var(--font-display)' }}>
+          Real Estate CRM
+        </h1>
       </div>
 
       {/* Tab Contents */}
@@ -313,12 +308,14 @@ export default function CrmWorkspace() {
       {tab === 'leads' && (
         <CrmLeadsTab
           leads={leads}
+          folders={folders}
+          activeFolderId={activeFolderId}
+          onSelectFolder={setActiveFolderId}
           loading={loading}
           onOpenAddLead={() => setIsAddLeadOpen(true)}
           onOpenImportLeads={() => setIsImportOpen(true)}
           onSelectLead={handleOpenLeadDetail}
           onOpenEditLead={handleOpenEditLead}
-          onDeleteLead={handleDeleteLead}
           onRefreshLeads={() => fetchCrmData(true)}
           onOpenAddFollowup={handleOpenAddFollowup}
         />
@@ -397,6 +394,9 @@ export default function CrmWorkspace() {
       <AddLeadModal
         isOpen={isAddLeadOpen}
         onClose={() => setIsAddLeadOpen(false)}
+        folders={folders}
+        defaultFolderId={activeFolderId}
+        onFolderCreated={(folder) => setFolders(prev => [folder, ...prev])}
         onSuccess={() => {
           setIsAddLeadOpen(false);
           fetchCrmData(true);
@@ -406,6 +406,8 @@ export default function CrmWorkspace() {
       <EditLeadModal
         lead={editingLead}
         isOpen={isEditLeadOpen}
+        folders={folders}
+        onFolderCreated={(folder) => setFolders(prev => [folder, ...prev])}
         onClose={() => {
           setIsEditLeadOpen(false);
           setEditingLead(null);
@@ -420,6 +422,8 @@ export default function CrmWorkspace() {
       <LeadDetailModal
         leadId={selectedLeadId}
         isOpen={isDetailOpen}
+        folders={folders}
+        onDeleteLead={handleDeleteLead}
         onClose={() => {
           setIsDetailOpen(false);
           setSelectedLeadId(null);
@@ -497,6 +501,9 @@ export default function CrmWorkspace() {
 
       <ImportLeadsModal
         isOpen={isImportOpen}
+        folders={folders}
+        defaultFolderId={activeFolderId}
+        onFolderCreated={(folder) => setFolders(prev => [folder, ...prev])}
         onClose={() => setIsImportOpen(false)}
         onSuccess={() => {
           setIsImportOpen(false);

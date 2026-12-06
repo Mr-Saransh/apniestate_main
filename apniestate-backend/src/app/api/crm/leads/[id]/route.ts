@@ -21,6 +21,7 @@ export const GET = withCrmAuth(async (req, user, context) => {
         assignee: { select: { id: true, name: true, email: true } },
         creator: { select: { id: true, name: true, email: true } },
         project: { select: { id: true, name: true } },
+        folder: { select: { id: true, name: true, color: true } },
         followups: { orderBy: { created_at: "desc" }, take: 20 },
         activities: { orderBy: { created_at: "desc" }, take: 20 },
         deals: { orderBy: { deal_date: "desc" } },
@@ -78,7 +79,22 @@ export const PUT = withCrmAuth(async (req, user, context) => {
     // Telecaller cannot reassign leads
     let assigned_to = existing.assigned_to;
     if (crmCtx.leadScope !== "OWN" && body.assigned_to !== undefined) {
-      assigned_to = body.assigned_to;
+      assigned_to = body.assigned_to || null;
+    }
+
+    // Validate folder_id if changing
+    let folder_id = existing.folder_id;
+    if (body.folder_id !== undefined) {
+      if (body.folder_id) {
+        const folder = await prisma.crmLeadFolder.findFirst({
+          where: { id: String(body.folder_id), company_id: user.company_id },
+          select: { id: true },
+        });
+        if (!folder) return badRequest("Invalid lead folder");
+        folder_id = folder.id;
+      } else {
+        folder_id = null;
+      }
     }
 
     const lead = await prisma.crmLead.update({
@@ -98,12 +114,14 @@ export const PUT = withCrmAuth(async (req, user, context) => {
         assigned_to,
         notes: body.notes !== undefined ? body.notes : existing.notes,
         project_id: body.project_id !== undefined ? body.project_id : existing.project_id,
+        folder_id,
         last_contacted_at: body.last_contacted_at ? new Date(body.last_contacted_at) : existing.last_contacted_at,
       },
       include: {
         assignee: { select: { id: true, name: true, email: true } },
         creator: { select: { id: true, name: true, email: true } },
         project: { select: { id: true, name: true } },
+        folder: { select: { id: true, name: true, color: true } },
       },
     });
 

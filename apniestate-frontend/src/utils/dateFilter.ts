@@ -202,3 +202,36 @@ export function formatDateRangeDisplay(fromDate?: string | null, toDate?: string
   if (toDate) return `Up to ${fmt(toDate)}`;
   return 'All Time';
 }
+
+/**
+ * Convert an ISO timestamp/Date to a local YYYY-MM-DD key.
+ */
+export function getLocalDateKey(input?: string | Date | null): string {
+  if (!input) return '';
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return '';
+  return formatDateToInput(d);
+}
+
+/**
+ * Format a YYYY-MM-DD key (or ISO string) into a compact label (e.g. Today, Yesterday, 06 Dec 2026).
+ */
+export function formatUploadDateLabel(input?: string | Date | null): string {
+  const key = typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input)
+    ? input
+    : getLocalDateKey(input);
+  if (!key) return '—';
+
+  const today = new Date();
+  const todayKey = formatDateToInput(today);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayKey = formatDateToInput(yesterday);
+
+  if (key === todayKey) return 'Today';
+  if (key === yesterdayKey) return 'Yesterday';
+
+  const d = new Date(`${key}T00:00:00.000`);
+  if (Number.isNaN(d.getTime())) return key;
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
