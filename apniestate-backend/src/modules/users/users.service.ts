@@ -54,6 +54,7 @@ export const getUsers = async (companyId?: string | null) => {
       company_roles: roles,
       crm_role: crmRole,
       has_crm_access: Boolean(crmRole || roles.includes("BUILDER") || roles.includes("ADMIN")),
+      has_hrm_access: Boolean(roles.includes("HR") || roles.includes("CRM_MANAGER") || roles.includes("BUILDER") || roles.includes("ADMIN")),
     };
   });
 };

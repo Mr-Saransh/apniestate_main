@@ -13,6 +13,7 @@ export interface CrmLeadFolder {
   total_leads?: number;
   unassigned_leads?: number;
   creator?: { id: string; name: string } | null;
+  access_users?: { id: string; name: string; email?: string | null }[];
 }
 
 export interface CrmLead {
@@ -145,7 +146,7 @@ export interface CrmTeamMember {
   name: string;
   email?: string | null;
   phone?: string | null;
-  crm_role: 'BUILDER' | 'CRM_MANAGER' | 'TELECALLER';
+  crm_role: 'BUILDER' | 'CRM_MANAGER' | 'TELECALLER' | 'HR';
   roles: string[];
   status: 'ACTIVE' | 'INACTIVE' | 'RESIGNED';
   assigned_leads_count: number;
@@ -276,6 +277,19 @@ export const crmApi = {
   updateFolder: (id: string, data: { name?: string; color?: string }) =>
     apiClient.put<CrmLeadFolder>(`/crm/folders/${id}`, data),
   deleteFolder: (id: string) => apiClient.delete(`/crm/folders/${id}`),
+  updateFolderAccess: (id: string, data: { user_ids: string[]; distribute_leads?: boolean }) =>
+    apiClient.put<{ folder_id: string; access_users: { id: string; name: string; email?: string | null }[]; distributed_leads_count: number }>(
+      `/crm/folders/${id}/access`,
+      data
+    ),
+  distributeFolders: (data: {
+    assignments: { folder_id: string; user_ids: string[] }[];
+    assign_unassigned_leads?: boolean;
+  }) =>
+    apiClient.post<{ folders_updated: number; permissions_count: number; leads_assigned: number }>(
+      '/crm/folders/distribute',
+      data
+    ),
 
   // Leads
   getLeads: (params?: {

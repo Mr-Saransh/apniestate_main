@@ -13,6 +13,7 @@ import { useAuth } from '@/context/AuthContext';
 import { getUserCrmRole } from '@/config/crm-permissions';
 import { getLocalDateKey, formatUploadDateLabel } from '@/utils/dateFilter';
 import DistributeLeadsModal from './DistributeLeadsModal';
+import DistributeFoldersModal from './DistributeFoldersModal';
 import { LeadTableRow, LeadGridCard } from './LeadListItems';
 
 interface CrmLeadsTabProps {
@@ -90,6 +91,8 @@ export default function CrmLeadsTab({
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [bulkTelecallerId, setBulkTelecallerId] = useState<string>('');
   const [isDistributeModalOpen, setIsDistributeModalOpen] = useState(false);
+  const [isFolderDistributeOpen, setIsFolderDistributeOpen] = useState(false);
+  const [folderAccessTargetId, setFolderAccessTargetId] = useState<string | null>(null);
 
   // Folder Create / Rename modal state
   const [folderModalOpen, setFolderModalOpen] = useState(false);
@@ -141,7 +144,11 @@ export default function CrmLeadsTab({
     try {
       const res = await crmApi.getTeam();
       if (res.success && res.data) {
-        setTeamMembers(res.data.members.filter((m) => m.status === 'ACTIVE' && m.crm_role !== 'BUILDER'));
+        setTeamMembers(
+          res.data.members.filter(
+            (m) => m.status === 'ACTIVE' && m.crm_role !== 'BUILDER' && m.crm_role !== 'HR'
+          )
+        );
       }
     } catch {
       // ignore
@@ -176,11 +183,10 @@ export default function CrmLeadsTab({
     return { map, unfiledTotal, unfiledUnassigned, allUnassigned };
   }, [leads]);
 
-  // Visible folders (Telecallers see folders containing their leads; Admin sees all folders)
+  // Visible folders (Server already scopes folders by permission for telecallers)
   const visibleFolders = useMemo(() => {
-    if (isManagerOrBuilder) return folders;
-    return folders.filter((f) => (folderCounts.map.get(f.id)?.total || 0) > 0);
-  }, [folders, isManagerOrBuilder, folderCounts]);
+    return folders;
+  }, [folders]);
 
   // Leads scoped to selected Folder
   const folderScopedLeads = useMemo(() => {
@@ -719,14 +725,30 @@ export default function CrmLeadsTab({
             </span>
           </div>
           {isManagerOrBuilder && (
-            <button
-              type="button"
-              onClick={openCreateFolderModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#2648E7] bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition-all active:scale-95"
-            >
-              <FolderPlus size={14} />
-              <span>New Folder</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {folders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFolderAccessTargetId(null);
+                    setIsFolderDistributeOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-[#2648E7] border border-slate-200/90 hover:border-blue-200 transition-all active:scale-95"
+                  title="Distribute Folders to Telecallers"
+                >
+                  <Users size={14} className="text-[#2648E7]" />
+                  <span>Distribute Folders</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openCreateFolderModal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#2648E7] bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition-all active:scale-95"
+              >
+                <FolderPlus size={14} />
+                <span>New Folder</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -791,12 +813,32 @@ export default function CrmLeadsTab({
                     <p className={`text-xs font-bold truncate ${isSelected ? 'text-[#2648E7]' : 'text-slate-900'}`}>
                       {folder.name}
                     </p>
-                    <div className="flex items-center gap-1.5 mt-0.5">
+                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                       <span className="text-[11px] font-black text-slate-700">{stats.total}</span>
                       {isManagerOrBuilder && stats.unassigned > 0 && (
                         <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800">
                           {stats.unassigned} free
                         </span>
+                      )}
+                      {isManagerOrBuilder && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFolderAccessTargetId(folder.id);
+                            setIsFolderDistributeOpen(true);
+                          }}
+                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full border transition-colors ${
+                            (folder.access_users?.length || 0) > 0
+                              ? 'bg-blue-50 text-[#2648E7] border-blue-200'
+                              : 'bg-slate-100 text-slate-500 border-slate-200'
+                          }`}
+                          title="Manage Telecaller Access"
+                        >
+                          {(folder.access_users?.length || 0) > 0
+                            ? `${folder.access_users!.length} staff`
+                            : 'No staff'}
+                        </button>
                       )}
                     </div>
                   </div>
@@ -807,6 +849,18 @@ export default function CrmLeadsTab({
                     className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFolderAccessTargetId(folder.id);
+                        setIsFolderDistributeOpen(true);
+                      }}
+                      className="p-1 rounded-lg text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
+                      title="Folder Permissions / Assign Telecallers"
+                    >
+                      <Users size={12} />
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => openRenameFolderModal(folder, e)}
@@ -1506,6 +1560,21 @@ export default function CrmLeadsTab({
         allLeads={filteredLeads}
         unassignedCount={unassignedCount}
         isFilteredView={isFilteredScope}
+      />
+
+      {/* ─── FOLDER PERMISSIONS & DISTRIBUTION MODAL ──────────────── */}
+      <DistributeFoldersModal
+        isOpen={isFolderDistributeOpen}
+        onClose={() => {
+          setIsFolderDistributeOpen(false);
+          setFolderAccessTargetId(null);
+        }}
+        onSuccess={(msg) => {
+          onRefreshLeads?.();
+          showToast(msg || 'Folder permissions updated');
+        }}
+        folders={folders}
+        initialFolderId={folderAccessTargetId}
       />
 
       {/* ─── FILTER MODAL / BOTTOM SHEET ──────────────────────────── */}

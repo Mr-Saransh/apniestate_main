@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, created, badRequest, forbidden, notFound, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { buildTelecallerLeadScope, canTelecallerAccessLead, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // GET /api/crm/followups
 export const GET = withCrmAuth(async (req, user) => {
@@ -19,14 +20,10 @@ export const GET = withCrmAuth(async (req, user) => {
 
     const where: any = { company_id: user.company_id };
 
-    // Ownership scoping for Telecallers
+    // Ownership & folder permission scoping for Telecallers
     if (crmCtx.leadScope === "OWN") {
-      where.lead = {
-        OR: [
-          { assigned_to: user.sub },
-          { created_by: user.sub },
-        ],
-      };
+      const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
+      where.lead = buildTelecallerLeadScope(user.sub, permittedFolderIds);
     }
 
     const now = new Date();
@@ -94,8 +91,9 @@ export const POST = withCrmAuth(async (req, user) => {
 
     // Security check for Telecallers
     if (crmCtx.leadScope === "OWN") {
-      if (lead.assigned_to !== user.sub && lead.created_by !== user.sub) {
-        return forbidden("You can only schedule follow-ups for your own leads.");
+      const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
+      if (!canTelecallerAccessLead(user.sub, permittedFolderIds, lead)) {
+        return forbidden("You can only schedule follow-ups for accessible leads in your permitted folders.");
       }
     }
 

@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { buildTelecallerLeadScope, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 interface BulkActionBody {
   lead_ids: string[];
@@ -127,9 +128,15 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
     if (body.action === "STATUS_CHANGE") {
       if (!body.status) return badRequest("status is required for STATUS_CHANGE action");
 
-      const whereClause: any = { id: { in: body.lead_ids }, company_id: cid };
+      let whereClause: any = { id: { in: body.lead_ids }, company_id: cid };
       if (crmCtx.leadScope === "OWN") {
-        whereClause.OR = [{ assigned_to: user.sub }, { created_by: user.sub }];
+        const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, cid);
+        whereClause = {
+          AND: [
+            { id: { in: body.lead_ids }, company_id: cid },
+            buildTelecallerLeadScope(user.sub, permittedFolderIds),
+          ],
+        };
       }
 
       const res = await prisma.crmLead.updateMany({

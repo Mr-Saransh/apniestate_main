@@ -15,7 +15,8 @@ export interface User {
     | 'CRM_MANAGER'
     | 'TELECALLER'
     | 'SALES_EXECUTIVE'
-    | 'WORKER';
+    | 'WORKER'
+    | 'HR';
   crm_role?: 'CRM_MANAGER' | 'TELECALLER' | null;
   company_roles?: string[];
   has_crm_access?: boolean;

@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // POST /api/crm/leads/import — High performance bulk import with batch queries
 export const POST = withCrmAuth(async (req: NextRequest, user) => {
@@ -29,6 +30,12 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
         select: { id: true },
       });
       if (!folder) return badRequest("Selected lead folder not found");
+      if (crmCtx.leadScope === "OWN") {
+        const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
+        if (!permittedFolderIds.includes(folder.id)) {
+          return forbidden("You do not have permission to import leads into this folder.");
+        }
+      }
       validFolderId = folder.id;
     }
 

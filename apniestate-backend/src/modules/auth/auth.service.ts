@@ -67,6 +67,8 @@ export async function loginUser(input: LoginInput) {
     const erpRole = currentMembership.roles.find((r) => ["PROJECT_MANAGER", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "WORKER"].includes(r));
     if (erpRole) {
       activeRole = erpRole as any;
+    } else if (currentMembership.roles.includes("HR")) {
+      activeRole = "HR" as any;
     } else {
       activeRole = currentMembership.roles[0] as any;
     }
@@ -245,8 +247,49 @@ export async function refreshUserTokens(token: string) {
     ? memberships.find((m) => m.company_id === user.company_id)
     : memberships[0];
 
-  const activeRole = primaryMembership?.roles[0] || user.role;
-  const activeCrmRole = (primaryMembership?.roles.find(r => ["BUILDER", "CRM_MANAGER", "TELECALLER"].includes(r)) as any) || (["BUILDER", "CRM_MANAGER", "TELECALLER"].includes(user.role) ? user.role : null);
+  const allCompanyRoles = primaryMembership ? primaryMembership.roles : [user.role];
+  const hasBuilder =
+    allCompanyRoles.includes("BUILDER") ||
+    allCompanyRoles.includes("ADMIN") ||
+    user.role === "BUILDER" ||
+    user.role === "ADMIN";
+  const hasErpRole =
+    allCompanyRoles.some((r) =>
+      ["BUILDER", "ADMIN", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "PROJECT_MANAGER", "WORKER"].includes(r)
+    ) ||
+    ["BUILDER", "ADMIN", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "PROJECT_MANAGER", "WORKER"].includes(user.role);
+
+  let activeCrmRole: "BUILDER" | "CRM_MANAGER" | "TELECALLER" | null = null;
+  if (hasBuilder) {
+    activeCrmRole = "BUILDER";
+  } else if (allCompanyRoles.includes("CRM_MANAGER") || user.role === "CRM_MANAGER") {
+    activeCrmRole = "CRM_MANAGER";
+  } else if (
+    allCompanyRoles.includes("TELECALLER") ||
+    allCompanyRoles.includes("SALES_EXECUTIVE") ||
+    user.role === "TELECALLER" ||
+    user.role === "SALES_EXECUTIVE"
+  ) {
+    activeCrmRole = "TELECALLER";
+  }
+
+  let activeRole = user.role;
+  if (hasBuilder) {
+    activeRole = "BUILDER" as any;
+  } else if (primaryMembership && primaryMembership.roles.length > 0) {
+    const erpRole = primaryMembership.roles.find((r) =>
+      ["PROJECT_MANAGER", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "WORKER"].includes(r)
+    );
+    if (erpRole) {
+      activeRole = erpRole as any;
+    } else if (primaryMembership.roles.includes("HR")) {
+      activeRole = "HR" as any;
+    } else {
+      activeRole = primaryMembership.roles[0] as any;
+    }
+  }
+
+  const canSwitchMode = hasBuilder || (hasErpRole && Boolean(activeCrmRole));
 
   const accessToken = signAccessToken({
     sub: user.id,
@@ -268,6 +311,8 @@ export async function refreshUserTokens(token: string) {
       email: user.email || user.username || "",
       role: activeRole as Role,
       crm_role: activeCrmRole,
+      company_roles: allCompanyRoles,
+      can_switch_mode: canSwitchMode,
       company_id: user.company_id,
       onboarded: user.onboarded,
       profile_completed: user.profile_completed,

@@ -12,7 +12,7 @@ import { crmApi, type CrmLead, type CrmAnalytics, type CrmFollowup, type CrmProp
 import { subscriptionApi, type CompanyEntitlements } from '@/api/subscription';
 import { useAppMode } from '@/context/AppModeContext';
 import { useAuth } from '@/context/AuthContext';
-import { getUserCrmRole } from '@/config/crm-permissions';
+import { getUserCrmRole, isHrOnlyUser } from '@/config/crm-permissions';
 
 // Tabs
 import CrmOverviewTab from '@/components/crm/CrmOverviewTab';
@@ -64,12 +64,17 @@ export default function CrmWorkspace() {
   const { setMode } = useAppMode();
   const { user } = useAuth();
   const crmRole = getUserCrmRole(user);
+  const isHrOnly = isHrOnlyUser(user);
 
-  let rawTab = (searchParams.get('tab') || 'overview') as CrmTab;
+  let rawTab = (searchParams.get('tab') || (isHrOnly ? 'hrm' : 'overview')) as CrmTab;
   if (rawTab === 'deals') rawTab = 'customers';
 
   // Role tab authorization check
-  if (
+  if (isHrOnly) {
+    if (!['hrm', 'hrm-employees', 'hrm-attendance', 'hrm-leave', 'hrm-salary'].includes(rawTab)) {
+      rawTab = 'hrm';
+    }
+  } else if (
     crmRole === 'TELECALLER' &&
     ['team', 'reports', 'settings', 'customers', 'properties', 'hrm', 'hrm-employees', 'hrm-attendance', 'hrm-leave', 'hrm-salary'].includes(rawTab)
   ) {
@@ -114,9 +119,20 @@ export default function CrmWorkspace() {
 
   const fetchCrmData = async (silent = false) => {
     try {
-      if (!silent && leads.length === 0) setLoading(true);
+      if (!silent && leads.length === 0 && !isHrOnly) setLoading(true);
 
       const shouldFetchEntitlements = !silent || !entitlements?.has_crm;
+      if (isHrOnly) {
+        const entRes = shouldFetchEntitlements ? await subscriptionApi.getEntitlements() : null;
+        if (entRes?.success && entRes.data) {
+          setEntitlements(entRes.data);
+          if (!entRes.data.has_crm) {
+            setIsCrmLocked(true);
+          }
+        }
+        return;
+      }
+
       const [entRes, leadsRes, foldersRes, followupsRes, analyticsRes] = await Promise.all([
         shouldFetchEntitlements ? subscriptionApi.getEntitlements() : Promise.resolve(null),
         crmApi.getLeads(),
@@ -153,6 +169,7 @@ export default function CrmWorkspace() {
 
   // Periodic session heartbeat ping for CRM time tracking (deferred after initial load)
   useEffect(() => {
+    if (isHrOnly) return;
     const initialTimer = setTimeout(() => {
       crmApi.sendActivityPing().catch(() => {});
     }, 3000);
@@ -163,7 +180,7 @@ export default function CrmWorkspace() {
       clearTimeout(initialTimer);
       clearInterval(interval);
     };
-  }, []);
+  }, [isHrOnly]);
 
   const handleTabChange = (tabId: string) => {
     setSearchParams({ tab: tabId }, { replace: true });
@@ -289,7 +306,7 @@ export default function CrmWorkspace() {
       {/* Workspace Header */}
       <div className="border-b border-slate-200/80 pb-3 flex items-center justify-between gap-2">
         <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight" style={{ fontFamily: 'var(--font-display)' }}>
-          Real Estate CRM
+          {isHrOnly ? 'Human Resource Management' : 'Real Estate CRM'}
         </h1>
       </div>
 

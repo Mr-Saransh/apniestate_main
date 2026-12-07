@@ -3,9 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
-
-// Fast in-memory cache for CRM analytics (5 seconds TTL per user context)
-const analyticsCache = new Map<string, { data: any; expiry: number }>();
+import { buildTelecallerLeadScope, crmAnalyticsCache, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // GET /api/crm/analytics — computed CRM dashboard stats tailored to CRM role
 export const GET = withCrmAuth(async (req, user) => {
@@ -19,10 +17,9 @@ export const GET = withCrmAuth(async (req, user) => {
 
     const cid = user.company_id;
     const cacheKey = `${cid}_${user.sub}_${crmCtx.crmRole}`;
-    const now = Date.now();
-    const cached = analyticsCache.get(cacheKey);
-    if (cached && cached.expiry > now) {
-      return ok(cached.data);
+    const cached = crmAnalyticsCache.get(cacheKey);
+    if (cached !== undefined) {
+      return ok(cached);
     }
 
     const todayStart = new Date();
@@ -34,9 +31,9 @@ export const GET = withCrmAuth(async (req, user) => {
 
     if (crmCtx.crmRole === "TELECALLER") {
       // ─── Telecaller Personal Analytics ───────────────────────
+      const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, cid);
       const leadFilter = {
-        company_id: cid,
-        OR: [{ assigned_to: user.sub }, { created_by: user.sub }],
+        AND: [{ company_id: cid }, buildTelecallerLeadScope(user.sub, permittedFolderIds)],
       };
 
       const [
@@ -293,7 +290,7 @@ export const GET = withCrmAuth(async (req, user) => {
     }
 
     // Cache for 5 seconds
-    analyticsCache.set(cacheKey, { data: result, expiry: now + 5000 });
+    crmAnalyticsCache.set(cacheKey, result, 5000);
 
     return ok(result);
   } catch (err: any) {

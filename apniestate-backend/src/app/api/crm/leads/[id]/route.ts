@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, notFound, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { canTelecallerAccessLead, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // GET /api/crm/leads/[id]
 export const GET = withCrmAuth(async (req, user, context) => {
@@ -30,9 +31,10 @@ export const GET = withCrmAuth(async (req, user, context) => {
 
     if (!lead) return notFound("Lead");
 
-    // Security check: Telecaller cannot view other agents' private leads
+    // Security check: Telecaller only accesses permitted folders / own leads
     if (crmCtx.leadScope === "OWN") {
-      if (lead.assigned_to !== user.sub && lead.created_by !== user.sub) {
+      const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
+      if (!canTelecallerAccessLead(user.sub, permittedFolderIds, lead)) {
         return forbidden("You do not have access to view this lead.");
       }
     }
@@ -61,9 +63,11 @@ export const PUT = withCrmAuth(async (req, user, context) => {
 
     if (!existing) return notFound("Lead");
 
-    // Security check: Telecaller can only edit leads assigned to/created by them
+    // Security check: Telecaller can only edit accessible leads & permitted folders
+    let permittedFolderIds: string[] = [];
     if (crmCtx.leadScope === "OWN") {
-      if (existing.assigned_to !== user.sub && existing.created_by !== user.sub) {
+      permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
+      if (!canTelecallerAccessLead(user.sub, permittedFolderIds, existing)) {
         return forbidden("You do not have permission to edit this lead.");
       }
     }
@@ -91,6 +95,9 @@ export const PUT = withCrmAuth(async (req, user, context) => {
           select: { id: true },
         });
         if (!folder) return badRequest("Invalid lead folder");
+        if (crmCtx.leadScope === "OWN" && !permittedFolderIds.includes(folder.id)) {
+          return forbidden("You do not have permission to move leads into this folder.");
+        }
         folder_id = folder.id;
       } else {
         folder_id = null;

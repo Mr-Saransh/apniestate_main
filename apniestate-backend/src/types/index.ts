@@ -10,7 +10,8 @@ export type Role =
   | "CRM_MANAGER"
   | "TELECALLER"
   | "SALES_EXECUTIVE"
-  | "SUB_CONTRACTOR";
+  | "SUB_CONTRACTOR"
+  | "HR";
 
 export type CrmRole = "BUILDER" | "CRM_MANAGER" | "TELECALLER";
 

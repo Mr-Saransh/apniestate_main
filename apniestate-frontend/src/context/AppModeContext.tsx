@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
-import { getUserCrmRole } from '@/config/crm-permissions';
+import { getUserCrmRole, isHrOnlyUser } from '@/config/crm-permissions';
 
 export type AppMode = 'ERP' | 'CRM';
 
@@ -28,12 +28,14 @@ export function AppModeProvider({ children }: { children: ReactNode }) {
     ['BUILDER', 'ADMIN', 'PROJECT_MANAGER', 'SITE_SUPERVISOR', 'ACCOUNTANT', 'INVENTORY_MANAGER'].includes(
       user?.role || ''
     );
+  const isHrOnly = isHrOnlyUser(user);
   const isCrmOnly = Boolean(
-    (crmRole === 'TELECALLER' ||
-      crmRole === 'CRM_MANAGER' ||
-      user?.role === 'TELECALLER' ||
-      user?.role === 'SALES_EXECUTIVE') &&
-      !hasErpRole
+    isHrOnly ||
+      ((crmRole === 'TELECALLER' ||
+        crmRole === 'CRM_MANAGER' ||
+        user?.role === 'TELECALLER' ||
+        user?.role === 'SALES_EXECUTIVE') &&
+        !hasErpRole)
   );
 
   const [mode, setModeState] = useState<AppMode>(() => {

@@ -4,6 +4,8 @@ import { validateBody } from "@/middleware/validate.middleware";
 import { UpdateUserSchema } from "@/modules/users/users.schema";
 import { getUserById, updateUser, deleteUser } from "@/modules/users/users.service";
 import { ok, noContent, notFound, serverError } from "@/lib/response";
+import { invalidateAuthUserCache } from "@/middleware/auth.middleware";
+import { invalidateCrmContextCache } from "@/modules/crm/crm-permissions";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,6 +23,8 @@ export const PATCH = withPermission("users", "update")(async (req: NextRequest, 
 
   const dbUser = await updateUser(id, parsed.data, user.company_id);
   if (!dbUser) return notFound("User");
+  invalidateAuthUserCache(id);
+  invalidateCrmContextCache(id, user.company_id || undefined);
   return ok(dbUser, "User updated");
 });
 
@@ -28,5 +32,7 @@ export const DELETE = withPermission("users", "delete")(async (_req: NextRequest
   const { id } = await ctx!.params;
   const success = await deleteUser(id, user.company_id);
   if (!success) return notFound("User");
+  invalidateAuthUserCache(id);
+  invalidateCrmContextCache(id, user.company_id || undefined);
   return noContent();
 });

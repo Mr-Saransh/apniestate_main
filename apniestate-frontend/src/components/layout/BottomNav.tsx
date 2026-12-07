@@ -2,6 +2,7 @@ import { Home, ShoppingCart, Wallet, Users, BarChart2, LayoutDashboard, GitCommi
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useAppMode } from '@/context/AppModeContext';
+import { isHrOnlyUser } from '@/config/crm-permissions';
 
 const ERP_BOTTOM_NAV = [
   { id: "dashboard", path: "/dashboard", Icon: Home, label: "Home" },
@@ -25,6 +26,13 @@ const TELECALLER_BOTTOM_NAV = [
   { id: "activities", path: "/crm?tab=activities", Icon: Calendar, label: "Visits" },
 ];
 
+const HR_BOTTOM_NAV = [
+  { id: "hrm-employees", path: "/crm?tab=hrm-employees", Icon: Users, label: "Employees" },
+  { id: "hrm-attendance", path: "/crm?tab=hrm-attendance", Icon: Clock, label: "Attendance" },
+  { id: "hrm-leave", path: "/crm?tab=hrm-leave", Icon: Calendar, label: "Leave" },
+  { id: "hrm-salary", path: "/crm?tab=hrm-salary", Icon: IndianRupee, label: "Salary" },
+];
+
 const CRM_BOTTOM_NAV = [
   { id: "overview", path: "/crm?tab=overview", Icon: LayoutDashboard, label: "Overview" },
   { id: "leads", path: "/crm?tab=leads", Icon: Users, label: "Leads" },
@@ -39,11 +47,14 @@ export default function BottomNav() {
   const { user } = useAuth();
   const { mode, isCrmOnly } = useAppMode();
   const role = user?.role || 'BUILDER';
+  const isHrOnly = isHrOnlyUser(user);
   const crmRole = user?.crm_role || (user?.role === 'CRM_MANAGER' ? 'CRM_MANAGER' : (user?.role === 'TELECALLER' || user?.role === 'SALES_EXECUTIVE') ? 'TELECALLER' : 'BUILDER');
 
-  const isCrmActive = mode === 'CRM' || isCrmOnly;
+  const isCrmActive = mode === 'CRM' || isCrmOnly || isHrOnly;
 
-  let navItems = isCrmActive
+  let navItems = isHrOnly
+    ? [...HR_BOTTOM_NAV]
+    : isCrmActive
     ? (crmRole === 'TELECALLER' ? [...TELECALLER_BOTTOM_NAV] : [...CRM_BOTTOM_NAV])
     : role === 'SUB_CONTRACTOR'
     ? [...SUBCONTRACTOR_BOTTOM_NAV]

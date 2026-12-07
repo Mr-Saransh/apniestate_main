@@ -8,11 +8,15 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import AppLayout from '@/components/layout/AppLayout';
 import RouteGuard from '@/components/shared/RouteGuard';
 import SubscriptionBanner from '@/components/shared/SubscriptionBanner';
+import { isHrOnlyUser } from '@/config/crm-permissions';
 
 function IndexRedirect() {
   const { user } = useAuth();
   if (user?.role === 'SUB_CONTRACTOR') {
     return <Navigate to="/subcontractor/dashboard" replace />;
+  }
+  if (isHrOnlyUser(user)) {
+    return <Navigate to="/crm?tab=hrm" replace />;
   }
 
   const crmRole = user?.crm_role || (user?.role === 'CRM_MANAGER' ? 'CRM_MANAGER' : (user?.role === 'TELECALLER' || user?.role === 'SALES_EXECUTIVE') ? 'TELECALLER' : null);

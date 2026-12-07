@@ -16,6 +16,7 @@ const BaseUserSchema = z.object({
     "TELECALLER",
     "SALES_EXECUTIVE",
     "WORKER",
+    "HR",
   ]).optional(),
   crm_role: z.enum(["CRM_MANAGER", "TELECALLER", "SALES_EXECUTIVE", "NONE"]).optional().nullable(),
   phone: z.string().optional(),

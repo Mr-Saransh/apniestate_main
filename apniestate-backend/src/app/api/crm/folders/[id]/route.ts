@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, notFound, conflict, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { invalidateFolderAccessCache } from "@/modules/crm/folder-access";
 
 // PUT /api/crm/folders/[id] — rename or recolor a folder
 export const PUT = withCrmAuth(async (req: NextRequest, user, context) => {
@@ -99,6 +100,8 @@ export const DELETE = withCrmAuth(async (req: NextRequest, user, context) => {
       });
       await tx.crmLeadFolder.delete({ where: { id } });
     });
+
+    invalidateFolderAccessCache(user.company_id);
 
     return ok(null, "Folder deleted");
   } catch (err: any) {

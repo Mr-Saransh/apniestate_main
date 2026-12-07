@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, created, badRequest, forbidden, conflict, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // GET /api/crm/folders — list all lead folders for the company with lead counts
 export const GET = withCrmAuth(async (req: NextRequest, user) => {
@@ -15,27 +16,60 @@ export const GET = withCrmAuth(async (req: NextRequest, user) => {
     }
 
     const cid = user.company_id;
-    const leadScopeWhere: any = { company_id: cid, folder_id: { not: null } };
-    if (crmCtx.leadScope === "OWN") {
-      leadScopeWhere.OR = [{ assigned_to: user.sub }, { created_by: user.sub }];
+    const isTelecaller = crmCtx.leadScope === "OWN";
+
+    let permittedFolderIds: string[] = [];
+    if (isTelecaller) {
+      permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, cid);
+      if (permittedFolderIds.length === 0) {
+        return ok([]);
+      }
     }
+
+    const folderWhere: any = { company_id: cid };
+    if (isTelecaller) {
+      folderWhere.id = { in: permittedFolderIds };
+    }
+
+    const leadBaseWhere: any = isTelecaller
+      ? {
+          company_id: cid,
+          folder_id: { in: permittedFolderIds },
+          OR: [{ assigned_to: user.sub }, { created_by: user.sub }, { assigned_to: null }],
+        }
+      : { company_id: cid, folder_id: { not: null } };
 
     const [folders, totalByFolder, unassignedByFolder] = await Promise.all([
       prisma.crmLeadFolder.findMany({
-        where: { company_id: cid },
+        where: folderWhere,
         orderBy: { created_at: "desc" },
         include: {
           creator: { select: { id: true, name: true } },
+          ...(isTelecaller
+            ? {}
+            : {
+                access_list: {
+                  include: {
+                    user: { select: { id: true, name: true, email: true } },
+                  },
+                },
+              }),
         },
       }),
       prisma.crmLead.groupBy({
         by: ["folder_id"],
-        where: leadScopeWhere,
+        where: leadBaseWhere,
         _count: true,
       }),
       prisma.crmLead.groupBy({
         by: ["folder_id"],
-        where: { ...leadScopeWhere, assigned_to: null },
+        where: isTelecaller
+          ? {
+              company_id: cid,
+              folder_id: { in: permittedFolderIds },
+              assigned_to: null,
+            }
+          : { company_id: cid, folder_id: { not: null }, assigned_to: null },
         _count: true,
       }),
     ]);
@@ -50,8 +84,10 @@ export const GET = withCrmAuth(async (req: NextRequest, user) => {
       if (row.folder_id) unassignedMap.set(row.folder_id, row._count);
     });
 
-    const enriched = folders.map((f) => ({
+    const enriched = folders.map((f: any) => ({
       ...f,
+      access_list: undefined,
+      access_users: Array.isArray(f.access_list) ? f.access_list.map((a: any) => a.user) : undefined,
       total_leads: totalMap.get(f.id) || 0,
       unassigned_leads: unassignedMap.get(f.id) || 0,
     }));

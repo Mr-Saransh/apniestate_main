@@ -1,8 +1,8 @@
 import { NextRequest } from "next/server";
-import { withCrmAuth } from "@/middleware/auth.middleware";
+import { withCrmAuth, invalidateAuthUserCache } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, serverError } from "@/lib/response";
-import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { getCrmUserContext, invalidateCrmContextCache } from "@/modules/crm/crm-permissions";
 import { createUser } from "@/modules/users/users.service";
 
 // GET /api/crm/team — list all CRM members for the active company
@@ -50,7 +50,7 @@ export const GET = withCrmAuth(async (req, user) => {
     ]);
 
     const memberships = allMemberships.filter((m) =>
-      m.roles.some((r) => ["BUILDER", "CRM_MANAGER", "TELECALLER", "SALES_EXECUTIVE"].includes(r))
+      m.roles.some((r) => ["BUILDER", "CRM_MANAGER", "TELECALLER", "SALES_EXECUTIVE", "HR"].includes(r))
     );
     const leadMap = new Map<string, number>();
     leadCounts.forEach((l: any) => {
@@ -62,6 +62,7 @@ export const GET = withCrmAuth(async (req, user) => {
       if (m.roles.includes("BUILDER")) crmRole = "BUILDER";
       else if (m.roles.includes("CRM_MANAGER")) crmRole = "CRM_MANAGER";
       else if (m.roles.includes("TELECALLER") || m.roles.includes("SALES_EXECUTIVE")) crmRole = "TELECALLER";
+      else if (m.roles.includes("HR")) crmRole = "HR";
 
       return {
         id: m.user.id,
@@ -112,15 +113,15 @@ export const POST = withCrmAuth(async (req, user) => {
     const targetRole = String(role).toUpperCase();
 
     // Check authority:
-    // Builder can create CRM_MANAGER or TELECALLER
+    // Builder can create CRM_MANAGER, HR, or TELECALLER
     // CRM Manager can ONLY create TELECALLER / SALES_EXECUTIVE
     if (crmCtx.crmRole === "CRM_MANAGER") {
       if (targetRole !== "TELECALLER" && targetRole !== "SALES_EXECUTIVE") {
         return forbidden("CRM Managers can only create Sales Executives / Telecallers.");
       }
     } else if (crmCtx.crmRole === "BUILDER") {
-      if (!["CRM_MANAGER", "TELECALLER", "SALES_EXECUTIVE"].includes(targetRole)) {
-        return badRequest("Invalid CRM role. Must be CRM_MANAGER or TELECALLER.");
+      if (!["CRM_MANAGER", "TELECALLER", "SALES_EXECUTIVE", "HR"].includes(targetRole)) {
+        return badRequest("Invalid role. Must be CRM_MANAGER, HR, or TELECALLER.");
       }
     } else {
       return forbidden("Telecallers cannot create team members.");
@@ -137,6 +138,11 @@ export const POST = withCrmAuth(async (req, user) => {
       user.company_id,
       user.sub
     );
+
+    if (createdMember?.id) {
+      invalidateAuthUserCache(createdMember.id);
+      invalidateCrmContextCache(createdMember.id, user.company_id);
+    }
 
     return ok(createdMember, "CRM Team user created successfully with active access");
   } catch (err: any) {

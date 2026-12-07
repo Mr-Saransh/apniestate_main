@@ -47,7 +47,7 @@ export default function DistributeLeadsModal({
         const res = await crmApi.getTeam();
         if (res.success && res.data) {
           const eligible = res.data.members.filter(
-            (m) => m.status === 'ACTIVE' && m.crm_role !== 'BUILDER'
+            (m) => m.status === 'ACTIVE' && m.crm_role !== 'BUILDER' && m.crm_role !== 'HR'
           );
           setTeamMembers(eligible);
           setSelectedUserIds(eligible.map((m) => m.id));

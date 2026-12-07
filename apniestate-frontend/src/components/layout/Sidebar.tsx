@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/context/ProjectContext';
 import { useAppMode } from '@/context/AppModeContext';
-import { getUserCrmRole } from '@/config/crm-permissions';
+import { getUserCrmRole, isHrOnlyUser } from '@/config/crm-permissions';
 import Logo from '@/components/shared/Logo';
 import {
   LayoutDashboard, Building2, ShoppingCart, Wallet, Users,
@@ -73,9 +73,10 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
   const crmRole = getUserCrmRole(user);
   const companyRoles = user?.company_roles || [role];
   const isBuilder = role === 'BUILDER' || role === 'ADMIN' || crmRole === 'BUILDER';
+  const isHrOnly = isHrOnlyUser(user);
   const hasErp = companyRoles.some(r => ['BUILDER', 'ADMIN', 'SITE_SUPERVISOR', 'ACCOUNTANT', 'INVENTORY_MANAGER', 'PROJECT_MANAGER', 'WORKER'].includes(r));
   const hasCrm = Boolean(crmRole) || companyRoles.some(r => ['CRM_MANAGER', 'TELECALLER', 'SALES_EXECUTIVE'].includes(r));
-  const canSwitchMode = isBuilder || user?.can_switch_mode || (hasErp && hasCrm);
+  const canSwitchMode = !isHrOnly && (isBuilder || user?.can_switch_mode || (hasErp && hasCrm));
 
   // ─── ERP Navigation Groups ─────────────────────────────────
   const erpNavGroups: NavGroup[] = [
@@ -179,8 +180,27 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
     }
   ];
 
+  const hrNavGroups: NavGroup[] = [
+    {
+      label: "HRM", items: [
+        { id: "/crm?tab=hrm-employees", label: "Employees", icon: Users },
+        { id: "/crm?tab=hrm-attendance", label: "Attendance", icon: Clock },
+        { id: "/crm?tab=hrm-leave", label: "Leave Requests", icon: Calendar },
+        { id: "/crm?tab=hrm-salary", label: "Salary & Payroll", icon: IndianRupee },
+      ]
+    },
+    {
+      label: "Account", items: [
+        { id: "/profile", label: "Profile", icon: UserCheck },
+        { id: "/notifications", label: "Notifications", icon: Bell, badge: unreadCount > 0 ? unreadCount : undefined },
+      ]
+    }
+  ];
+
   let selectedCrmGroups = builderCrmNavGroups;
-  if (crmRole === 'TELECALLER') {
+  if (isHrOnly) {
+    selectedCrmGroups = hrNavGroups;
+  } else if (crmRole === 'TELECALLER') {
     selectedCrmGroups = telecallerCrmNavGroups;
   } else if (crmRole === 'CRM_MANAGER') {
     selectedCrmGroups = managerCrmNavGroups;
@@ -199,10 +219,14 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
   let activeNavGroups = mode === 'CRM' ? selectedCrmGroups : erpNavGroups;
   if (role === 'SUB_CONTRACTOR') {
     activeNavGroups = subContractorNavGroups;
+  } else if (isHrOnly) {
+    activeNavGroups = hrNavGroups;
   }
 
   const filteredGroups = role === 'SUB_CONTRACTOR'
     ? subContractorNavGroups
+    : isHrOnly
+    ? hrNavGroups
     : activeNavGroups.map(group => {
         let items = group.items;
         if (mode === 'ERP') {
@@ -278,7 +302,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
           <div>
             <p className="text-[10px] text-white/60 uppercase font-black tracking-wider">Workspace</p>
             <p className="text-xs font-extrabold text-white leading-tight">
-              {crmRole === 'CRM_MANAGER' ? 'CRM Manager Portal' : 'Telecaller CRM'}
+              {isHrOnly ? 'HR Portal (HRM)' : crmRole === 'CRM_MANAGER' ? 'CRM Manager Portal' : 'Telecaller CRM'}
             </p>
           </div>
         </div>
@@ -325,12 +349,16 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
               // CRM tab active logic
               let isActive = false;
               if (item.id.startsWith('/crm')) {
+                const activeTabParam = new URLSearchParams(location.search).get('tab') || 'overview';
+                const itemTabParam = new URLSearchParams(item.id.split('?')[1] || '').get('tab') || 'overview';
                 if (item.id === '/crm?tab=overview') {
-                  isActive = location.pathname === '/crm' && (location.search === '' || location.search.includes('tab=overview'));
+                  isActive = location.pathname === '/crm' && activeTabParam === 'overview';
                 } else if (item.id === '/crm?tab=hrm') {
-                  isActive = location.pathname === '/crm' && (location.search.includes('tab=hrm') || location.search.includes('tab=hrm-'));
+                  isActive = location.pathname === '/crm' && (activeTabParam === 'hrm' || activeTabParam.startsWith('hrm-'));
+                } else if (item.id === '/crm?tab=hrm-employees') {
+                  isActive = location.pathname === '/crm' && (activeTabParam === 'hrm' || activeTabParam === 'hrm-employees');
                 } else {
-                  isActive = pathWithSearch === item.id;
+                  isActive = location.pathname === '/crm' && activeTabParam === itemTabParam;
                 }
               } else {
                 isActive = pathWithSearch === targetPath || (item.id === '/dashboard' && location.pathname === '/');

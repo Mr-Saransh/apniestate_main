@@ -94,3 +94,33 @@ export function getUserCrmRole(user: AuthUser | null | undefined): CrmRole | nul
 
   return null;
 }
+
+export function isHrOnlyUser(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  const companyRoles = user.company_roles || [];
+  const hasHr = user.role === 'HR' || companyRoles.includes('HR');
+  if (!hasHr) return false;
+  const hasErp =
+    companyRoles.some((r) =>
+      ['BUILDER', 'ADMIN', 'PROJECT_MANAGER', 'SITE_SUPERVISOR', 'ACCOUNTANT', 'INVENTORY_MANAGER'].includes(r)
+    ) ||
+    ['BUILDER', 'ADMIN', 'PROJECT_MANAGER', 'SITE_SUPERVISOR', 'ACCOUNTANT', 'INVENTORY_MANAGER'].includes(
+      user.role || ''
+    );
+  const crmRole = getUserCrmRole(user);
+  return !hasErp && !crmRole;
+}
+
+export function hasHrmAccess(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  const companyRoles = user.company_roles || [];
+  const crmRole = getUserCrmRole(user);
+  return (
+    user.role === 'HR' ||
+    companyRoles.includes('HR') ||
+    crmRole === 'BUILDER' ||
+    crmRole === 'CRM_MANAGER' ||
+    user.role === 'BUILDER' ||
+    user.role === 'ADMIN'
+  );
+}

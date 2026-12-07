@@ -24,6 +24,7 @@ enum Role {
   TELECALLER
   SALES_EXECUTIVE
   SUB_CONTRACTOR
+  HR
 }
 
 enum ProjectStatus {
@@ -461,9 +462,10 @@ model User {
   memberships                CompanyMembership[]
 
   // CRM relations
-  crm_leads_assigned   CrmLead[]       @relation("CrmLeadAssignee")
-  crm_leads_created    CrmLead[]       @relation("CrmLeadCreator")
-  crm_lead_folders     CrmLeadFolder[] @relation("CrmLeadFolderCreator")
+  crm_leads_assigned   CrmLead[]             @relation("CrmLeadAssignee")
+  crm_leads_created    CrmLead[]             @relation("CrmLeadCreator")
+  crm_lead_folders     CrmLeadFolder[]       @relation("CrmLeadFolderCreator")
+  crm_folder_accesses  CrmLeadFolderAccess[] @relation("CrmFolderAccessUser")
   crm_followups        CrmFollowup[]
   crm_activities       CrmActivity[]
   crm_deals            CrmDeal[]
@@ -2000,9 +2002,10 @@ model Company {
   LabourCategory LabourCategory[]
 
   // CRM relations
-  crm_leads        CrmLead[]
-  crm_lead_folders CrmLeadFolder[]
-  crm_followups    CrmFollowup[]
+  crm_leads          CrmLead[]
+  crm_lead_folders   CrmLeadFolder[]
+  crm_folder_access  CrmLeadFolderAccess[]
+  crm_followups      CrmFollowup[]
   crm_activities  CrmActivity[]
   crm_deals       CrmDeal[]
   crm_properties  CrmProperty[]
@@ -2383,13 +2386,32 @@ model CrmLeadFolder {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  company Company   @relation(fields: [company_id], references: [id])
-  creator User      @relation("CrmLeadFolderCreator", fields: [created_by], references: [id])
-  leads   CrmLead[]
+  company     Company               @relation(fields: [company_id], references: [id])
+  creator     User                  @relation("CrmLeadFolderCreator", fields: [created_by], references: [id])
+  leads       CrmLead[]
+  access_list CrmLeadFolderAccess[]
 
   @@unique([company_id, name], name: "uniq_crm_folder_company_name")
   @@index([company_id], name: "idx_crmleadfolder_company")
   @@map("crm_lead_folders")
+}
+
+model CrmLeadFolderAccess {
+  id         String   @id @default(cuid())
+  folder_id  String
+  user_id    String
+  company_id String
+  granted_by String
+  created_at DateTime @default(now())
+
+  folder  CrmLeadFolder @relation(fields: [folder_id], references: [id], onDelete: Cascade)
+  user    User          @relation("CrmFolderAccessUser", fields: [user_id], references: [id], onDelete: Cascade)
+  company Company       @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([folder_id, user_id], name: "uniq_folder_user_access")
+  @@index([user_id], name: "idx_folder_access_user")
+  @@index([company_id], name: "idx_folder_access_company")
+  @@map("crm_lead_folder_access")
 }
 
 model CrmLead {

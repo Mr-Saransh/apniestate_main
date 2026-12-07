@@ -3,6 +3,7 @@ import { Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/context/ProjectContext';
 import { useAppMode } from '@/context/AppModeContext';
+import { isHrOnlyUser } from '@/config/crm-permissions';
 import Sidebar from './Sidebar';
 import TopBar from './Topbar';
 import BottomNav from './BottomNav';
@@ -31,11 +32,12 @@ export default function AppLayout() {
         return;
       }
 
+      const isHrOnly = isHrOnlyUser(user);
       const crmRole = user.crm_role || (user.role === 'CRM_MANAGER' ? 'CRM_MANAGER' : (user.role === 'TELECALLER' || user.role === 'SALES_EXECUTIVE') ? 'TELECALLER' : null);
       const companyRoles = user.company_roles || [];
       const hasErpRole = companyRoles.some((r: string) => ['BUILDER', 'ADMIN', 'PROJECT_MANAGER', 'SITE_SUPERVISOR', 'ACCOUNTANT', 'INVENTORY_MANAGER'].includes(r)) || ['BUILDER', 'ADMIN', 'PROJECT_MANAGER', 'SITE_SUPERVISOR', 'ACCOUNTANT', 'INVENTORY_MANAGER'].includes(user.role || '');
-      const isCrmOnly = Boolean(crmRole) && !hasErpRole;
-      const isStaffOrCrm = isCrmOnly || user.role === 'TELECALLER' || user.role === 'SALES_EXECUTIVE' || user.role === 'CRM_MANAGER';
+      const isCrmOnly = (Boolean(crmRole) && !hasErpRole) || isHrOnly;
+      const isStaffOrCrm = isCrmOnly || isHrOnly || user.role === 'TELECALLER' || user.role === 'SALES_EXECUTIVE' || user.role === 'CRM_MANAGER';
       const isOwner = (user.role === 'BUILDER' || (user.role === 'ADMIN' && !isStaffOrCrm)) && !isStaffOrCrm;
 
       // 1. Profile must be completed (only for workspace owner)
@@ -61,6 +63,17 @@ export default function AppLayout() {
           navigate('/renew', { replace: true });
           return;
         }
+      }
+
+      // If user is dedicated HR, lock strictly to HRM workspace (and personal profile/notifications)
+      if (isHrOnly) {
+        const searchTab = new URLSearchParams(location.search).get('tab') || '';
+        const isHrmSub = currentPath === '/crm' && (searchTab === 'hrm' || searchTab.startsWith('hrm-'));
+        const isAccountPage = ['/profile', '/notifications'].includes(currentPath);
+        if (!isHrmSub && !isAccountPage) {
+          navigate('/crm?tab=hrm', { replace: true });
+        }
+        return;
       }
 
       // If user is pure CRM, keep them in CRM workspace

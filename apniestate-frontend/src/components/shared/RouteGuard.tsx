@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { isRouteVisible } from '@/config/navigation.config';
+import { isHrOnlyUser } from '@/config/crm-permissions';
 import AccessDeniedPage from '@/pages/AccessDeniedPage';
 
 interface RouteGuardProps {
@@ -22,6 +23,15 @@ export default function RouteGuard({ permission }: RouteGuardProps) {
   // Strict role enforcement for SUB_CONTRACTOR: cannot access ERP/CRM modules
   if (user?.role === 'SUB_CONTRACTOR') {
     const allowed = ['/subcontractor', '/profile', '/notifications'];
+    const isAllowed = allowed.some((prefix) => location.pathname.startsWith(prefix));
+    if (!isAllowed) {
+      return <AccessDeniedPage />;
+    }
+  }
+
+  // Strict role enforcement for HR: HRM workspace only (no ERP/Admin modules)
+  if (isHrOnlyUser(user)) {
+    const allowed = ['/crm', '/hrm', '/profile', '/notifications'];
     const isAllowed = allowed.some((prefix) => location.pathname.startsWith(prefix));
     if (!isAllowed) {
       return <AccessDeniedPage />;

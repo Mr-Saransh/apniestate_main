@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, created, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { buildTelecallerLeadScope, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // GET /api/crm/leads — list leads scoped to role hierarchy and company
 export const GET = withCrmAuth(async (req, user) => {
@@ -23,33 +24,27 @@ export const GET = withCrmAuth(async (req, user) => {
     const uploadDate = url.searchParams.get("upload_date");
     const tzOffsetParam = url.searchParams.get("tz_offset");
 
-    const where: any = { company_id: user.company_id };
+    const andConditions: any[] = [{ company_id: user.company_id }];
 
-    // Role-based lead scoping
+    // Role-based lead & folder scoping
     if (crmCtx.leadScope === "OWN") {
-      // Telecallers only see leads assigned to them or created by them
-      where.OR = [
-        { assigned_to: user.sub },
-        { created_by: user.sub },
-      ];
-    } else {
-      // CRM Managers and Builders can filter by assigned_to if requested
-      if (assignedTo) {
-        if (assignedTo === "unassigned") {
-          where.assigned_to = null;
-        } else {
-          where.assigned_to = assignedTo;
-        }
+      const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
+      andConditions.push(buildTelecallerLeadScope(user.sub, permittedFolderIds));
+    } else if (assignedTo) {
+      if (assignedTo === "unassigned") {
+        andConditions.push({ assigned_to: null });
+      } else {
+        andConditions.push({ assigned_to: assignedTo });
       }
     }
 
-    if (status) where.status = status;
-    if (projectId) where.project_id = projectId;
+    if (status) andConditions.push({ status });
+    if (projectId) andConditions.push({ project_id: projectId });
     if (folderId) {
       if (folderId === "unfiled" || folderId === "none") {
-        where.folder_id = null;
+        andConditions.push({ folder_id: null });
       } else {
-        where.folder_id = folderId;
+        andConditions.push({ folder_id: folderId });
       }
     }
     if (uploadDate && /^\d{4}-\d{2}-\d{2}$/.test(uploadDate)) {
@@ -57,29 +52,25 @@ export const GET = withCrmAuth(async (req, user) => {
       const offsetMin = tzOffsetParam !== null && !Number.isNaN(Number(tzOffsetParam)) ? Number(tzOffsetParam) : 0;
       const startUtcMs = Date.UTC(y, m - 1, d, 0, 0, 0, 0) + offsetMin * 60 * 1000;
       const endUtcMs = Date.UTC(y, m - 1, d, 23, 59, 59, 999) + offsetMin * 60 * 1000;
-      where.upload_date = {
-        gte: new Date(startUtcMs),
-        lte: new Date(endUtcMs),
-      };
+      andConditions.push({
+        upload_date: {
+          gte: new Date(startUtcMs),
+          lte: new Date(endUtcMs),
+        },
+      });
     }
     if (search) {
-      const searchFilter = [
-        { name: { contains: search, mode: "insensitive" } },
-        { phone: { contains: search, mode: "insensitive" } },
-        { email: { contains: search, mode: "insensitive" } },
-        { city: { contains: search, mode: "insensitive" } },
-      ];
-
-      if (where.OR) {
-        where.AND = [
-          { OR: where.OR },
-          { OR: searchFilter }
-        ];
-        delete where.OR;
-      } else {
-        where.OR = searchFilter;
-      }
+      andConditions.push({
+        OR: [
+          { name: { contains: search, mode: "insensitive" } },
+          { phone: { contains: search, mode: "insensitive" } },
+          { email: { contains: search, mode: "insensitive" } },
+          { city: { contains: search, mode: "insensitive" } },
+        ],
+      });
     }
+
+    const where: any = andConditions.length === 1 ? andConditions[0] : { AND: andConditions };
 
     const leads = await prisma.crmLead.findMany({
       where,
@@ -140,6 +131,12 @@ export const POST = withCrmAuth(async (req, user) => {
         select: { id: true },
       });
       if (!folder) return badRequest("Invalid lead folder");
+      if (crmCtx.leadScope === "OWN") {
+        const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
+        if (!permittedFolderIds.includes(folder.id)) {
+          return forbidden("You do not have permission to add leads to this folder.");
+        }
+      }
       validFolderId = folder.id;
     }
 

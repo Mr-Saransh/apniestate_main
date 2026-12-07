@@ -64,15 +64,16 @@ export default function UsersPage() {
     try {
       const isEmail = formIdentifier.includes('@');
       const isCrmOnly = formRole === 'TELECALLER' || formRole === 'CRM_MANAGER';
+      const isHrRole = formRole === 'HR';
       const data: CreateUserData = {
         name: formName,
         email: isEmail ? formIdentifier.trim() : undefined,
         username: !isEmail ? formIdentifier.trim() : undefined,
         password: formPassword,
         role: formRole,
-        crm_role: isCrmOnly ? (formRole as any) : (formCrmAccess ? formCrmRole : 'NONE'),
+        crm_role: isCrmOnly ? (formRole as any) : isHrRole ? 'NONE' : (formCrmAccess ? formCrmRole : 'NONE'),
         phone: formPhone || undefined,
-        project_ids: (formRole !== 'BUILDER' && !isCrmOnly) ? formProjectIds : undefined,
+        project_ids: (formRole !== 'BUILDER' && !isCrmOnly && !isHrRole) ? formProjectIds : undefined,
       };
       await usersApi.create(data);
       setShowCreateModal(false);
@@ -219,11 +220,15 @@ export default function UsersPage() {
                   )}
                 </div>
 
-                {/* Project Assignment Display */}
+                {/* Project / Workspace Assignment Display */}
                 <div className="mt-1">
                   {u.role === 'BUILDER' || u.role === 'ADMIN' ? (
                     <span className="text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded font-medium">
                       All Projects (Admin/Builder)
+                    </span>
+                  ) : u.role === 'HR' ? (
+                    <span className="text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-medium border border-emerald-200/80">
+                      HRM Workspace Only (Employees, Attendance, Leave & Salary)
                     </span>
                   ) : u.project_assignments && u.project_assignments.length > 0 ? (
                     <div className="flex flex-wrap gap-1">
@@ -339,6 +344,7 @@ export default function UsersPage() {
                       <option value="INVENTORY_MANAGER">Inventory Manager</option>
                       <option value="TELECALLER">Sales Executive / Telecaller (CRM)</option>
                       <option value="CRM_MANAGER">CRM Manager (CRM)</option>
+                      <option value="HR">HR (HRM Module Only)</option>
                     </select>
                   </div>
                   <div>
@@ -355,8 +361,14 @@ export default function UsersPage() {
                   </div>
                 </div>
 
-                {/* CRM Access Checkbox (Dual Role for non-CRM roles) */}
-                {formRole !== 'TELECALLER' && formRole !== 'CRM_MANAGER' && (
+                {formRole === 'HR' && (
+                  <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-800 font-medium">
+                    HR accounts have access exclusively to the HRM section (Employees, Attendance, Leave & Salary) — no ERP or Admin access.
+                  </div>
+                )}
+
+                {/* CRM Access Checkbox (Dual Role for non-CRM/non-HR roles) */}
+                {formRole !== 'TELECALLER' && formRole !== 'CRM_MANAGER' && formRole !== 'HR' && (
                   <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-2.5">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -390,7 +402,7 @@ export default function UsersPage() {
                   </div>
                 )}
 
-                {formRole !== 'BUILDER' && projects.length > 0 && (
+                {formRole !== 'BUILDER' && formRole !== 'HR' && projects.length > 0 && (
                   <div>
                     <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2 block">
                       Assign to Projects (Optional)

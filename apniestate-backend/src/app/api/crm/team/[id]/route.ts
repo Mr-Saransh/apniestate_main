@@ -38,6 +38,7 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
 
     const isTargetBuilder = targetMembership.roles.includes("BUILDER") || targetMembership.roles.includes("ADMIN");
     const isTargetManager = targetMembership.roles.includes("CRM_MANAGER");
+    const isTargetHr = targetMembership.roles.includes("HR");
 
     // Protection rules:
     // No one can suspend or remove the Builder
@@ -45,9 +46,9 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
       return forbidden("Cannot modify builder/owner account.");
     }
 
-    // CRM Manager cannot suspend or remove another CRM Manager
-    if (crmCtx.crmRole === "CRM_MANAGER" && isTargetManager) {
-      return forbidden("CRM Managers cannot modify another CRM Manager.");
+    // CRM Manager cannot suspend or remove another CRM Manager or HR account
+    if (crmCtx.crmRole === "CRM_MANAGER" && (isTargetManager || isTargetHr)) {
+      return forbidden("CRM Managers cannot modify another CRM Manager or HR account.");
     }
 
     // Handle optional lead reassignment before action

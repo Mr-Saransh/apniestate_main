@@ -21,7 +21,7 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
   const [teamData, setTeamData] = useState<CrmTeamResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'ALL' | 'CRM_MANAGER' | 'TELECALLER'>('ALL');
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'CRM_MANAGER' | 'TELECALLER' | 'HR'>('ALL');
 
   // Create Member Modal
   const [isInviteOpen, setIsInviteOpen] = useState(false);
@@ -29,7 +29,7 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
   const [inviteEmail, setInviteEmail] = useState('');
   const [invitePassword, setInvitePassword] = useState('');
   const [invitePhone, setInvitePhone] = useState('');
-  const [inviteRole, setInviteRole] = useState<'CRM_MANAGER' | 'TELECALLER'>(
+  const [inviteRole, setInviteRole] = useState<'CRM_MANAGER' | 'TELECALLER' | 'HR'>(
     isBuilder ? 'CRM_MANAGER' : 'TELECALLER'
   );
   const [inviting, setInviting] = useState(false);
@@ -194,6 +194,7 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
 
   const managersCount = members.filter((m) => m.crm_role === 'CRM_MANAGER').length;
   const telecallersCount = members.filter((m) => m.crm_role === 'TELECALLER').length;
+  const hrCount = members.filter((m) => m.crm_role === 'HR').length;
   const totalAssignedLeads = members.reduce((acc, m) => acc + (m.assigned_leads_count || 0), 0);
 
   return (
@@ -326,6 +327,18 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
           >
             Executives ({telecallersCount})
           </button>
+          {hrCount > 0 && (
+            <button
+              onClick={() => setRoleFilter('HR')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                roleFilter === 'HR'
+                  ? 'bg-[#2648E7] text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              HR ({hrCount})
+            </button>
+          )}
         </div>
       </div>
 
@@ -394,10 +407,18 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                             ? 'bg-amber-100 text-amber-800'
                             : m.crm_role === 'CRM_MANAGER'
                             ? 'bg-indigo-50 text-indigo-700'
+                            : m.crm_role === 'HR'
+                            ? 'bg-emerald-50 text-emerald-700'
                             : 'bg-blue-50 text-[#2648E7]'
                         }`}
                       >
-                        {m.crm_role === 'BUILDER' ? 'Builder' : m.crm_role === 'CRM_MANAGER' ? 'Manager' : 'Executive'}
+                        {m.crm_role === 'BUILDER'
+                          ? 'Builder'
+                          : m.crm_role === 'CRM_MANAGER'
+                          ? 'Manager'
+                          : m.crm_role === 'HR'
+                          ? 'HR'
+                          : 'Executive'}
                       </span>
                     </div>
 
@@ -449,7 +470,8 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                   const isSelf = m.id === user?.id;
                   const isMemberBuilder = m.crm_role === 'BUILDER';
                   const isMemberManager = m.crm_role === 'CRM_MANAGER';
-                  const canManage = isBuilder ? !isMemberBuilder : !isMemberBuilder && !isMemberManager;
+                  const isMemberHr = m.crm_role === 'HR';
+                  const canManage = isBuilder ? !isMemberBuilder : !isMemberBuilder && !isMemberManager && !isMemberHr;
 
                   return (
                     <tr
@@ -487,6 +509,8 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                               ? 'bg-amber-100 text-amber-800 border border-amber-200'
                               : m.crm_role === 'CRM_MANAGER'
                               ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                              : m.crm_role === 'HR'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : 'bg-blue-50 text-[#2648E7] border border-blue-200'
                           }`}
                         >
@@ -494,6 +518,8 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                             ? 'Builder / Owner'
                             : m.crm_role === 'CRM_MANAGER'
                             ? 'CRM Manager'
+                            : m.crm_role === 'HR'
+                            ? 'HR (HRM Only)'
                             : 'Sales Executive'}
                         </span>
                       </td>
@@ -682,6 +708,7 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                     >
                       <option value="CRM_MANAGER">CRM Manager (Team Leads & Reports)</option>
                       <option value="TELECALLER">Sales Executive / Telecaller (Own Leads)</option>
+                      <option value="HR">HR (HRM Workspace Only)</option>
                     </select>
                   ) : (
                     <div className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700 font-bold">
@@ -782,7 +809,7 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                 >
                   <option value="">Select recipient member...</option>
                   {members
-                    .filter((m) => m.id !== reassignFromUser?.id && m.status === 'ACTIVE')
+                    .filter((m) => m.id !== reassignFromUser?.id && m.status === 'ACTIVE' && m.crm_role !== 'HR')
                     .map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name} ({m.crm_role === 'CRM_MANAGER' ? 'Manager' : 'Executive'}) — {m.assigned_leads_count} leads currently
