@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import type { CreateProjectInput, UpdateProjectInput } from "./projects.schema";
 
+const repairedBuilderCompanies = new Set<string>();
+
 function calculateProjectProgress(project: {
   tasks: { status: string }[];
   milestones: { status: string }[];
@@ -26,8 +28,10 @@ export const getProjects = async (userId: string, role: string, companyId?: stri
   }
   if (!effectiveCompanyId) return [];
 
-  // Self-repair: Assign current companyId to any projects created by this builder that lack it
-  if (role === "BUILDER") {
+  // Self-repair once per process: Assign current companyId to any projects created by this builder that lack it
+  const repairKey = `${userId}:${effectiveCompanyId}`;
+  if (role === "BUILDER" && !repairedBuilderCompanies.has(repairKey)) {
+    repairedBuilderCompanies.add(repairKey);
     await prisma.project.updateMany({
       where: {
         builder_id: userId,

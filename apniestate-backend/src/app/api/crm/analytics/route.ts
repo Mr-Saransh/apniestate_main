@@ -149,6 +149,8 @@ export const GET = withCrmAuth(async (req, user) => {
         rawMemberships,
         allDeals,
         recentActivityLogs,
+        leadsPerUser,
+        bookedLeadsPerUser,
       ] = await Promise.all([
         prisma.crmLead.count({ where: { company_id: cid } }),
         prisma.crmLead.groupBy({ by: ["status"], where: { company_id: cid }, _count: true }),
@@ -193,6 +195,16 @@ export const GET = withCrmAuth(async (req, user) => {
             lead: { select: { id: true, name: true } },
           },
         }),
+        prisma.crmLead.groupBy({
+          by: ["assigned_to"],
+          where: { company_id: cid, assigned_to: { not: null } },
+          _count: true,
+        }),
+        prisma.crmLead.groupBy({
+          by: ["assigned_to"],
+          where: { company_id: cid, status: "BOOKED", assigned_to: { not: null } },
+          _count: true,
+        }),
       ]);
 
       const teamMemberships = rawMemberships.filter((m: any) =>
@@ -222,21 +234,11 @@ export const GET = withCrmAuth(async (req, user) => {
       }));
 
       // Team Performance Metrics
-      const leadsPerUser = await prisma.crmLead.groupBy({
-        by: ["assigned_to"],
-        where: { company_id: cid, assigned_to: { not: null } },
-        _count: true,
-      });
       const leadMap = new Map<string, number>();
       leadsPerUser.forEach((l: any) => {
         if (l.assigned_to) leadMap.set(l.assigned_to, l._count);
       });
 
-      const bookedLeadsPerUser = await prisma.crmLead.groupBy({
-        by: ["assigned_to"],
-        where: { company_id: cid, status: "BOOKED", assigned_to: { not: null } },
-        _count: true,
-      });
       const bookedMap = new Map<string, number>();
       bookedLeadsPerUser.forEach((b: any) => {
         if (b.assigned_to) bookedMap.set(b.assigned_to, b._count);
@@ -265,9 +267,7 @@ export const GET = withCrmAuth(async (req, user) => {
         })
         .sort((a, b) => b.bookedLeads - a.bookedLeads);
 
-      const totalCustomers = await prisma.crmLead.count({
-        where: { company_id: cid, status: { in: ["BOOKED", "NEGOTIATION"] } },
-      });
+      const totalCustomers = (pipeline.BOOKED || 0) + (pipeline.NEGOTIATION || 0);
 
       result = {
         crmRole: crmCtx.crmRole,

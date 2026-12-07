@@ -10,30 +10,29 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
 
     const now = new Date();
 
-    // Update company membership last_active_at
-    await prisma.companyMembership.updateMany({
-      where: {
-        user_id: user.sub,
-        company_id: user.company_id,
-      },
-      data: {
-        last_active_at: now,
-      },
-    });
-
-    // Record heartbeat in ActivityLog (optional metadata for session calculation)
-    await prisma.activityLog.create({
-      data: {
-        user_id: user.sub,
-        company_id: user.company_id,
-        entity_type: "CRM_SESSION",
-        entity_id: user.sub,
-        action: "HEARTBEAT",
-        metadata: {
-          timestamp: now.toISOString(),
+    await Promise.all([
+      prisma.companyMembership.updateMany({
+        where: {
+          user_id: user.sub,
+          company_id: user.company_id,
         },
-      },
-    }).catch(() => {});
+        data: {
+          last_active_at: now,
+        },
+      }),
+      prisma.activityLog.create({
+        data: {
+          user_id: user.sub,
+          company_id: user.company_id,
+          entity_type: "CRM_SESSION",
+          entity_id: user.sub,
+          action: "HEARTBEAT",
+          metadata: {
+            timestamp: now.toISOString(),
+          },
+        },
+      }).catch(() => {}),
+    ]);
 
     return ok({ timestamp: now.toISOString() }, "Session active");
   } catch (err: any) {

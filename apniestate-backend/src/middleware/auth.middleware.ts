@@ -6,6 +6,21 @@ import type { JWTPayload } from "@/types";
 import { getRolePermissions } from "@/modules/permissions/permissions.service";
 import { canAccessCRM } from "@/modules/subscription/entitlement.service";
 import { Role } from "@prisma/client";
+import { TtlMemoryCache } from "@/lib/memory-cache";
+
+type CachedAuthUser = {
+  company_id: string | null;
+  name: string;
+  role: string;
+  subscription_status: string | null;
+};
+
+const authUserCache = new TtlMemoryCache<CachedAuthUser | null>(2000);
+
+export function invalidateAuthUserCache(userId?: string) {
+  if (userId) authUserCache.delete(userId);
+  else authUserCache.clear();
+}
 
 type RouteHandler = (req: NextRequest, user: JWTPayload, context?: any) => Promise<Response>;
 
@@ -18,12 +33,51 @@ export function withAuth(handler: RouteHandler) {
     const payload = verifyAccessToken(token);
     if (!payload) return unauthorized();
 
-    // Database validation to check if the user exists and retrieve company_id
-    let dbUser = null;
+    // Database validation to check if the user exists and retrieve company_id (cached 20s)
+    let dbUser: CachedAuthUser | null = null;
     try {
-      dbUser = await prisma.user.findUnique({
-        where: { id: payload.sub },
-        select: { company_id: true, name: true, role: true, subscription_status: true },
+      dbUser = await authUserCache.getOrFetch(payload.sub, 20_000, async () => {
+        const userRow = await prisma.user.findUnique({
+          where: { id: payload.sub },
+          select: { company_id: true, name: true, role: true, subscription_status: true },
+        });
+        if (!userRow) return null;
+
+        let resolvedCompanyId = userRow.company_id;
+        if (!resolvedCompanyId) {
+          // Check active membership
+          const membership = await prisma.companyMembership.findFirst({
+            where: { user_id: payload.sub, status: "ACTIVE" },
+            select: { company_id: true },
+          });
+          if (membership?.company_id) {
+            resolvedCompanyId = membership.company_id;
+            await prisma.user.update({
+              where: { id: payload.sub },
+              data: { company_id: membership.company_id },
+            }).catch(() => {});
+          } else if (userRow.subscription_status === "TRIAL_ACTIVE" || userRow.subscription_status === "ACTIVE") {
+            // Auto-provision workspace for active trial/paid builder
+            const company = await prisma.company.create({
+              data: { name: `${userRow.name || "User"}'s Workspace` },
+            });
+            resolvedCompanyId = company.id;
+            await prisma.companyMembership.create({
+              data: { user_id: payload.sub, company_id: company.id, roles: ["BUILDER"], status: "ACTIVE" },
+            });
+            await prisma.user.update({
+              where: { id: payload.sub },
+              data: { company_id: company.id },
+            });
+          }
+        }
+
+        return {
+          company_id: resolvedCompanyId,
+          name: userRow.name,
+          role: String(userRow.role),
+          subscription_status: userRow.subscription_status ? String(userRow.subscription_status) : null,
+        };
       });
     } catch (e) {
       console.warn("Transient DB error in auth middleware", e);
@@ -35,32 +89,6 @@ export function withAuth(handler: RouteHandler) {
     // Keep payload.company_id synced with DB record
     if (dbUser?.company_id) {
       payload.company_id = dbUser.company_id;
-    } else {
-      // Check active membership
-      const membership = await prisma.companyMembership.findFirst({
-        where: { user_id: payload.sub, status: "ACTIVE" },
-        select: { company_id: true },
-      });
-      if (membership?.company_id) {
-        payload.company_id = membership.company_id;
-        await prisma.user.update({
-          where: { id: payload.sub },
-          data: { company_id: membership.company_id },
-        }).catch(() => {});
-      } else if (dbUser && (dbUser.subscription_status === "TRIAL_ACTIVE" || dbUser.subscription_status === "ACTIVE")) {
-        // Auto-provision workspace for active trial/paid builder
-        const company = await prisma.company.create({
-          data: { name: `${dbUser.name || "User"}'s Workspace` },
-        });
-        payload.company_id = company.id;
-        await prisma.companyMembership.create({
-          data: { user_id: payload.sub, company_id: company.id, roles: ["BUILDER"], status: "ACTIVE" },
-        });
-        await prisma.user.update({
-          where: { id: payload.sub },
-          data: { company_id: company.id },
-        });
-      }
     }
 
     return handler(req, payload, context);

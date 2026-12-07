@@ -1,5 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { Role } from "@prisma/client";
+import { TtlMemoryCache } from "@/lib/memory-cache";
+
+const rolePermissionsCache = new TtlMemoryCache<any[]>(200);
 
 // Define the permissions mapping for seeding
 const DEFAULT_PERMISSIONS = [
@@ -288,14 +291,16 @@ export async function getAllPermissions() {
 }
 
 export async function getRolePermissions(role: Role) {
-  return prisma.rolePermission.findMany({
-    where: { role },
-    include: { permission: true },
+  return rolePermissionsCache.getOrFetch(String(role), 300_000, async () => {
+    return prisma.rolePermission.findMany({
+      where: { role },
+      include: { permission: true },
+    });
   });
 }
 
 export async function updateRolePermissions(role: Role, permissionIds: string[]) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // Delete existing
     await tx.rolePermission.deleteMany({
       where: { role },
@@ -316,4 +321,6 @@ export async function updateRolePermissions(role: Role, permissionIds: string[])
       include: { permission: true },
     });
   });
+  rolePermissionsCache.delete(String(role));
+  return result;
 }

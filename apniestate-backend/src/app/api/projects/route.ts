@@ -3,7 +3,7 @@ import { withAuth } from "@/middleware/auth.middleware";
 import { validateBody } from "@/middleware/validate.middleware";
 import { CreateProjectSchema } from "@/modules/projects/projects.schema";
 import { getProjects, createProject } from "@/modules/projects/projects.service";
-import { canCreateProject } from "@/modules/subscription/entitlement.service";
+import { canCreateProject, invalidateEntitlementsCache } from "@/modules/subscription/entitlement.service";
 import { ok, created, forbidden } from "@/lib/response";
 
 export const GET = withAuth(async (_req, user) => {
@@ -24,5 +24,6 @@ export const POST = withAuth(async (req, user) => {
   }
 
   const project = await createProject(parsed.data, user.sub, user.company_id);
+  invalidateEntitlementsCache(project.company_id || user.company_id);
   return created(project, "Project created");
 });

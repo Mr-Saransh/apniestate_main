@@ -116,9 +116,16 @@ export default function CrmWorkspace() {
     try {
       if (!silent && leads.length === 0) setLoading(true);
 
-      // Check entitlements first
-      const entRes = await subscriptionApi.getEntitlements();
-      if (entRes.success && entRes.data) {
+      const shouldFetchEntitlements = !silent || !entitlements?.has_crm;
+      const [entRes, leadsRes, foldersRes, followupsRes, analyticsRes] = await Promise.all([
+        shouldFetchEntitlements ? subscriptionApi.getEntitlements() : Promise.resolve(null),
+        crmApi.getLeads(),
+        crmApi.getFolders(),
+        crmApi.getFollowups(),
+        crmApi.getAnalytics(),
+      ]);
+
+      if (entRes?.success && entRes.data) {
         setEntitlements(entRes.data);
         if (!entRes.data.has_crm) {
           setIsCrmLocked(true);
@@ -126,13 +133,6 @@ export default function CrmWorkspace() {
           return;
         }
       }
-
-      const [leadsRes, foldersRes, followupsRes, analyticsRes] = await Promise.all([
-        crmApi.getLeads(),
-        crmApi.getFolders(),
-        crmApi.getFollowups(),
-        crmApi.getAnalytics(),
-      ]);
 
       if (leadsRes.success && leadsRes.data) setLeads(leadsRes.data);
       if (foldersRes.success && foldersRes.data) setFolders(foldersRes.data);
@@ -151,13 +151,18 @@ export default function CrmWorkspace() {
     fetchCrmData();
   }, []);
 
-  // Periodic session heartbeat ping for CRM time tracking
+  // Periodic session heartbeat ping for CRM time tracking (deferred after initial load)
   useEffect(() => {
-    crmApi.sendActivityPing().catch(() => {});
+    const initialTimer = setTimeout(() => {
+      crmApi.sendActivityPing().catch(() => {});
+    }, 3000);
     const interval = setInterval(() => {
       crmApi.sendActivityPing().catch(() => {});
     }, 2 * 60 * 1000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
   }, []);
 
   const handleTabChange = (tabId: string) => {

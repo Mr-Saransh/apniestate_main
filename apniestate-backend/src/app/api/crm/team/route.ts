@@ -22,36 +22,36 @@ export const GET = withCrmAuth(async (req, user) => {
 
     const cid = user.company_id;
 
-    // Fetch CRM memberships
-    const allMemberships = await prisma.companyMembership.findMany({
-      where: {
-        company_id: cid,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            phone: true,
-            role: true,
-            created_at: true,
+    // Fetch CRM memberships and assigned lead counts in parallel
+    const [allMemberships, leadCounts] = await Promise.all([
+      prisma.companyMembership.findMany({
+        where: {
+          company_id: cid,
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              role: true,
+              created_at: true,
+            },
           },
         },
-      },
-      orderBy: { created_at: "asc" },
-    });
+        orderBy: { created_at: "asc" },
+      }),
+      prisma.crmLead.groupBy({
+        by: ["assigned_to"],
+        where: { company_id: cid, assigned_to: { not: null } },
+        _count: true,
+      }),
+    ]);
 
     const memberships = allMemberships.filter((m) =>
       m.roles.some((r) => ["BUILDER", "CRM_MANAGER", "TELECALLER", "SALES_EXECUTIVE"].includes(r))
     );
-
-    // Count assigned leads per user in this company
-    const leadCounts = await prisma.crmLead.groupBy({
-      by: ["assigned_to"],
-      where: { company_id: cid, assigned_to: { not: null } },
-      _count: true,
-    });
     const leadMap = new Map<string, number>();
     leadCounts.forEach((l: any) => {
       if (l.assigned_to) leadMap.set(l.assigned_to, l._count);

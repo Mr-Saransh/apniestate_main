@@ -1,8 +1,8 @@
 import { NextRequest } from "next/server";
-import { withCrmAuth } from "@/middleware/auth.middleware";
+import { withCrmAuth, invalidateAuthUserCache } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, notFound, serverError } from "@/lib/response";
-import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { getCrmUserContext, invalidateCrmContextCache } from "@/modules/crm/crm-permissions";
 
 // PATCH /api/crm/team/[id] — Suspend, activate, or remove CRM team member
 export const PATCH = withCrmAuth(async (req, user, context) => {
@@ -82,12 +82,16 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
         where: { id: targetMembership.id },
         data: { status: "INACTIVE" },
       });
+      invalidateCrmContextCache(targetUserId, user.company_id);
+      invalidateAuthUserCache(targetUserId);
       return ok(null, "Member suspended successfully");
     } else if (action === "activate") {
       await prisma.companyMembership.update({
         where: { id: targetMembership.id },
         data: { status: "ACTIVE" },
       });
+      invalidateCrmContextCache(targetUserId, user.company_id);
+      invalidateAuthUserCache(targetUserId);
       return ok(null, "Member activated successfully");
     } else if (action === "remove") {
       if (crmCtx.crmRole !== "BUILDER") {
@@ -97,6 +101,8 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
       await prisma.companyMembership.delete({
         where: { id: targetMembership.id },
       });
+      invalidateCrmContextCache(targetUserId, user.company_id);
+      invalidateAuthUserCache(targetUserId);
 
       return ok(null, "Member removed from company successfully");
     } else {

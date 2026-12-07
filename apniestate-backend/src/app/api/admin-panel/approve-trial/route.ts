@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { withAdminAuth } from "@/middleware/admin.middleware";
 import { approveTrial } from "@/modules/subscription/subscription.service";
+import { invalidateAuthUserCache } from "@/middleware/auth.middleware";
+import { invalidateEntitlementsCache } from "@/modules/subscription/entitlement.service";
 import { ok, badRequest, serverError } from "@/lib/response";
 
 export const POST = withAdminAuth(async (req: NextRequest, admin) => {
@@ -16,6 +18,8 @@ export const POST = withAdminAuth(async (req: NextRequest, admin) => {
 
   try {
     const result = await approveTrial(user_id, admin.username);
+    invalidateAuthUserCache(user_id);
+    invalidateEntitlementsCache((result as any)?.company_id);
     return ok(result, "Trial approved with 15-Day Enterprise package (Unlimited Projects & CRM)");
   } catch (err: any) {
     if (err.message?.includes("No pending trial")) {

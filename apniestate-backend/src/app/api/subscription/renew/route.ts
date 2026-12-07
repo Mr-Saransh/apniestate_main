@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { withAuth } from "@/middleware/auth.middleware";
+import { withAuth, invalidateAuthUserCache } from "@/middleware/auth.middleware";
+import { invalidateEntitlementsCache } from "@/modules/subscription/entitlement.service";
 import { validateBody } from "@/middleware/validate.middleware";
 import { RenewSubscriptionSchema } from "@/modules/subscription/subscription.schema";
 import { renewSubscription, createRazorpayOrder } from "@/modules/subscription/subscription.service";
@@ -30,6 +31,8 @@ export const POST = withAuth(async (req: NextRequest, user) => {
 
   try {
     const result = await renewSubscription(user.sub, parsed.data, user.company_id);
+    invalidateAuthUserCache(user.sub);
+    invalidateEntitlementsCache(user.company_id);
     return ok(result, "Subscription renewed successfully");
   } catch (err: any) {
     if (err.message?.includes("verification failed")) {

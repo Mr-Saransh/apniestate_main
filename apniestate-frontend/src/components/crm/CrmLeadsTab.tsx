@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, useDeferredValue } from 'react';
 import {
-  Search, Filter, Plus, UploadCloud, Phone, MessageCircle,
+  Search, Filter, Plus, UploadCloud,
   Building2, Trash2, CheckCircle2, LayoutGrid, List, UserCheck,
-  Sparkles, CheckSquare, UserPlus, UserX, ChevronDown, AlertCircle,
-  X, Flame, Zap, Sprout, User as UserIcon, Users, MoreVertical,
-  ThumbsUp, ThumbsDown, PhoneOff, CalendarPlus, Folder, FolderPlus,
-  FolderOpen, Calendar, Pencil, Layers, Edit3
+  Sparkles, CheckSquare, UserX, AlertCircle,
+  X, User as UserIcon, Users,
+  Folder, FolderPlus,
+  FolderOpen, Calendar, Pencil, Layers
 } from 'lucide-react';
 import { type CrmLead, type CrmTeamMember, type CrmLeadFolder, crmApi } from '@/api/crm';
 import { useProject } from '@/context/ProjectContext';
@@ -13,6 +13,7 @@ import { useAuth } from '@/context/AuthContext';
 import { getUserCrmRole } from '@/config/crm-permissions';
 import { getLocalDateKey, formatUploadDateLabel } from '@/utils/dateFilter';
 import DistributeLeadsModal from './DistributeLeadsModal';
+import { LeadTableRow, LeadGridCard } from './LeadListItems';
 
 interface CrmLeadsTabProps {
   leads: CrmLead[];
@@ -117,10 +118,10 @@ export default function CrmLeadsTab({
   const [quickActionLeadId, setQuickActionLeadId] = useState<string | null>(null);
   const quickActionRef = useRef<HTMLDivElement>(null);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setActionSuccessMsg(msg);
     setTimeout(() => setActionSuccessMsg(''), 3000);
-  };
+  }, []);
 
   // Close quick action menu on outside click
   useEffect(() => {
@@ -208,11 +209,26 @@ export default function CrmLeadsTab({
     return folderScopedLeads.filter((l) => getLocalDateKey(l.upload_date || l.created_at) === uploadDateFilter);
   }, [folderScopedLeads, uploadDateFilter]);
 
+  const deferredSearch = useDeferredValue(search);
+
+  const selectedLeadSet = useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
+
+  const otherTeamMembers = useMemo(
+    () => teamMembers.filter((m) => m.id !== user?.id),
+    [teamMembers, user?.id]
+  );
+
   // Counts for Segmented Tabs (based on active Folder + Date)
-  const myLeadsCount = folderAndDateLeads.filter(
-    (l) => l.assigned_to === user?.id || (user as any)?.sub === l.assigned_to
-  ).length;
-  const unassignedCount = folderAndDateLeads.filter((l) => !l.assigned_to).length;
+  const { myLeadsCount, unassignedCount } = useMemo(() => {
+    const myId = user?.id || (user as any)?.sub;
+    let mine = 0;
+    let unassigned = 0;
+    for (const l of folderAndDateLeads) {
+      if (myId && l.assigned_to === myId) mine++;
+      if (!l.assigned_to) unassigned++;
+    }
+    return { myLeadsCount: mine, unassignedCount: unassigned };
+  }, [folderAndDateLeads, user]);
 
   const activeFilterCount =
     (statusFilter !== 'ALL' ? 1 : 0) +
@@ -227,6 +243,7 @@ export default function CrmLeadsTab({
 
   // Final Filtering (Folder + Upload Date + Scope + Secondary Filters + Search)
   const filteredLeads = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
     return folderAndDateLeads.filter((lead) => {
       if (workspaceFilter === 'MINE') {
         const isMine = lead.assigned_to === user?.id || (user as any)?.sub === lead.assigned_to;
@@ -239,8 +256,7 @@ export default function CrmLeadsTab({
       if (priorityFilter !== 'ALL' && lead.priority !== priorityFilter) return false;
       if (projectFilter !== 'ALL' && lead.project_id !== projectFilter) return false;
 
-      if (search.trim()) {
-        const q = search.toLowerCase();
+      if (q) {
         const matchName = lead.name.toLowerCase().includes(q);
         const matchPhone = lead.phone?.toLowerCase().includes(q);
         const matchEmail = lead.email?.toLowerCase().includes(q);
@@ -255,7 +271,16 @@ export default function CrmLeadsTab({
 
       return true;
     });
-  }, [folderAndDateLeads, workspaceFilter, user, statusFilter, priorityFilter, projectFilter, search]);
+  }, [folderAndDateLeads, workspaceFilter, user, statusFilter, priorityFilter, projectFilter, deferredSearch]);
+
+  // Precompute date strings so checkbox selection never re-runs Date formatting per row
+  const uploadDateLabelById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const l of filteredLeads) {
+      map.set(l.id, formatUploadDateLabel(l.upload_date || l.created_at));
+    }
+    return map;
+  }, [filteredLeads]);
 
   const activeFolderObj = folders.find((f) => f.id === selectedFolderId);
 
@@ -342,7 +367,7 @@ export default function CrmLeadsTab({
   };
 
   // ─── Quick Action Handlers ─────────────────────────────────
-  const handleQuickInterested = async (lead: CrmLead) => {
+  const handleQuickInterested = useCallback(async (lead: CrmLead) => {
     try {
       await crmApi.updateLead(lead.id, {
         status: 'QUALIFIED',
@@ -355,9 +380,9 @@ export default function CrmLeadsTab({
     } catch (err: any) {
       alert(err.message || 'Failed to update lead');
     }
-  };
+  }, [onRefreshLeads, showToast]);
 
-  const handleQuickNotInterested = async (lead: CrmLead) => {
+  const handleQuickNotInterested = useCallback(async (lead: CrmLead) => {
     try {
       await crmApi.updateLead(lead.id, {
         status: 'LOST',
@@ -370,9 +395,9 @@ export default function CrmLeadsTab({
     } catch (err: any) {
       alert(err.message || 'Failed to update lead');
     }
-  };
+  }, [onRefreshLeads, showToast]);
 
-  const handleQuickCallNotReceived = async (lead: CrmLead) => {
+  const handleQuickCallNotReceived = useCallback(async (lead: CrmLead) => {
     try {
       await crmApi.updateLead(lead.id, {
         status: 'CONTACTED',
@@ -386,39 +411,46 @@ export default function CrmLeadsTab({
     } catch (err: any) {
       alert(err.message || 'Failed to update lead');
     }
-  };
+  }, [onRefreshLeads, showToast]);
 
-  const handleOutboundCallClick = (lead: CrmLead) => {
+  const handleOutboundCallClick = useCallback((lead: CrmLead) => {
     crmApi.createActivity({
       lead_id: lead.id,
       type: 'CALL',
       title: `Outbound phone call dialed to ${lead.name} (${lead.phone || 'No phone'})`,
     }).catch(() => {});
-  };
+  }, []);
 
   // ─── Multi-select Handlers ─────────────────────────────────
-  const handleToggleSelect = (leadId: string, e: React.MouseEvent) => {
+  const handleToggleSelect = useCallback((leadId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setSelectedLeadIds((prev) =>
-      prev.includes(leadId) ? prev.filter((id) => id !== leadId) : [...prev, leadId]
-    );
-  };
+    setSelectedLeadIds((prev) => {
+      const idx = prev.indexOf(leadId);
+      if (idx !== -1) {
+        const next = prev.slice();
+        next.splice(idx, 1);
+        return next;
+      }
+      return [...prev, leadId];
+    });
+  }, []);
 
-  const handleSelectAllFiltered = () => {
-    if (selectedLeadIds.length === filteredLeads.length && filteredLeads.length > 0) {
-      setSelectedLeadIds([]);
-    } else {
-      setSelectedLeadIds(filteredLeads.map((l) => l.id));
-    }
-  };
+  const handleSelectAllFiltered = useCallback(() => {
+    setSelectedLeadIds((prev) => {
+      if (prev.length === filteredLeads.length && filteredLeads.length > 0) {
+        return [];
+      }
+      return filteredLeads.map((l) => l.id);
+    });
+  }, [filteredLeads]);
 
-  const handleClearSelection = () => {
+  const handleClearSelection = useCallback(() => {
     setSelectedLeadIds([]);
     setBulkTelecallerId('');
-  };
+  }, []);
 
   // 1-tap Priority toggle
-  const handleCyclePriority = async (lead: CrmLead, e: React.MouseEvent) => {
+  const handleCyclePriority = useCallback(async (lead: CrmLead, e: React.MouseEvent) => {
     e.stopPropagation();
     const nextPriority: Record<string, 'LOW' | 'MEDIUM' | 'HIGH'> = {
       LOW: 'MEDIUM',
@@ -432,10 +464,10 @@ export default function CrmLeadsTab({
     } catch {
       // ignore
     }
-  };
+  }, [onRefreshLeads]);
 
   // Quick single assign
-  const handleQuickAssignSingle = async (leadId: string, targetUserId: string | null) => {
+  const handleQuickAssignSingle = useCallback(async (leadId: string, targetUserId: string | null) => {
     try {
       if (targetUserId) {
         await crmApi.bulkUpdateLeads({
@@ -454,7 +486,19 @@ export default function CrmLeadsTab({
     } catch (err: any) {
       alert(err.message || 'Failed to update lead assignee');
     }
-  };
+  }, [onRefreshLeads]);
+
+  const handleOpenQuickAssign = useCallback((leadId: string | null) => {
+    setQuickAssignLeadId(leadId);
+  }, []);
+
+  const handleToggleQuickAction = useCallback((leadId: string) => {
+    setQuickActionLeadId((prev) => (prev === leadId ? null : leadId));
+  }, []);
+
+  const handleCloseQuickAction = useCallback(() => {
+    setQuickActionLeadId(null);
+  }, []);
 
   // Bulk Assign to Telecaller
   const handleBulkAssign = async (targetUserId: string) => {
@@ -544,7 +588,7 @@ export default function CrmLeadsTab({
   };
 
   // Single Delete with confirmation modal
-  const handleSingleDelete = (lead: CrmLead, e: React.MouseEvent) => {
+  const handleSingleDelete = useCallback((lead: CrmLead, e: React.MouseEvent) => {
     e.stopPropagation();
     setConfirmState({
       title: `Delete "${lead.name}"?`,
@@ -557,9 +601,9 @@ export default function CrmLeadsTab({
         onRefreshLeads?.();
       },
     });
-  };
+  }, [onRefreshLeads, showToast]);
 
-  const openWhatsApp = (phone: string, name: string, leadId?: string) => {
+  const openWhatsApp = useCallback((phone: string, name: string, leadId?: string) => {
     const cleanPhone = phone.replace(/[^\d]/g, '');
     const message = encodeURIComponent(
       `Hello ${name}, thank you for your interest with Apni Estate. How can I assist you today?`
@@ -572,7 +616,7 @@ export default function CrmLeadsTab({
       }).catch(() => {});
     }
     window.open(`https://wa.me/${cleanPhone}?text=${message}`, '_blank');
-  };
+  }, []);
 
   const STATUS_PILLS = [
     { id: 'ALL', label: 'All Leads' },
@@ -1100,40 +1144,39 @@ export default function CrmLeadsTab({
 
       {/* ─── 5. STICKY BULK ASSIGNMENT & DELETE BAR ────────────────── */}
       {selectedLeadIds.length > 0 && isManagerOrBuilder && (
-        <div className="sticky top-4 z-40 p-3.5 rounded-3xl bg-slate-900 text-white shadow-2xl border border-slate-700 flex flex-col lg:flex-row lg:items-center justify-between gap-3 animate-in slide-in-from-top-3 duration-200">
+        <div className="sticky top-4 z-40 p-3.5 rounded-3xl bg-gradient-to-r from-white via-blue-50/45 to-blue-50/90 backdrop-blur-md text-slate-900 shadow-lg shadow-[#2648E7]/10 border border-[#2648E7]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-xl bg-[#2648E7] text-white font-black text-xs flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl bg-[#2648E7] text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs">
               {selectedLeadIds.length}
             </div>
-            <p className="text-xs font-bold text-white">
-              {selectedLeadIds.length} Lead{selectedLeadIds.length > 1 ? 's' : ''} Selected
+            <p className="text-xs font-extrabold text-slate-800">
+              <span className="text-[#2648E7] font-black">{selectedLeadIds.length}</span> Lead
+              {selectedLeadIds.length > 1 ? 's' : ''} Selected
             </p>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             {/* Assign to Specific Telecaller */}
-            <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-xl p-1">
+            <div className="flex items-center gap-1.5 bg-white border border-blue-200/90 rounded-xl p-1 shadow-2xs">
               <select
                 disabled={bulkActionLoading}
                 value={bulkTelecallerId}
                 onChange={(e) => setBulkTelecallerId(e.target.value)}
-                className="px-2 py-1 text-xs font-bold bg-slate-800 text-white focus:outline-none cursor-pointer"
+                className="px-2 py-1 text-xs font-bold bg-transparent text-slate-800 focus:outline-none cursor-pointer"
               >
                 <option value="">Select Telecaller...</option>
                 {user && <option value={user.id}>Myself ({user.name})</option>}
-                {teamMembers
-                  .filter((m) => m.id !== user?.id)
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.assigned_leads_count})
-                    </option>
-                  ))}
+                {otherTeamMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ({m.assigned_leads_count})
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
                 disabled={bulkActionLoading || !bulkTelecallerId}
                 onClick={() => handleBulkAssign(bulkTelecallerId)}
-                className="px-3 py-1 rounded-lg text-xs font-black bg-[#2648E7] hover:bg-[#1e3bbd] text-white disabled:opacity-40 transition-colors"
+                className="px-3 py-1 rounded-lg text-xs font-black bg-[#2648E7] hover:bg-[#1e3bbd] text-white disabled:opacity-40 transition-colors shadow-xs"
               >
                 Assign
               </button>
@@ -1149,7 +1192,7 @@ export default function CrmLeadsTab({
                 handleBulkMoveFolder(val === '__UNFILED__' ? null : val);
                 e.target.value = '';
               }}
-              className="px-3 py-1.5 text-xs font-bold bg-slate-800 text-white border border-slate-700 rounded-xl focus:outline-none cursor-pointer"
+              className="px-3 py-1.5 text-xs font-bold bg-white text-slate-800 border border-blue-200/90 hover:border-[#2648E7]/60 rounded-xl focus:outline-none focus:border-[#2648E7] cursor-pointer shadow-2xs"
             >
               <option value="">Move to Folder...</option>
               <option value="__UNFILED__">Unfiled</option>
@@ -1165,7 +1208,7 @@ export default function CrmLeadsTab({
               type="button"
               disabled={bulkActionLoading}
               onClick={() => setIsDistributeModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-blue-300 border border-slate-700 transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-[#2648E7] border border-blue-200 transition-colors"
             >
               <Sparkles size={13} />
               <span>Distribute</span>
@@ -1176,7 +1219,7 @@ export default function CrmLeadsTab({
               type="button"
               disabled={bulkActionLoading}
               onClick={handleBulkUnassign}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 transition-colors"
+              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors"
               title="Unassign selected leads"
             >
               <UserX size={13} />
@@ -1188,7 +1231,7 @@ export default function CrmLeadsTab({
               type="button"
               disabled={bulkActionLoading}
               onClick={handleBulkDelete}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 transition-colors"
+              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors"
               title="Delete Selected Leads"
             >
               <Trash2 size={13} />
@@ -1198,7 +1241,7 @@ export default function CrmLeadsTab({
             <button
               type="button"
               onClick={handleClearSelection}
-              className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"
+              className="p-1.5 rounded-xl text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
               title="Deselect All"
             >
               <X size={15} />
@@ -1259,314 +1302,36 @@ export default function CrmLeadsTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredLeads.map((lead) => {
-                  const isSelected = selectedLeadIds.includes(lead.id);
-                  const uploadDateStr = formatUploadDateLabel(lead.upload_date || lead.created_at);
-
-                  return (
-                    <tr
-                      key={lead.id}
-                      className={`hover:bg-slate-50/80 transition-colors group cursor-pointer ${
-                        isSelected ? 'bg-blue-50/40' : ''
-                      }`}
-                      onClick={() => onSelectLead(lead.id)}
-                    >
-                      {/* Checkbox */}
-                      {isManagerOrBuilder && (
-                        <td className="py-3.5 pl-4 pr-1" onClick={(e) => handleToggleSelect(lead.id, e)}>
-                          <div
-                            className={`size-4 rounded border flex items-center justify-center transition-all ${
-                              isSelected
-                                ? 'bg-[#2648E7] border-[#2648E7] text-white'
-                                : 'border-slate-300 hover:border-slate-400 bg-white'
-                            }`}
-                          >
-                            {isSelected && <CheckSquare size={13} className="text-white" />}
-                          </div>
-                        </td>
-                      )}
-
-                      {/* Lead Name + Avatar */}
-                      <td className="p-3.5">
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className="w-8 h-8 rounded-xl flex items-center justify-center text-white font-black text-[11px] shrink-0 shadow-xs"
-                            style={{ backgroundColor: lead.avatar_color || '#2648E7' }}
-                          >
-                            {lead.initials || lead.name.slice(0, 2).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-900 group-hover:text-[#2648E7] transition-colors truncate max-w-[160px]">
-                              {lead.name}
-                            </p>
-                            {lead.city && <p className="text-[11px] text-slate-400 truncate max-w-[160px]">{lead.city}</p>}
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Quick Call & WA */}
-                      <td className="p-3.5" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1.5">
-                          {lead.phone ? (
-                            <>
-                              <a
-                                href={`tel:${lead.phone}`}
-                                onClick={() => handleOutboundCallClick(lead)}
-                                className="p-1.5 rounded-lg bg-blue-50 text-[#2648E7] hover:bg-blue-100 transition-colors"
-                                title={`Call ${lead.phone}`}
-                              >
-                                <Phone size={13} />
-                              </a>
-                              <button
-                                onClick={() => openWhatsApp(lead.phone!, lead.name, lead.id)}
-                                className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors"
-                                title={`WhatsApp ${lead.phone}`}
-                              >
-                                <MessageCircle size={13} />
-                              </button>
-                              <span className="text-slate-700 font-semibold whitespace-nowrap">{lead.phone}</span>
-                            </>
-                          ) : (
-                            <span className="text-slate-400 italic">No phone</span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Folder & Upload Date */}
-                      <td className="p-3.5">
-                        <div className="space-y-1">
-                          {lead.folder ? (
-                            <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border bg-slate-50 border-slate-200/80 text-slate-700 max-w-[140px]"
-                            >
-                              <span
-                                className="size-1.5 rounded-full shrink-0"
-                                style={{ backgroundColor: lead.folder.color || '#2648E7' }}
-                              />
-                              <span className="truncate">{lead.folder.name}</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-500">
-                              Unfiled
-                            </span>
-                          )}
-                          <div className="flex items-center gap-1 text-[11px] text-slate-500 font-medium whitespace-nowrap">
-                            <Calendar size={11} className="text-slate-400" />
-                            <span>{uploadDateStr}</span>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Assigned Telecaller */}
-                      <td className="p-3.5" onClick={(e) => e.stopPropagation()}>
-                        {isManagerOrBuilder ? (
-                          <div className="relative inline-block">
-                            {quickAssignLeadId === lead.id ? (
-                              <div className="flex items-center gap-1 bg-white border border-[#2648E7] rounded-xl p-1 shadow-lg z-30">
-                                <select
-                                  autoFocus
-                                  defaultValue={lead.assigned_to || ''}
-                                  onChange={(e) => handleQuickAssignSingle(lead.id, e.target.value || null)}
-                                  className="text-xs font-bold text-slate-800 bg-transparent focus:outline-none pr-1"
-                                >
-                                  <option value="">Unassigned</option>
-                                  {user && <option value={user.id}>Myself ({user.name})</option>}
-                                  {teamMembers
-                                    .filter((m) => m.id !== user?.id)
-                                    .map((m) => (
-                                      <option key={m.id} value={m.id}>
-                                        {m.name} ({m.assigned_leads_count})
-                                      </option>
-                                    ))}
-                                </select>
-                                <button
-                                  onClick={() => setQuickAssignLeadId(null)}
-                                  className="p-1 text-slate-400 hover:text-slate-600"
-                                >
-                                  <X size={12} />
-                                </button>
-                              </div>
-                            ) : lead.assignee ? (
-                              <button
-                                onClick={() => setQuickAssignLeadId(lead.id)}
-                                className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-[#2648E7] transition-colors border border-slate-200/60"
-                                title="Click to reassign"
-                              >
-                                <span className="size-1.5 rounded-full bg-emerald-500" />
-                                <span className="font-bold text-xs truncate max-w-[110px]">{lead.assignee.name}</span>
-                                <ChevronDown size={11} className="text-slate-400" />
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() => setQuickAssignLeadId(lead.id)}
-                                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold border border-amber-200 transition-colors text-xs"
-                                title="Assign telecaller"
-                              >
-                                <UserPlus size={12} className="text-amber-600" />
-                                <span>Assign</span>
-                              </button>
-                            )}
-                          </div>
-                        ) : lead.assignee ? (
-                          <span className="font-bold text-slate-800">{lead.assignee.name}</span>
-                        ) : (
-                          <span className="text-amber-600 font-bold italic">Unassigned</span>
-                        )}
-                      </td>
-
-                      {/* Status */}
-                      <td className="p-3.5">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap ${
-                            lead.status === 'BOOKED'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : lead.status === 'SITE_VISIT'
-                              ? 'bg-amber-100 text-amber-800'
-                              : lead.status === 'CONTACTED'
-                              ? 'bg-purple-100 text-purple-800'
-                              : lead.status === 'QUALIFIED'
-                              ? 'bg-indigo-100 text-indigo-800'
-                              : lead.status === 'NEGOTIATION'
-                              ? 'bg-orange-100 text-orange-800'
-                              : lead.status === 'LOST'
-                              ? 'bg-red-100 text-red-800'
-                              : 'bg-blue-100 text-blue-800'
-                          }`}
-                        >
-                          {lead.status}
-                        </span>
-                      </td>
-
-                      {/* Priority */}
-                      <td className="p-3.5 text-center" onClick={(e) => handleCyclePriority(lead, e)}>
-                        <button
-                          type="button"
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black transition-all hover:scale-105 ${
-                            lead.priority === 'HIGH'
-                              ? 'bg-red-50 text-red-600 border border-red-200'
-                              : lead.priority === 'MEDIUM'
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
-                          title="Tap to cycle Priority"
-                        >
-                          {lead.priority === 'HIGH' ? (
-                            <>
-                              <Flame size={11} className="text-red-500" />
-                              <span>Hot</span>
-                            </>
-                          ) : lead.priority === 'MEDIUM' ? (
-                            <>
-                              <Zap size={11} className="text-amber-500" />
-                              <span>Warm</span>
-                            </>
-                          ) : (
-                            <>
-                              <Sprout size={11} className="text-emerald-500" />
-                              <span>Cold</span>
-                            </>
-                          )}
-                        </button>
-                      </td>
-
-                      {/* Budget / Project */}
-                      <td className="p-3.5">
-                        <p className="font-bold text-slate-800 truncate max-w-[120px]">{lead.budget || '—'}</p>
-                        <p className="text-[10px] text-slate-400 truncate max-w-[120px]">
-                          {lead.project?.name || lead.type}
-                        </p>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="p-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="relative flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => setQuickActionLeadId(quickActionLeadId === lead.id ? null : lead.id)}
-                            className="p-1.5 rounded-xl text-slate-500 hover:text-[#2648E7] hover:bg-slate-100 transition-colors"
-                            title="Quick Actions"
-                          >
-                            <MoreVertical size={15} />
-                          </button>
-                          {isManagerOrBuilder && (
-                            <button
-                              onClick={(e) => handleSingleDelete(lead, e)}
-                              className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                              title="Delete Lead"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          )}
-
-                          {quickActionLeadId === lead.id && (
-                            <div
-                              ref={quickActionRef}
-                              className="absolute right-0 top-full mt-1 z-50 w-52 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-in slide-in-from-top-1 duration-150"
-                            >
-                              <div className="py-1">
-                                <button
-                                  onClick={() => handleQuickInterested(lead)}
-                                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition-colors text-left"
-                                >
-                                  <ThumbsUp size={14} className="text-emerald-600" />
-                                  <span>Interested</span>
-                                </button>
-                                <button
-                                  onClick={() => handleQuickNotInterested(lead)}
-                                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-red-700 hover:bg-red-50 transition-colors text-left"
-                                >
-                                  <ThumbsDown size={14} className="text-red-600" />
-                                  <span>Not Interested</span>
-                                </button>
-                                <div className="border-t border-slate-100 my-0.5" />
-                                {lead.phone && (
-                                  <button
-                                    onClick={() => {
-                                      openWhatsApp(lead.phone!, lead.name, lead.id);
-                                      setQuickActionLeadId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition-colors text-left"
-                                  >
-                                    <MessageCircle size={14} className="text-emerald-600" />
-                                    <span>WhatsApp</span>
-                                  </button>
-                                )}
-                                <button
-                                  onClick={() => {
-                                    onOpenAddFollowup?.(lead.id);
-                                    setQuickActionLeadId(null);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[#2648E7] hover:bg-blue-50 transition-colors text-left"
-                                >
-                                  <CalendarPlus size={14} className="text-[#2648E7]" />
-                                  <span>Follow Up</span>
-                                </button>
-                                <div className="border-t border-slate-100 my-0.5" />
-                                <button
-                                  onClick={() => handleQuickCallNotReceived(lead)}
-                                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-amber-700 hover:bg-amber-50 transition-colors text-left"
-                                >
-                                  <PhoneOff size={14} className="text-amber-600" />
-                                  <span>Call Not Received</span>
-                                </button>
-                                <div className="border-t border-slate-100 my-0.5" />
-                                <button
-                                  onClick={() => {
-                                    onOpenEditLead(lead);
-                                    setQuickActionLeadId(null);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors text-left"
-                                >
-                                  <Edit3 size={14} className="text-slate-500" />
-                                  <span>Edit Lead</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {filteredLeads.map((lead) => (
+                  <LeadTableRow
+                    key={lead.id}
+                    lead={lead}
+                    uploadDateStr={uploadDateLabelById.get(lead.id) || ''}
+                    isSelected={selectedLeadSet.has(lead.id)}
+                    isManagerOrBuilder={isManagerOrBuilder}
+                    isQuickAssignOpen={quickAssignLeadId === lead.id}
+                    isQuickActionOpen={quickActionLeadId === lead.id}
+                    currentUserId={user?.id}
+                    currentUserName={user?.name}
+                    otherTeamMembers={otherTeamMembers}
+                    quickActionRef={quickActionRef}
+                    onSelectLead={onSelectLead}
+                    onToggleSelect={handleToggleSelect}
+                    onOutboundCallClick={handleOutboundCallClick}
+                    onOpenWhatsApp={openWhatsApp}
+                    onOpenQuickAssign={handleOpenQuickAssign}
+                    onQuickAssignSingle={handleQuickAssignSingle}
+                    onCyclePriority={handleCyclePriority}
+                    onToggleQuickAction={handleToggleQuickAction}
+                    onCloseQuickAction={handleCloseQuickAction}
+                    onSingleDelete={handleSingleDelete}
+                    onQuickInterested={handleQuickInterested}
+                    onQuickNotInterested={handleQuickNotInterested}
+                    onQuickCallNotReceived={handleQuickCallNotReceived}
+                    onOpenAddFollowup={onOpenAddFollowup}
+                    onOpenEditLead={onOpenEditLead}
+                  />
+                ))}
               </tbody>
             </table>
           </div>
@@ -1574,243 +1339,36 @@ export default function CrmLeadsTab({
       ) : (
         /* ─── GRID CARD VIEW ─────────────────────────── */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {filteredLeads.map((lead) => {
-            const isSelected = selectedLeadIds.includes(lead.id);
-            const uploadDateStr = formatUploadDateLabel(lead.upload_date || lead.created_at);
-
-            return (
-              <div
-                key={lead.id}
-                onClick={() => onSelectLead(lead.id)}
-                className={`p-4 rounded-3xl bg-white border shadow-sm hover:shadow-md cursor-pointer transition-all space-y-3 flex flex-col justify-between relative ${
-                  isSelected
-                    ? 'border-[#2648E7] ring-2 ring-[#2648E7]/20 bg-blue-50/20'
-                    : 'border-slate-200/80 hover:border-[#2648E7]'
-                }`}
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {isManagerOrBuilder && (
-                        <div
-                          className={`size-5 rounded-lg border flex items-center justify-center transition-all shrink-0 ${
-                            isSelected
-                              ? 'bg-[#2648E7] border-[#2648E7] text-white'
-                              : 'border-slate-300 bg-white hover:border-slate-400'
-                          }`}
-                          onClick={(e) => handleToggleSelect(lead.id, e)}
-                        >
-                          {isSelected && <CheckSquare size={13} className="text-white" />}
-                        </div>
-                      )}
-
-                      <div
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-black text-xs shrink-0 shadow-xs"
-                        style={{ backgroundColor: lead.avatar_color || '#2648E7' }}
-                      >
-                        {lead.initials || lead.name.slice(0, 2).toUpperCase()}
-                      </div>
-
-                      <div className="min-w-0">
-                        <p className="font-black text-slate-900 text-sm hover:text-[#2648E7] transition-colors truncate">
-                          {lead.name}
-                        </p>
-                        {lead.city && <p className="text-[11px] text-slate-400 truncate">{lead.city}</p>}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => handleCyclePriority(lead, e)}
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider shrink-0 ${
-                        lead.priority === 'HIGH'
-                          ? 'bg-red-50 text-red-600 border border-red-200'
-                          : lead.priority === 'MEDIUM'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      }`}
-                    >
-                      {lead.priority === 'HIGH' ? 'Hot' : lead.priority === 'MEDIUM' ? 'Warm' : 'Cold'}
-                    </button>
-                  </div>
-
-                  {/* Folder & Upload Date Pills */}
-                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
-                    {lead.folder ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-slate-50 border border-slate-200/80 text-slate-700 truncate">
-                        <span
-                          className="size-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: lead.folder.color || '#2648E7' }}
-                        />
-                        <span className="truncate">{lead.folder.name}</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md font-semibold bg-slate-100 text-slate-500">
-                        Unfiled
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1 text-slate-500 font-medium shrink-0">
-                      <Calendar size={11} className="text-slate-400" />
-                      <span>{uploadDateStr}</span>
-                    </span>
-                  </div>
-
-                  {/* Assignee Badge */}
-                  <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs" onClick={(e) => e.stopPropagation()}>
-                    <span className="text-slate-400 font-medium">Telecaller:</span>
-                    {isManagerOrBuilder && quickAssignLeadId === lead.id ? (
-                      <div className="flex items-center gap-1 bg-white border border-[#2648E7] rounded-lg px-1.5 py-0.5">
-                        <select
-                          autoFocus
-                          defaultValue={lead.assigned_to || ''}
-                          onChange={(e) => handleQuickAssignSingle(lead.id, e.target.value || null)}
-                          className="text-xs font-bold text-slate-800 bg-transparent focus:outline-none"
-                        >
-                          <option value="">Unassigned</option>
-                          {user && <option value={user.id}>Myself ({user.name})</option>}
-                          {teamMembers
-                            .filter((m) => m.id !== user?.id)
-                            .map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.name}
-                              </option>
-                            ))}
-                        </select>
-                        <button onClick={() => setQuickAssignLeadId(null)} className="text-slate-400">
-                          <X size={12} />
-                        </button>
-                      </div>
-                    ) : lead.assignee ? (
-                      <button
-                        type="button"
-                        onClick={() => isManagerOrBuilder && setQuickAssignLeadId(lead.id)}
-                        className="font-bold text-slate-800 flex items-center gap-1.5 hover:text-[#2648E7]"
-                      >
-                        <span className="size-1.5 rounded-full bg-emerald-500" />
-                        <span>{lead.assignee.name}</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => isManagerOrBuilder && setQuickAssignLeadId(lead.id)}
-                        className="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200 text-[11px]"
-                      >
-                        {isManagerOrBuilder ? 'Assign' : 'Unassigned'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Bottom Actions */}
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                    {lead.phone && (
-                      <>
-                        <a
-                          href={`tel:${lead.phone}`}
-                          onClick={() => handleOutboundCallClick(lead)}
-                          className="p-1.5 rounded-xl bg-blue-50 text-[#2648E7] hover:bg-blue-100 transition-colors"
-                        >
-                          <Phone size={13} />
-                        </a>
-                        <button
-                          onClick={() => openWhatsApp(lead.phone!, lead.name, lead.id)}
-                          className="p-1.5 rounded-xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors"
-                        >
-                          <MessageCircle size={13} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1 relative" onClick={(e) => e.stopPropagation()}>
-                    {isManagerOrBuilder && (
-                      <button
-                        onClick={(e) => handleSingleDelete(lead, e)}
-                        className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                        title="Delete Lead"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                    <button
-                      onClick={() => setQuickActionLeadId(quickActionLeadId === lead.id ? null : lead.id)}
-                      className="p-1.5 rounded-xl text-slate-500 hover:text-[#2648E7] hover:bg-slate-100 transition-colors"
-                      title="Quick Actions"
-                    >
-                      <MoreVertical size={16} />
-                    </button>
-
-                    {quickActionLeadId === lead.id && (
-                      <div
-                        ref={quickActionRef}
-                        className="absolute right-0 bottom-full mb-1 z-50 w-52 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-in slide-in-from-bottom-1 duration-150"
-                      >
-                        <div className="py-1">
-                          <button
-                            onClick={() => handleQuickInterested(lead)}
-                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition-colors text-left"
-                          >
-                            <ThumbsUp size={14} className="text-emerald-600" />
-                            <span>Interested</span>
-                          </button>
-                          <button
-                            onClick={() => handleQuickNotInterested(lead)}
-                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-red-700 hover:bg-red-50 transition-colors text-left"
-                          >
-                            <ThumbsDown size={14} className="text-red-600" />
-                            <span>Not Interested</span>
-                          </button>
-                          <div className="border-t border-slate-100 my-0.5" />
-                          {lead.phone && (
-                            <button
-                              onClick={() => {
-                                openWhatsApp(lead.phone!, lead.name, lead.id);
-                                setQuickActionLeadId(null);
-                              }}
-                              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition-colors text-left"
-                            >
-                              <MessageCircle size={14} className="text-emerald-600" />
-                              <span>WhatsApp</span>
-                            </button>
-                          )}
-                          <button
-                            onClick={() => {
-                              onOpenAddFollowup?.(lead.id);
-                              setQuickActionLeadId(null);
-                            }}
-                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[#2648E7] hover:bg-blue-50 transition-colors text-left"
-                          >
-                            <CalendarPlus size={14} className="text-[#2648E7]" />
-                            <span>Follow Up</span>
-                          </button>
-                          <div className="border-t border-slate-100 my-0.5" />
-                          <button
-                            onClick={() => handleQuickCallNotReceived(lead)}
-                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-amber-700 hover:bg-amber-50 transition-colors text-left"
-                          >
-                            <PhoneOff size={14} className="text-amber-600" />
-                            <span>Call Not Received</span>
-                          </button>
-                          <div className="border-t border-slate-100 my-0.5" />
-                          <button
-                            onClick={() => {
-                              onOpenEditLead(lead);
-                              setQuickActionLeadId(null);
-                            }}
-                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors text-left"
-                          >
-                            <Edit3 size={14} className="text-slate-500" />
-                            <span>Edit Lead</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {filteredLeads.map((lead) => (
+            <LeadGridCard
+              key={lead.id}
+              lead={lead}
+              uploadDateStr={uploadDateLabelById.get(lead.id) || ''}
+              isSelected={selectedLeadSet.has(lead.id)}
+              isManagerOrBuilder={isManagerOrBuilder}
+              isQuickAssignOpen={quickAssignLeadId === lead.id}
+              isQuickActionOpen={quickActionLeadId === lead.id}
+              currentUserId={user?.id}
+              currentUserName={user?.name}
+              otherTeamMembers={otherTeamMembers}
+              quickActionRef={quickActionRef}
+              onSelectLead={onSelectLead}
+              onToggleSelect={handleToggleSelect}
+              onOutboundCallClick={handleOutboundCallClick}
+              onOpenWhatsApp={openWhatsApp}
+              onOpenQuickAssign={handleOpenQuickAssign}
+              onQuickAssignSingle={handleQuickAssignSingle}
+              onCyclePriority={handleCyclePriority}
+              onToggleQuickAction={handleToggleQuickAction}
+              onCloseQuickAction={handleCloseQuickAction}
+              onSingleDelete={handleSingleDelete}
+              onQuickInterested={handleQuickInterested}
+              onQuickNotInterested={handleQuickNotInterested}
+              onQuickCallNotReceived={handleQuickCallNotReceived}
+              onOpenAddFollowup={onOpenAddFollowup}
+              onOpenEditLead={onOpenEditLead}
+            />
+          ))}
         </div>
       )}
 
