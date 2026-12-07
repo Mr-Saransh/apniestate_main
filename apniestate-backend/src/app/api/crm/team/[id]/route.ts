@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import bcrypt from "bcryptjs";
 import { withCrmAuth, invalidateAuthUserCache } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, notFound, serverError } from "@/lib/response";
@@ -20,7 +21,7 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
 
     const { id: targetUserId } = await context.params;
     const body = await req.json();
-    const { action, reassignToUserId } = body;
+    const { action, reassignToUserId, password } = body;
 
     // Find target user's membership in this company
     const targetMembership = await prisma.companyMembership.findUnique({
@@ -94,6 +95,30 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
       invalidateCrmContextCache(targetUserId, user.company_id);
       invalidateAuthUserCache(targetUserId);
       return ok(null, "Member activated successfully");
+    } else if (action === "change_password") {
+      if (crmCtx.crmRole !== "BUILDER") {
+        return forbidden("Only Builders / Admins can change team member passwords.");
+      }
+
+      const newPassword = password ? String(password).trim() : "";
+      if (newPassword.length < 6) {
+        return badRequest("Password must be at least 6 characters long.");
+      }
+
+      const password_hash = await bcrypt.hash(newPassword, 12);
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: targetUserId },
+          data: { password_hash },
+        });
+        await tx.refreshToken.updateMany({
+          where: { user_id: targetUserId },
+          data: { revoked: true },
+        });
+      });
+
+      invalidateAuthUserCache(targetUserId);
+      return ok(null, "Password updated successfully");
     } else if (action === "remove") {
       if (crmCtx.crmRole !== "BUILDER") {
         return forbidden("Only builders can completely remove team members.");
@@ -107,7 +132,7 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
 
       return ok(null, "Member removed from company successfully");
     } else {
-      return badRequest("Invalid action. Must be suspend, activate, or remove.");
+      return badRequest("Invalid action. Must be suspend, activate, change_password, or remove.");
     }
   } catch (err: any) {
     console.error("CRM Team member update error:", err);

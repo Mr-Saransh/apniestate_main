@@ -1,6 +1,6 @@
 import React, { useState, useEffect, type FormEvent } from 'react';
 import { usersApi, type User, type CreateUserData } from '@/api/users';
-import { Plus, X, Trash2, Settings2, Filter, Sparkles, ShieldCheck } from 'lucide-react';
+import { Plus, X, Trash2, Settings2, Filter, Sparkles, ShieldCheck, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { PH, Card, Chip, SrchBar } from '@/components/shared/FigmaComponents';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
@@ -21,6 +21,9 @@ export default function UsersPage() {
   const [manageProjectIds, setManageProjectIds] = useState<string[]>([]);
   const [manageCrmAccess, setManageCrmAccess] = useState(false);
   const [manageCrmRole, setManageCrmRole] = useState<'CRM_MANAGER' | 'TELECALLER'>('TELECALLER');
+  const [managePassword, setManagePassword] = useState('');
+  const [showManagePassword, setShowManagePassword] = useState(false);
+  const [manageError, setManageError] = useState('');
   const [managing, setManaging] = useState(false);
 
   // Form
@@ -88,18 +91,26 @@ export default function UsersPage() {
 
   const handleManageSave = async () => {
     if (!manageUser) return;
+    const trimmedPassword = managePassword.trim();
+    if (trimmedPassword && trimmedPassword.length < 6) {
+      setManageError('New password must be at least 6 characters.');
+      return;
+    }
+    setManageError('');
     setManaging(true);
     try {
       await Promise.all([
         usersApi.updateAssignments(manageUser.id, manageProjectIds),
         usersApi.update(manageUser.id, {
           crm_role: manageCrmAccess ? manageCrmRole : 'NONE',
+          ...(trimmedPassword ? { password: trimmedPassword } : {}),
         }),
       ]);
       setManageUser(null);
+      setManagePassword('');
       fetchData();
     } catch (err: any) {
-      alert(err.message || 'Failed to update access');
+      setManageError(err.message || 'Failed to update access');
     } finally {
       setManaging(false);
     }
@@ -111,6 +122,9 @@ export default function UsersPage() {
     const hasCrm = Boolean(u.crm_role);
     setManageCrmAccess(hasCrm);
     setManageCrmRole(u.crm_role || 'TELECALLER');
+    setManagePassword('');
+    setShowManagePassword(false);
+    setManageError('');
   };
 
   const resetForm = () => {
@@ -264,10 +278,11 @@ export default function UsersPage() {
                 )}
                 <button
                   onClick={() => handleDelete(u.id, u.name)}
-                  className="p-1.5 rounded-lg hover:bg-red-50 text-muted-foreground hover:text-red-500 transition-colors"
+                  className="px-2 py-1.5 rounded-lg bg-red-50/70 hover:bg-red-100 text-red-600 border border-red-200/80 transition-colors flex items-center gap-1 text-[11px] font-medium"
                   title="Remove user"
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={13} />
+                  <span>Remove</span>
                 </button>
               </div>
             </div>
@@ -467,6 +482,36 @@ export default function UsersPage() {
             </div>
 
             <div className="p-4 overflow-y-auto space-y-4">
+              {manageError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
+                  {manageError}
+                </div>
+              )}
+
+              {/* Change Password Section */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <KeyRound size={14} className="text-[#2648E7]" />
+                  <span className="text-xs font-bold text-slate-800">Change Login Password (Optional)</span>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showManagePassword ? 'text' : 'password'}
+                    value={managePassword}
+                    onChange={(e) => setManagePassword(e.target.value)}
+                    placeholder="Enter new password (min 6 chars) to reset..."
+                    className="w-full p-2 pr-9 bg-white border border-border rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowManagePassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    {showManagePassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+              </div>
+
               {/* CRM Access Section */}
               <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-2.5">
                 <label className="flex items-center gap-2 cursor-pointer">

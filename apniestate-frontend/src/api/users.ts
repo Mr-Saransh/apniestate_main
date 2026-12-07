@@ -42,6 +42,7 @@ export interface CreateUserData {
 export interface UpdateUserData {
   name?: string;
   email?: string;
+  password?: string;
   role?: User['role'];
   crm_role?: 'CRM_MANAGER' | 'TELECALLER' | 'NONE';
   phone?: string;

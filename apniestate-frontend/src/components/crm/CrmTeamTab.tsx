@@ -3,7 +3,7 @@ import {
   Users, UserPlus, UserCheck, Shield, Clock, Search, MoreVertical,
   UserX, RefreshCw, ArrowRightLeft, Check, AlertCircle, Sparkles,
   Phone, Mail, X, CheckCircle2, AlertTriangle, ShieldCheck, KeyRound,
-  Activity, ArrowRight, MessageCircle, FileText, Calendar
+  Activity, ArrowRight, MessageCircle, FileText, Calendar, Eye, EyeOff, Trash2
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { getUserCrmRole } from '@/config/crm-permissions';
@@ -42,6 +42,14 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
   const [reassignToUserId, setReassignToUserId] = useState('');
   const [reassigning, setReassigning] = useState(false);
   const [reassignMsg, setReassignMsg] = useState('');
+
+  // Change Password Modal (Builder / Admin only)
+  const [passwordModalMember, setPasswordModalMember] = useState<CrmTeamMember | null>(null);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState('');
 
   // Member Activity & Work Log Modal State
   const [selectedMember, setSelectedMember] = useState<CrmTeamMember | null>(null);
@@ -144,6 +152,49 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
       fetchTeam();
     } catch (err: any) {
       alert(err.message || `Failed to ${action} member`);
+    }
+  };
+
+  const openChangePasswordModal = (member: CrmTeamMember) => {
+    setPasswordModalMember(member);
+    setNewPasswordInput('');
+    setShowNewPassword(false);
+    setPasswordError('');
+    setPasswordSuccess('');
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordModalMember) return;
+    const trimmed = newPasswordInput.trim();
+    if (trimmed.length < 6) {
+      setPasswordError('Password must be at least 6 characters long.');
+      return;
+    }
+
+    setPasswordSaving(true);
+    setPasswordError('');
+    setPasswordSuccess('');
+    try {
+      const res = await crmApi.updateTeamMember(passwordModalMember.id, {
+        action: 'change_password',
+        password: trimmed,
+      });
+      if (res.success) {
+        setPasswordSuccess(`Password updated for ${passwordModalMember.name}. They can log in immediately with this new password.`);
+        setNewPasswordInput('');
+        setTimeout(() => {
+          setPasswordModalMember(null);
+          setPasswordSuccess('');
+        }, 1600);
+      } else {
+        const msg = typeof res.error === 'string' ? res.error : res.error?.message || 'Failed to update password';
+        setPasswordError(msg);
+      }
+    } catch (err: any) {
+      setPasswordError(err.message || 'Failed to update password');
+    } finally {
+      setPasswordSaving(false);
     }
   };
 
@@ -375,6 +426,11 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
             <div className="md:hidden divide-y divide-slate-100">
               {filteredMembers.map((m) => {
                 const isSelf = m.id === user?.id;
+                const isMemberBuilder = m.crm_role === 'BUILDER';
+                const isMemberManager = m.crm_role === 'CRM_MANAGER';
+                const isMemberHr = m.crm_role === 'HR';
+                const canManage = isBuilder ? !isMemberBuilder : !isMemberBuilder && !isMemberManager && !isMemberHr;
+
                 return (
                   <div
                     key={m.id}
@@ -422,7 +478,7 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-50">
+                    <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
                       <div className="flex items-center gap-3">
                         <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${
                           m.status === 'ACTIVE' ? 'text-emerald-700' : 'text-red-600'
@@ -434,18 +490,78 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                           <strong>{m.assigned_leads_count}</strong> leads
                         </span>
                       </div>
+                    </div>
 
+                    {/* Mobile Actions Row */}
+                    <div
+                      className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenMemberDetail(m);
-                        }}
-                        className="px-2.5 py-1 rounded-xl text-xs font-bold text-[#2648E7] bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors flex items-center gap-1"
+                        onClick={() => handleOpenMemberDetail(m)}
+                        className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-[#2648E7] bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors flex items-center gap-1"
                       >
                         <Activity size={12} />
                         <span>Work Log</span>
                       </button>
+
+                      {isBuilder && canManage && (
+                        <button
+                          type="button"
+                          onClick={() => openChangePasswordModal(m)}
+                          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors flex items-center gap-1"
+                        >
+                          <KeyRound size={12} />
+                          <span>Password</span>
+                        </button>
+                      )}
+
+                      {canManage && (
+                        <>
+                          {!isMemberHr && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReassignFromUser(m);
+                                setIsReassignOpen(true);
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+                            >
+                              Reassign
+                            </button>
+                          )}
+
+                          {m.status === 'ACTIVE' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleMemberAction(m, 'suspend')}
+                              className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors"
+                            >
+                              Suspend
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleMemberAction(m, 'activate')}
+                              className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors"
+                            >
+                              Activate
+                            </button>
+                          )}
+
+                          {isBuilder && (
+                            <button
+                              type="button"
+                              onClick={() => handleMemberAction(m, 'remove')}
+                              className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors flex items-center gap-1"
+                            >
+                              <Trash2 size={12} />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -568,16 +684,29 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
 
                           {canManage && (
                             <>
-                              <button
-                                onClick={() => {
-                                  setReassignFromUser(m);
-                                  setIsReassignOpen(true);
-                                }}
-                                className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
-                                title="Reassign leads"
-                              >
-                                Reassign
-                              </button>
+                              {isBuilder && (
+                                <button
+                                  onClick={() => openChangePasswordModal(m)}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors flex items-center gap-1"
+                                  title="Change team member password"
+                                >
+                                  <KeyRound size={11} />
+                                  <span>Password</span>
+                                </button>
+                              )}
+
+                              {!isMemberHr && (
+                                <button
+                                  onClick={() => {
+                                    setReassignFromUser(m);
+                                    setIsReassignOpen(true);
+                                  }}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+                                  title="Reassign leads"
+                                >
+                                  Reassign
+                                </button>
+                              )}
 
                               {m.status === 'ACTIVE' ? (
                                 <button
@@ -1330,6 +1459,91 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL: Change Team Member Password ──────────────── */}
+      {passwordModalMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-white to-blue-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="size-9 rounded-xl bg-[#2648E7] text-white flex items-center justify-center shadow-sm">
+                  <KeyRound size={17} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Change Member Password</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {passwordModalMember.name} ({passwordModalMember.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordModalMember(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleChangePasswordSubmit} className="p-5 space-y-4">
+              {passwordError && (
+                <div className="p-3 rounded-xl bg-red-50 text-red-700 text-xs flex items-center gap-2 border border-red-200 font-bold">
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{passwordError}</span>
+                </div>
+              )}
+              {passwordSuccess && (
+                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-700 text-xs flex items-center gap-2 border border-emerald-200 font-bold">
+                  <CheckCircle2 size={15} className="shrink-0" />
+                  <span>{passwordSuccess}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  New Password (min 6 characters)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="Enter new login password..."
+                    className="w-full px-3.5 py-2.5 pr-10 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    title={showNewPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showNewPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalMember(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={passwordSaving || newPasswordInput.trim().length < 6}
+                  className="px-5 py-2 rounded-xl text-xs font-black text-white bg-[#2648E7] hover:bg-[#1e3bbd] shadow-sm disabled:opacity-40"
+                >
+                  {passwordSaving ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

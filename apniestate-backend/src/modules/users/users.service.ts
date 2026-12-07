@@ -245,6 +245,9 @@ export const updateUser = async (id: string, data: UpdateUserInput, companyId?: 
   });
   if (!existing) return null;
 
+  const trimmedPassword = data.password ? String(data.password).trim() : "";
+  const password_hash = trimmedPassword.length >= 6 ? await bcrypt.hash(trimmedPassword, 12) : undefined;
+
   return prisma.$transaction(async (tx) => {
     const updated = await tx.user.update({
       where: { id },
@@ -254,9 +257,17 @@ export const updateUser = async (id: string, data: UpdateUserInput, companyId?: 
         city: data.city,
         state: data.state,
         role: data.role as Role | undefined,
+        ...(password_hash ? { password_hash } : {}),
       },
       select: { id: true, name: true, email: true, role: true, phone: true, city: true, state: true },
     });
+
+    if (password_hash) {
+      await tx.refreshToken.updateMany({
+        where: { user_id: id },
+        data: { revoked: true },
+      }).catch(() => {});
+    }
 
     if (data.crm_role !== undefined && companyId) {
       const mem = await tx.companyMembership.findUnique({

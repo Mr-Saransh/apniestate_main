@@ -345,6 +345,17 @@ export default function HrmEmployeesSection() {
                       >
                         <Edit2 size={13} />
                       </button>
+                      <button
+                        onClick={() => handleToggleStatus(emp)}
+                        title={emp.status === 'ACTIVE' ? 'Deactivate Employee' : 'Activate Employee'}
+                        className={`p-1.5 rounded-lg transition-colors ${
+                          emp.status === 'ACTIVE'
+                            ? 'text-slate-500 hover:text-rose-600 hover:bg-rose-50'
+                            : 'text-slate-500 hover:text-emerald-600 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {emp.status === 'ACTIVE' ? <XCircle size={14} /> : <CheckCircle2 size={14} />}
+                      </button>
                     </div>
                   </div>
                 </div>

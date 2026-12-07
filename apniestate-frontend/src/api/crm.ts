@@ -382,8 +382,10 @@ export const crmApi = {
     apiClient.post<any>('/crm/team', data),
   inviteTeamMember: (data: { name?: string; email: string; password?: string; role: string; phone?: string }) =>
     apiClient.post<any>('/crm/team', data),
-  updateTeamMember: (userId: string, data: { action: 'suspend' | 'activate' | 'remove'; reassignToUserId?: string }) =>
-    apiClient.patch<any>(`/crm/team/${userId}`, data),
+  updateTeamMember: (
+    userId: string,
+    data: { action: 'suspend' | 'activate' | 'remove' | 'change_password'; reassignToUserId?: string; password?: string }
+  ) => apiClient.patch<any>(`/crm/team/${userId}`, data),
   reassignLeads: (data: { from_user_id?: string; to_user_id: string; lead_ids?: string[]; unassigned_only?: boolean }) =>
     apiClient.post<any>('/crm/team/reassign', data),
 

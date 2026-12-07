@@ -3,7 +3,7 @@ import { withPermission } from "@/middleware/permission.middleware";
 import { validateBody } from "@/middleware/validate.middleware";
 import { UpdateUserSchema } from "@/modules/users/users.schema";
 import { getUserById, updateUser, deleteUser } from "@/modules/users/users.service";
-import { ok, noContent, notFound, serverError } from "@/lib/response";
+import { ok, noContent, notFound, forbidden, serverError } from "@/lib/response";
 import { invalidateAuthUserCache } from "@/middleware/auth.middleware";
 import { invalidateCrmContextCache } from "@/modules/crm/crm-permissions";
 
@@ -20,6 +20,10 @@ export const PATCH = withPermission("users", "update")(async (req: NextRequest, 
   const { id } = await ctx!.params;
   const parsed = await validateBody(req, UpdateUserSchema);
   if ("error" in parsed) return parsed.error;
+
+  if (parsed.data.password !== undefined && user.role !== "BUILDER" && user.role !== "ADMIN") {
+    return forbidden("Only Builders / Admins can change user passwords.");
+  }
 
   const dbUser = await updateUser(id, parsed.data, user.company_id);
   if (!dbUser) return notFound("User");
