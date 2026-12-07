@@ -715,9 +715,9 @@ export default function CrmLeadsTab({
         </div>
       </div>
 
-      {/* ─── 2. LEAD FOLDERS (Clean, Structured, Zero Subtitles) ─── */}
-      <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
-        <div className="flex items-center justify-between gap-2">
+      {/* ─── 2. LEAD FOLDERS (Responsive, Full Name Visibility) ─── */}
+      <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Folder size={15} className="text-[#2648E7]" />
             <span className="text-xs font-black uppercase tracking-wider text-slate-700">
@@ -725,7 +725,7 @@ export default function CrmLeadsTab({
             </span>
           </div>
           {isManagerOrBuilder && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               {folders.length > 0 && (
                 <button
                   type="button"
@@ -733,7 +733,7 @@ export default function CrmLeadsTab({
                     setFolderAccessTargetId(null);
                     setIsFolderDistributeOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-[#2648E7] border border-slate-200/90 hover:border-blue-200 transition-all active:scale-95"
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-[#2648E7] border border-slate-200/90 hover:border-blue-200 transition-all active:scale-95"
                   title="Distribute Folders to Telecallers"
                 >
                   <Users size={14} className="text-[#2648E7]" />
@@ -743,7 +743,7 @@ export default function CrmLeadsTab({
               <button
                 type="button"
                 onClick={openCreateFolderModal}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#2648E7] bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition-all active:scale-95"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold text-[#2648E7] bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition-all active:scale-95"
               >
                 <FolderPlus size={14} />
                 <span>New Folder</span>
@@ -752,35 +752,33 @@ export default function CrmLeadsTab({
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
           {/* All Leads Folder */}
           <div
             onClick={() => setSelectedFolderId('ALL')}
             role="button"
             tabIndex={0}
-            className={`group p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+            className={`group p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
               selectedFolderId === 'ALL'
                 ? 'border-[#2648E7] bg-blue-50/50 ring-2 ring-[#2648E7]/15 shadow-xs'
                 : 'border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-slate-300'
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 w-full">
               <div className="size-8 rounded-xl bg-[#2648E7]/10 text-[#2648E7] flex items-center justify-center shrink-0">
                 <Layers size={16} />
               </div>
-              <div className="min-w-0">
-                <p className={`text-xs font-bold truncate ${selectedFolderId === 'ALL' ? 'text-[#2648E7]' : 'text-slate-900'}`}>
-                  All Leads
-                </p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[11px] font-black text-slate-700">{leads.length}</span>
-                  {isManagerOrBuilder && folderCounts.allUnassigned > 0 && (
-                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800">
-                      {folderCounts.allUnassigned} free
-                    </span>
-                  )}
-                </div>
-              </div>
+              <p className={`text-xs sm:text-[13px] font-extrabold leading-snug break-words flex-1 min-w-0 ${selectedFolderId === 'ALL' ? 'text-[#2648E7]' : 'text-slate-900'}`}>
+                All Leads
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100/80">
+              <span className="text-[11px] font-black text-slate-800 whitespace-nowrap">{leads.length}</span>
+              {isManagerOrBuilder && folderCounts.allUnassigned > 0 && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 whitespace-nowrap">
+                  {folderCounts.allUnassigned} free
+                </span>
+              )}
             </div>
           </div>
 
@@ -789,6 +787,7 @@ export default function CrmLeadsTab({
             const stats = folderCounts.map.get(folder.id) || { total: 0, unassigned: 0 };
             const isSelected = selectedFolderId === folder.id;
             const fColor = folder.color || '#2648E7';
+            const staffCount = folder.access_users?.length || 0;
 
             return (
               <div
@@ -796,89 +795,95 @@ export default function CrmLeadsTab({
                 onClick={() => setSelectedFolderId(folder.id)}
                 role="button"
                 tabIndex={0}
-                className={`group relative p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                className={`group relative p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                   isSelected
                     ? 'border-[#2648E7] bg-blue-50/50 ring-2 ring-[#2648E7]/15 shadow-xs'
                     : 'border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-slate-300'
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                {/* Row 1: Full-width Icon + Folder Name */}
+                <div className="flex items-center gap-2.5 min-w-0 w-full">
                   <div
                     className="size-8 rounded-xl flex items-center justify-center shrink-0"
                     style={{ backgroundColor: `${fColor}18`, color: fColor }}
                   >
                     <Folder size={16} />
                   </div>
-                  <div className="min-w-0">
-                    <p className={`text-xs font-bold truncate ${isSelected ? 'text-[#2648E7]' : 'text-slate-900'}`}>
-                      {folder.name}
-                    </p>
-                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                      <span className="text-[11px] font-black text-slate-700">{stats.total}</span>
-                      {isManagerOrBuilder && stats.unassigned > 0 && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800">
-                          {stats.unassigned} free
-                        </span>
-                      )}
-                      {isManagerOrBuilder && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setFolderAccessTargetId(folder.id);
-                            setIsFolderDistributeOpen(true);
-                          }}
-                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full border transition-colors ${
-                            (folder.access_users?.length || 0) > 0
-                              ? 'bg-blue-50 text-[#2648E7] border-blue-200'
-                              : 'bg-slate-100 text-slate-500 border-slate-200'
-                          }`}
-                          title="Manage Telecaller Access"
-                        >
-                          {(folder.access_users?.length || 0) > 0
-                            ? `${folder.access_users!.length} staff`
-                            : 'No staff'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  <p
+                    title={folder.name}
+                    className={`text-xs sm:text-[13px] font-extrabold leading-snug break-words line-clamp-2 flex-1 min-w-0 ${
+                      isSelected ? 'text-[#2648E7]' : 'text-slate-900'
+                    }`}
+                  >
+                    {folder.name}
+                  </p>
                 </div>
 
-                {isManagerOrBuilder && (
-                  <div
-                    className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setFolderAccessTargetId(folder.id);
-                        setIsFolderDistributeOpen(true);
-                      }}
-                      className="p-1 rounded-lg text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
-                      title="Folder Permissions / Assign Telecallers"
-                    >
-                      <Users size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => openRenameFolderModal(folder, e)}
-                      className="p-1 rounded-lg text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
-                      title="Rename Folder"
-                    >
-                      <Pencil size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => handleRequestDeleteFolder(folder, e)}
-                      className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                      title="Delete Folder"
-                    >
-                      <Trash2 size={12} />
-                    </button>
+                {/* Row 2: Stats + Staff Badge + Actions (Zero squeeze on Folder Name) */}
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100/80">
+                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                    <span className="text-[11px] font-black text-slate-800 whitespace-nowrap">{stats.total}</span>
+                    {isManagerOrBuilder && stats.unassigned > 0 && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 whitespace-nowrap">
+                        {stats.unassigned} free
+                      </span>
+                    )}
+                    {isManagerOrBuilder && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFolderAccessTargetId(folder.id);
+                          setIsFolderDistributeOpen(true);
+                        }}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap transition-colors ${
+                          staffCount > 0
+                            ? 'bg-blue-50 text-[#2648E7] border-blue-200 hover:bg-blue-100'
+                            : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200/70'
+                        }`}
+                        title="Manage Telecaller Access"
+                      >
+                        {staffCount > 0 ? `${staffCount} staff` : 'No staff'}
+                      </button>
+                    )}
                   </div>
-                )}
+
+                  {isManagerOrBuilder && (
+                    <div
+                      className="flex items-center gap-0.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFolderAccessTargetId(folder.id);
+                          setIsFolderDistributeOpen(true);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
+                        title="Folder Permissions / Assign Telecallers"
+                      >
+                        <Users size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => openRenameFolderModal(folder, e)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
+                        title="Rename Folder"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => handleRequestDeleteFolder(folder, e)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        title="Delete Folder"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -889,29 +894,27 @@ export default function CrmLeadsTab({
               onClick={() => setSelectedFolderId('UNFILED')}
               role="button"
               tabIndex={0}
-              className={`group p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+              className={`group p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                 selectedFolderId === 'UNFILED'
                   ? 'border-[#2648E7] bg-blue-50/50 ring-2 ring-[#2648E7]/15 shadow-xs'
                   : 'border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-slate-300'
               }`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 w-full">
                 <div className="size-8 rounded-xl bg-slate-200/70 text-slate-600 flex items-center justify-center shrink-0">
                   <FolderOpen size={16} />
                 </div>
-                <div className="min-w-0">
-                  <p className={`text-xs font-bold truncate ${selectedFolderId === 'UNFILED' ? 'text-[#2648E7]' : 'text-slate-700'}`}>
-                    Unfiled
-                  </p>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="text-[11px] font-black text-slate-700">{folderCounts.unfiledTotal}</span>
-                    {isManagerOrBuilder && folderCounts.unfiledUnassigned > 0 && (
-                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800">
-                        {folderCounts.unfiledUnassigned} free
-                      </span>
-                    )}
-                  </div>
-                </div>
+                <p className={`text-xs sm:text-[13px] font-extrabold leading-snug break-words flex-1 min-w-0 ${selectedFolderId === 'UNFILED' ? 'text-[#2648E7]' : 'text-slate-700'}`}>
+                  Unfiled
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100/80">
+                <span className="text-[11px] font-black text-slate-800 whitespace-nowrap">{folderCounts.unfiledTotal}</span>
+                {isManagerOrBuilder && folderCounts.unfiledUnassigned > 0 && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 whitespace-nowrap">
+                    {folderCounts.unfiledUnassigned} free
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -919,7 +922,7 @@ export default function CrmLeadsTab({
 
         {/* ─── DATE-WISE RECORDS BAR (Scoped to Active Folder) ────── */}
         <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5 flex-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5 flex-1 min-w-0 w-full">
             <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
               <Calendar size={13} className="text-[#2648E7]" />
               <span>Upload Date:</span>
@@ -970,7 +973,7 @@ export default function CrmLeadsTab({
           </div>
 
           {/* Direct Date Picker for jumping to any specific date */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto">
             <input
               type="date"
               value={uploadDateFilter === 'ALL' ? '' : uploadDateFilter}
@@ -978,7 +981,7 @@ export default function CrmLeadsTab({
                 setUploadDateFilter(e.target.value || 'ALL');
                 setSelectedLeadIds([]);
               }}
-              className="px-2.5 py-1 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#2648E7] text-slate-700"
+              className="flex-1 sm:flex-none px-2.5 py-1.5 sm:py-1 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#2648E7] text-slate-700"
               title="Filter by exact upload date"
             />
             {uploadDateFilter !== 'ALL' && (
@@ -1000,7 +1003,7 @@ export default function CrmLeadsTab({
 
       {/* ─── 3. WORKSPACE SEGMENTED SWITCHER (Manager / Builder) ─── */}
       {isManagerOrBuilder && (
-        <div className="flex bg-slate-200/70 p-1 rounded-2xl gap-1">
+        <div className="flex bg-slate-200/70 p-1 rounded-2xl gap-1 overflow-x-auto hide-scrollbar">
           <button
             type="button"
             onClick={() => setWorkspaceFilter('ALL')}
@@ -1061,8 +1064,8 @@ export default function CrmLeadsTab({
 
       {/* ─── 4. SEARCH, FILTERS & SELECT ALL BAR ──────────────────── */}
       <div className="bg-white p-3 sm:p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-2.5">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="relative flex-1 min-w-[180px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -1198,25 +1201,36 @@ export default function CrmLeadsTab({
 
       {/* ─── 5. STICKY BULK ASSIGNMENT & DELETE BAR ────────────────── */}
       {selectedLeadIds.length > 0 && isManagerOrBuilder && (
-        <div className="sticky top-4 z-40 p-3.5 rounded-3xl bg-gradient-to-r from-white via-blue-50/45 to-blue-50/90 backdrop-blur-md text-slate-900 shadow-lg shadow-[#2648E7]/10 border border-[#2648E7]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-xl bg-[#2648E7] text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs">
-              {selectedLeadIds.length}
+        <div className="sticky top-2 sm:top-4 z-40 p-3 sm:p-3.5 rounded-2xl sm:rounded-3xl bg-gradient-to-r from-white via-blue-50/45 to-blue-50/90 backdrop-blur-md text-slate-900 shadow-lg shadow-[#2648E7]/10 border border-[#2648E7]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="size-8 rounded-xl bg-[#2648E7] text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs">
+                {selectedLeadIds.length}
+              </div>
+              <p className="text-xs font-extrabold text-slate-800">
+                <span className="text-[#2648E7] font-black">{selectedLeadIds.length}</span> Lead
+                {selectedLeadIds.length > 1 ? 's' : ''} Selected
+              </p>
             </div>
-            <p className="text-xs font-extrabold text-slate-800">
-              <span className="text-[#2648E7] font-black">{selectedLeadIds.length}</span> Lead
-              {selectedLeadIds.length > 1 ? 's' : ''} Selected
-            </p>
+
+            <button
+              type="button"
+              onClick={handleClearSelection}
+              className="lg:hidden p-1.5 rounded-xl text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
+              title="Deselect All"
+            >
+              <X size={16} />
+            </button>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             {/* Assign to Specific Telecaller */}
-            <div className="flex items-center gap-1.5 bg-white border border-blue-200/90 rounded-xl p-1 shadow-2xs">
+            <div className="flex items-center gap-1.5 bg-white border border-blue-200/90 rounded-xl p-1 shadow-2xs w-full sm:w-auto min-w-0">
               <select
                 disabled={bulkActionLoading}
                 value={bulkTelecallerId}
                 onChange={(e) => setBulkTelecallerId(e.target.value)}
-                className="px-2 py-1 text-xs font-bold bg-transparent text-slate-800 focus:outline-none cursor-pointer"
+                className="flex-1 sm:flex-none min-w-0 px-2 py-1 text-xs font-bold bg-transparent text-slate-800 focus:outline-none cursor-pointer truncate"
               >
                 <option value="">Select Telecaller...</option>
                 {user && <option value={user.id}>Myself ({user.name})</option>}
@@ -1230,7 +1244,7 @@ export default function CrmLeadsTab({
                 type="button"
                 disabled={bulkActionLoading || !bulkTelecallerId}
                 onClick={() => handleBulkAssign(bulkTelecallerId)}
-                className="px-3 py-1 rounded-lg text-xs font-black bg-[#2648E7] hover:bg-[#1e3bbd] text-white disabled:opacity-40 transition-colors shadow-xs"
+                className="px-3 py-1 rounded-lg text-xs font-black bg-[#2648E7] hover:bg-[#1e3bbd] text-white disabled:opacity-40 transition-colors shadow-xs shrink-0"
               >
                 Assign
               </button>
@@ -1246,7 +1260,7 @@ export default function CrmLeadsTab({
                 handleBulkMoveFolder(val === '__UNFILED__' ? null : val);
                 e.target.value = '';
               }}
-              className="px-3 py-1.5 text-xs font-bold bg-white text-slate-800 border border-blue-200/90 hover:border-[#2648E7]/60 rounded-xl focus:outline-none focus:border-[#2648E7] cursor-pointer shadow-2xs"
+              className="w-full sm:w-auto px-3 py-1.5 text-xs font-bold bg-white text-slate-800 border border-blue-200/90 hover:border-[#2648E7]/60 rounded-xl focus:outline-none focus:border-[#2648E7] cursor-pointer shadow-2xs"
             >
               <option value="">Move to Folder...</option>
               <option value="__UNFILED__">Unfiled</option>
@@ -1262,7 +1276,7 @@ export default function CrmLeadsTab({
               type="button"
               disabled={bulkActionLoading}
               onClick={() => setIsDistributeModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-[#2648E7] border border-blue-200 transition-colors"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-[#2648E7] border border-blue-200 transition-colors"
             >
               <Sparkles size={13} />
               <span>Distribute</span>
@@ -1273,7 +1287,7 @@ export default function CrmLeadsTab({
               type="button"
               disabled={bulkActionLoading}
               onClick={handleBulkUnassign}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors"
               title="Unassign selected leads"
             >
               <UserX size={13} />
@@ -1285,7 +1299,7 @@ export default function CrmLeadsTab({
               type="button"
               disabled={bulkActionLoading}
               onClick={handleBulkDelete}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors"
               title="Delete Selected Leads"
             >
               <Trash2 size={13} />
@@ -1295,7 +1309,7 @@ export default function CrmLeadsTab({
             <button
               type="button"
               onClick={handleClearSelection}
-              className="p-1.5 rounded-xl text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
+              className="hidden lg:inline-flex p-1.5 rounded-xl text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
               title="Deselect All"
             >
               <X size={15} />

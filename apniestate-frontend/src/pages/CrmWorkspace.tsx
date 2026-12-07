@@ -302,7 +302,7 @@ export default function CrmWorkspace() {
   }
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300">
+    <div className="p-3 sm:p-4 md:p-6 max-w-7xl mx-auto space-y-4 sm:space-y-6 animate-in fade-in duration-300">
       {/* Workspace Header */}
       <div className="border-b border-slate-200/80 pb-3 flex items-center justify-between gap-2">
         <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight" style={{ fontFamily: 'var(--font-display)' }}>

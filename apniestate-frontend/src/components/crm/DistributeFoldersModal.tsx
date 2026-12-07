@@ -179,8 +179,8 @@ export default function DistributeFoldersModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-      <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+      <div className="w-full max-w-2xl bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-white to-blue-50/70 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -377,12 +377,12 @@ export default function DistributeFoldersModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-end gap-2 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             disabled={saving}
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200/70"
+            className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200/70"
           >
             Cancel
           </button>
@@ -390,7 +390,7 @@ export default function DistributeFoldersModal({
             type="button"
             disabled={saving || loadingTeam || telecallers.length === 0 || targetFolders.length === 0}
             onClick={handleSave}
-            className="px-5 py-2 rounded-xl text-xs font-black text-white bg-[#2648E7] hover:bg-[#1e3bbd] shadow-sm disabled:opacity-40"
+            className="flex-1 sm:flex-none px-5 py-2.5 sm:py-2 rounded-xl text-xs font-black text-white bg-[#2648E7] hover:bg-[#1e3bbd] shadow-sm disabled:opacity-40"
           >
             {saving ? 'Saving...' : isSingleMode ? 'Save Access' : 'Apply Distribution'}
           </button>
