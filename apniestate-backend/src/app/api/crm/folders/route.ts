@@ -21,21 +21,29 @@ export const GET = withCrmAuth(async (req: NextRequest, user) => {
     let permittedFolderIds: string[] = [];
     if (isTelecaller) {
       permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, cid);
-      if (permittedFolderIds.length === 0) {
-        return ok([]);
-      }
     }
 
-    const folderWhere: any = { company_id: cid };
-    if (isTelecaller) {
-      folderWhere.id = { in: permittedFolderIds };
-    }
+    const folderWhere: any = isTelecaller
+      ? {
+          company_id: cid,
+          OR: [
+            ...(permittedFolderIds.length > 0 ? [{ id: { in: permittedFolderIds } }] : []),
+            { leads: { some: { OR: [{ assigned_to: user.sub }, { created_by: user.sub }] } } },
+          ],
+        }
+      : { company_id: cid };
 
     const leadBaseWhere: any = isTelecaller
       ? {
           company_id: cid,
-          folder_id: { in: permittedFolderIds },
-          OR: [{ assigned_to: user.sub }, { created_by: user.sub }, { assigned_to: null }],
+          folder_id: { not: null },
+          OR: [
+            { assigned_to: user.sub },
+            { created_by: user.sub },
+            ...(permittedFolderIds.length > 0
+              ? [{ folder_id: { in: permittedFolderIds }, assigned_to: null }]
+              : []),
+          ],
         }
       : { company_id: cid, folder_id: { not: null } };
 
@@ -66,7 +74,7 @@ export const GET = withCrmAuth(async (req: NextRequest, user) => {
         where: isTelecaller
           ? {
               company_id: cid,
-              folder_id: { in: permittedFolderIds },
+              ...(permittedFolderIds.length > 0 ? { folder_id: { in: permittedFolderIds } } : { folder_id: "__NONE__" }),
               assigned_to: null,
             }
           : { company_id: cid, folder_id: { not: null }, assigned_to: null },

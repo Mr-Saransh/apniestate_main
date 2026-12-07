@@ -3,7 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, notFound, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
-import { canTelecallerAccessLead, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
+import { canTelecallerAccessLead, crmAnalyticsCache, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // GET /api/crm/leads/[id]
 export const GET = withCrmAuth(async (req, user, context) => {
@@ -95,7 +95,11 @@ export const PUT = withCrmAuth(async (req, user, context) => {
           select: { id: true },
         });
         if (!folder) return badRequest("Invalid lead folder");
-        if (crmCtx.leadScope === "OWN" && !permittedFolderIds.includes(folder.id)) {
+        if (
+          crmCtx.leadScope === "OWN" &&
+          folder.id !== existing.folder_id &&
+          !permittedFolderIds.includes(folder.id)
+        ) {
           return forbidden("You do not have permission to move leads into this folder.");
         }
         folder_id = folder.id;
@@ -155,6 +159,8 @@ export const PUT = withCrmAuth(async (req, user, context) => {
         },
       });
     }
+
+    crmAnalyticsCache.deletePrefix(`${user.company_id}_`);
 
     if (lead.assigned_to && lead.assigned_to !== existing.assigned_to) {
       await prisma.notification.create({

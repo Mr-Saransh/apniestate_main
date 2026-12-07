@@ -79,10 +79,38 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
     let totalLeadsAssigned = 0;
 
     await prisma.$transaction(async (tx) => {
+      const targetFolderIds = cleanAssignments.map((a) => a.folder_id);
+      const existingAccessRows = await tx.crmLeadFolderAccess.findMany({
+        where: { company_id: cid, folder_id: { in: targetFolderIds } },
+        select: { folder_id: true, user_id: true },
+      });
+
+      const nextSetByFolder = new Map<string, Set<string>>();
+      cleanAssignments.forEach((a) => nextSetByFolder.set(a.folder_id, new Set(a.user_ids)));
+
+      const revokedByFolder = new Map<string, string[]>();
+      for (const row of existingAccessRows) {
+        const nextUsers = nextSetByFolder.get(row.folder_id);
+        if (nextUsers && !nextUsers.has(row.user_id)) {
+          const list = revokedByFolder.get(row.folder_id) || [];
+          list.push(row.user_id);
+          revokedByFolder.set(row.folder_id, list);
+        }
+      }
+
+      for (const [fid, revokedUids] of revokedByFolder.entries()) {
+        if (revokedUids.length > 0) {
+          await tx.crmLead.updateMany({
+            where: { company_id: cid, folder_id: fid, assigned_to: { in: revokedUids } },
+            data: { assigned_to: null },
+          });
+        }
+      }
+
       await tx.crmLeadFolderAccess.deleteMany({
         where: {
           company_id: cid,
-          folder_id: { in: cleanAssignments.map((a) => a.folder_id) },
+          folder_id: { in: targetFolderIds },
         },
       });
 

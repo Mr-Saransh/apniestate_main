@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { crmAnalyticsCache } from "@/modules/crm/folder-access";
 
 interface DistributeBody {
   lead_ids?: string[];
@@ -30,7 +31,7 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
     const body: DistributeBody = await req.json();
 
     // 1. Determine which leads to distribute
-    let leadsToDistribute: { id: string; name: string }[] = [];
+    let leadsToDistribute: { id: string; name: string; folder_id: string | null }[] = [];
 
     if (body.lead_ids && body.lead_ids.length > 0) {
       leadsToDistribute = await prisma.crmLead.findMany({
@@ -38,7 +39,7 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
           id: { in: body.lead_ids },
           company_id: cid,
         },
-        select: { id: true, name: true },
+        select: { id: true, name: true, folder_id: true },
       });
     } else if (body.distribute_unassigned) {
       leadsToDistribute = await prisma.crmLead.findMany({
@@ -46,7 +47,7 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
           company_id: cid,
           assigned_to: null,
         },
-        select: { id: true, name: true },
+        select: { id: true, name: true, folder_id: true },
         orderBy: { created_at: "desc" },
       });
     } else {
@@ -180,6 +181,8 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
           })),
       });
     });
+
+    crmAnalyticsCache.deletePrefix(`${cid}_`);
 
     const summaryList = Object.values(recipientSummary).filter((s) => s.count > 0);
 

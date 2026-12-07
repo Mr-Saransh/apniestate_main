@@ -3,7 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
-import { getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
+import { crmAnalyticsCache, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // POST /api/crm/leads/import — High performance bulk import with batch queries
 export const POST = withCrmAuth(async (req: NextRequest, user) => {
@@ -33,7 +33,17 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
       if (crmCtx.leadScope === "OWN") {
         const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
         if (!permittedFolderIds.includes(folder.id)) {
-          return forbidden("You do not have permission to import leads into this folder.");
+          const hasAssignedInFolder = await prisma.crmLead.findFirst({
+            where: {
+              company_id: user.company_id,
+              folder_id: folder.id,
+              OR: [{ assigned_to: user.sub }, { created_by: user.sub }],
+            },
+            select: { id: true },
+          });
+          if (!hasAssignedInFolder) {
+            return forbidden("You do not have permission to import leads into this folder.");
+          }
         }
       }
       validFolderId = folder.id;
@@ -202,6 +212,8 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
       toCreate.length > 0 ? prisma.crmLead.createMany({ data: toCreate }) : Promise.resolve({ count: 0 }),
       updatePromises.length > 0 ? Promise.all(updatePromises) : Promise.resolve([]),
     ]);
+
+    crmAnalyticsCache.deletePrefix(`${user.company_id}_`);
 
     return ok({
       created: createResult.count,

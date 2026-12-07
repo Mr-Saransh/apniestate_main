@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { authApi, type AuthUser, type LoginCredentials, type SignupCredentials, type Membership, type AuthResponse } from '@/api/auth';
 import { permissionsApi } from '@/api/permissions';
+import { apiClient } from '@/api/client';
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -110,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const login = useCallback(async (credentials: LoginCredentials) => {
+    apiClient.clearCache();
     const response = await authApi.login(credentials);
     if (response.success && response.data) {
       const { accessToken, refreshToken, user: userData } = response.data;
@@ -123,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signup = useCallback(async (credentials: SignupCredentials) => {
+    apiClient.clearCache();
     const response = await authApi.signup(credentials);
     if (response.success && response.data) {
       const { accessToken, refreshToken, user: userData } = response.data;
@@ -136,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setAuthSession = useCallback((newToken: string, newUser: AuthUser) => {
+    apiClient.clearCache();
     setToken(newToken);
     setUser(newUser);
     localStorage.setItem('access_token', newToken);
@@ -147,12 +151,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await authApi.logout();
     } catch {
     } finally {
+      apiClient.clearCache();
       setToken(null);
       setUser(null);
       setPermissions([]);
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
       localStorage.removeItem('user');
+      localStorage.removeItem('apniestate_app_mode');
     }
   }, []);
 

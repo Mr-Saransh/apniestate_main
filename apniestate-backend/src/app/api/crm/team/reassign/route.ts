@@ -3,6 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
+import { crmAnalyticsCache } from "@/modules/crm/folder-access";
 
 // POST /api/crm/team/reassign — Bulk reassign leads
 export const POST = withCrmAuth(async (req, user) => {
@@ -57,6 +58,8 @@ export const POST = withCrmAuth(async (req, user) => {
         assigned_to: to_user_id,
       },
     });
+
+    crmAnalyticsCache.deletePrefix(`${user.company_id}_`);
 
     return ok({ updatedCount: result.count }, `${result.count} lead(s) reassigned successfully`);
   } catch (err: any) {

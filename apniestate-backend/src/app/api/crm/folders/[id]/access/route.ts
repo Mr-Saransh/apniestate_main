@@ -57,6 +57,26 @@ export const PUT = withCrmAuth(async (req: NextRequest, user, context) => {
     let distributedCount = 0;
 
     await prisma.$transaction(async (tx) => {
+      // Find users whose folder permission is being explicitly revoked
+      const existingAccess = await tx.crmLeadFolderAccess.findMany({
+        where: { folder_id: folderId, company_id: cid },
+        select: { user_id: true },
+      });
+      const validSet = new Set(validUserIds);
+      const revokedUserIds = existingAccess.map((a) => a.user_id).filter((uid) => !validSet.has(uid));
+
+      if (revokedUserIds.length > 0) {
+        // Return leads assigned to revoked telecallers in this folder back to unassigned pool
+        await tx.crmLead.updateMany({
+          where: {
+            company_id: cid,
+            folder_id: folderId,
+            assigned_to: { in: revokedUserIds },
+          },
+          data: { assigned_to: null },
+        });
+      }
+
       await tx.crmLeadFolderAccess.deleteMany({
         where: { folder_id: folderId, company_id: cid },
       });

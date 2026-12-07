@@ -35,21 +35,16 @@ export async function getTelecallerPermittedFolderIds(
 
 /**
  * Builds Prisma lead filter scoping a Telecaller strictly to:
- *  - Leads in folders where they were granted permission (assigned to them, created by them, or unassigned in that folder)
- *  - Unfiled leads (folder_id = null) assigned to or created by them
+ *  - Leads directly assigned to or created by them (guarantees Admin count === Telecaller count)
+ *  - Unassigned leads inside folders they have explicit permission to access
  */
 export function buildTelecallerLeadScope(userId: string, permittedFolderIds: string[]) {
-  const scopes: any[] = [
-    {
-      folder_id: null,
-      OR: [{ assigned_to: userId }, { created_by: userId }],
-    },
-  ];
+  const scopes: any[] = [{ OR: [{ assigned_to: userId }, { created_by: userId }] }];
 
   if (permittedFolderIds.length > 0) {
-    scopes.unshift({
+    scopes.push({
       folder_id: { in: permittedFolderIds },
-      OR: [{ assigned_to: userId }, { created_by: userId }, { assigned_to: null }],
+      assigned_to: null,
     });
   }
 
@@ -61,15 +56,11 @@ export function canTelecallerAccessLead(
   permittedFolderIds: string[],
   lead: { folder_id: string | null; assigned_to: string | null; created_by: string }
 ): boolean {
-  if (lead.folder_id) {
-    if (!permittedFolderIds.includes(lead.folder_id)) {
-      return false;
-    }
-    return (
-      lead.assigned_to === userId ||
-      lead.created_by === userId ||
-      lead.assigned_to === null
-    );
+  if (lead.assigned_to === userId || lead.created_by === userId) {
+    return true;
   }
-  return lead.assigned_to === userId || lead.created_by === userId;
+  if (lead.folder_id && permittedFolderIds.includes(lead.folder_id) && lead.assigned_to === null) {
+    return true;
+  }
+  return false;
 }

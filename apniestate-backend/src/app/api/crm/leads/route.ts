@@ -3,7 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, created, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
-import { buildTelecallerLeadScope, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
+import { buildTelecallerLeadScope, crmAnalyticsCache, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 // GET /api/crm/leads — list leads scoped to role hierarchy and company
 export const GET = withCrmAuth(async (req, user) => {
@@ -134,7 +134,17 @@ export const POST = withCrmAuth(async (req, user) => {
       if (crmCtx.leadScope === "OWN") {
         const permittedFolderIds = await getTelecallerPermittedFolderIds(user.sub, user.company_id);
         if (!permittedFolderIds.includes(folder.id)) {
-          return forbidden("You do not have permission to add leads to this folder.");
+          const hasAssignedInFolder = await prisma.crmLead.findFirst({
+            where: {
+              company_id: user.company_id,
+              folder_id: folder.id,
+              OR: [{ assigned_to: user.sub }, { created_by: user.sub }],
+            },
+            select: { id: true },
+          });
+          if (!hasAssignedInFolder) {
+            return forbidden("You do not have permission to add leads to this folder.");
+          }
         }
       }
       validFolderId = folder.id;
@@ -171,6 +181,8 @@ export const POST = withCrmAuth(async (req, user) => {
         folder: { select: { id: true, name: true, color: true } },
       },
     });
+
+    crmAnalyticsCache.deletePrefix(`${user.company_id}_`);
 
     if (lead.assigned_to) {
       await prisma.notification.create({

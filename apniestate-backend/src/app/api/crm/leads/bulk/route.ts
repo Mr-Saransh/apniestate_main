@@ -3,7 +3,7 @@ import { withCrmAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, forbidden, serverError } from "@/lib/response";
 import { getCrmUserContext } from "@/modules/crm/crm-permissions";
-import { buildTelecallerLeadScope, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
+import { buildTelecallerLeadScope, crmAnalyticsCache, getTelecallerPermittedFolderIds } from "@/modules/crm/folder-access";
 
 interface BulkActionBody {
   lead_ids: string[];
@@ -56,6 +56,8 @@ export const POST = withCrmAuth(async (req: NextRequest, user) => {
         where: { id: { in: body.lead_ids }, company_id: cid },
         data: { assigned_to: recipient.id },
       });
+
+      crmAnalyticsCache.deletePrefix(`${cid}_`);
 
       if (res.count > 0) {
         await prisma.notification.create({
