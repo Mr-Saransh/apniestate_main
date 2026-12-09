@@ -1,4 +1,4 @@
-import React, { useState, useEffect, type FormEvent } from 'react';
+import React, { useState, useEffect, useMemo, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Plus, X, Truck, FileText, TrendingUp, IndianRupee, ArrowDownLeft, ArrowUpRight, Wallet, PieChart } from 'lucide-react';
 import { apiClient } from '@/api/client';
@@ -79,6 +79,7 @@ export default function FinancePage() {
   const [description, setDescription] = useState('');
   const [reference, setReference] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [txFilter, setTxFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
 
   const loadData = async () => {
     if (!activeProjectId) {
@@ -100,7 +101,7 @@ export default function FinancePage() {
       ]);
       if (cashRes.data) setData(cashRes.data);
       if (summaryRes.data) setSummary(summaryRes.data);
-      if (expRes.data) setExpenses(expRes.data.slice(0, 5));
+      if (expRes.data) setExpenses(expRes.data);
       if (duesRes.data?.summary) setDuesSummary(duesRes.data.summary);
     } catch (err) {
       console.error('Failed to load finance data', err);
@@ -145,7 +146,8 @@ export default function FinancePage() {
         category,
         description: description || null,
         reference: reference || null,
-        date
+        date,
+        project_id: activeProjectId
       });
       handleCloseModal();
       loadData();
@@ -155,6 +157,35 @@ export default function FinancePage() {
       setSaving(false);
     }
   };
+
+  const recentTransactions = useMemo(() => {
+    const cashbookItems = (data?.entries || []).map((entry) => ({
+      id: `cb-${entry.id}`,
+      flow: (entry.type === 'CREDIT' ? 'IN' : 'OUT') as 'IN' | 'OUT',
+      amount: entry.amount,
+      category: entry.category,
+      description: entry.description || entry.category,
+      reference: entry.reference,
+      date: entry.date,
+      source: 'Cashbook' as const,
+    }));
+
+    const expenseItems = expenses.map((e) => ({
+      id: `exp-${e.id}`,
+      flow: 'OUT' as const,
+      amount: e.amount,
+      category: e.category,
+      description: e.description || e.category,
+      reference: undefined,
+      date: e.date,
+      source: 'Expense' as const,
+    }));
+
+    return [...cashbookItems, ...expenseItems]
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .filter((tx) => txFilter === 'ALL' || tx.flow === txFilter)
+      .slice(0, 15);
+  }, [data?.entries, expenses, txFilter]);
 
   if (loading && !data) {
     return (
@@ -370,30 +401,88 @@ export default function FinancePage() {
             </Card>
           </div>
 
-          {/* Transactions */}
+          {/* Recent Transactions (Money In & Money Out) */}
           <div>
-            <SectionLabel>Recent Expenses</SectionLabel>
+            <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">
+                Recent Transactions
+              </p>
+              <div className="inline-flex items-center gap-1 bg-white border border-border rounded-xl p-0.5 shadow-2xs">
+                {(
+                  [
+                    { id: 'ALL', label: 'All' },
+                    { id: 'IN', label: 'Money In' },
+                    { id: 'OUT', label: 'Money Out' },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setTxFilter(pill.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      txFilter === pill.id
+                        ? pill.id === 'IN'
+                          ? 'bg-emerald-600 text-white'
+                          : pill.id === 'OUT'
+                          ? 'bg-red-600 text-white'
+                          : 'bg-[#2648E7] text-white'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <Card className="overflow-hidden">
-              {expenses.length === 0 ? (
-                <div className="p-8 text-center text-muted-foreground text-sm font-semibold">No expenses found</div>
+              {recentTransactions.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground text-sm font-semibold">
+                  No transactions found
+                </div>
               ) : (
-                expenses.map((e, i) => (
-                  <div key={e.id}>
-                    {i > 0 && <div className="h-px bg-border mx-4" />}
-                    <div className="px-4 py-3.5 flex items-center gap-3">
-                      <div className="size-9 rounded-xl flex items-center justify-center shrink-0 bg-red-50">
-                        <IndianRupee size={15} className="text-red-500" />
+                recentTransactions.map((tx, i) => {
+                  const isIn = tx.flow === 'IN';
+                  return (
+                    <div key={tx.id}>
+                      {i > 0 && <div className="h-px bg-border mx-4" />}
+                      <div className="px-4 py-3.5 flex items-center gap-3">
+                        <div
+                          className={`size-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            isIn ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'
+                          }`}
+                        >
+                          {isIn ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="font-semibold text-foreground text-sm truncate">
+                              {tx.description}
+                            </p>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                                isIn
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-red-50 text-red-700'
+                              }`}
+                            >
+                              {isIn ? 'Money In' : 'Money Out'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground truncate mt-0.5">
+                            {new Date(tx.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {tx.category} · {tx.source}
+                          </p>
+                        </div>
+                        <p
+                          className={`font-bold text-sm shrink-0 ${
+                            isIn ? 'text-emerald-700' : 'text-red-600'
+                          }`}
+                        >
+                          {isIn ? '+' : '-'}{fmt(tx.amount)}
+                        </p>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-foreground text-sm truncate">{e.description || e.category}</p>
-                        <p className="text-xs text-muted-foreground truncate">{new Date(e.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {e.category}</p>
-                      </div>
-                      <p className="font-bold text-sm shrink-0 text-foreground">
-                        {fmt(e.amount)}
-                      </p>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </Card>
           </div>
@@ -416,11 +505,29 @@ export default function FinancePage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
                   <label className={`flex flex-col items-center gap-1 p-3 rounded-xl border-2 cursor-pointer transition-colors ${type === 'CREDIT' ? 'border-emerald-500 bg-emerald-50' : 'border-border hover:bg-muted'}`}>
-                    <input type="radio" name="entrytype" checked={type === 'CREDIT'} onChange={() => setType('CREDIT')} className="hidden" />
+                    <input
+                      type="radio"
+                      name="entrytype"
+                      checked={type === 'CREDIT'}
+                      onChange={() => {
+                        setType('CREDIT');
+                        setCategory('Client Payment');
+                      }}
+                      className="hidden"
+                    />
                     <span className="text-xs font-bold text-emerald-600">Money In</span>
                   </label>
                   <label className={`flex flex-col items-center gap-1 p-3 rounded-xl border-2 cursor-pointer transition-colors ${type === 'DEBIT' ? 'border-red-500 bg-red-50' : 'border-border hover:bg-muted'}`}>
-                    <input type="radio" name="entrytype" checked={type === 'DEBIT'} onChange={() => setType('DEBIT')} className="hidden" />
+                    <input
+                      type="radio"
+                      name="entrytype"
+                      checked={type === 'DEBIT'}
+                      onChange={() => {
+                        setType('DEBIT');
+                        setCategory('Materials');
+                      }}
+                      className="hidden"
+                    />
                     <span className="text-xs font-bold text-red-500">Money Out</span>
                   </label>
                 </div>
