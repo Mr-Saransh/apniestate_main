@@ -261,7 +261,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
       {/* Mode Switcher Pill (ERP <-> CRM) — VISIBLE TO BUILDER OR DUAL-ROLE (ERP+CRM) USERS */}
       {canSwitchMode && (
         <div className="px-3 py-2.5 border-b border-white/10 bg-black/10 shrink-0">
-          <div className="flex bg-black/25 p-1 rounded-xl relative">
+          <div data-tour="sidebar-mode-switcher" className="flex bg-black/25 p-1 rounded-xl relative">
             <button
               type="button"
               onClick={() => setMode('ERP')}

@@ -1,12 +1,14 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { MapPin, Bell, Menu, ChevronDown, Check, Building2, Plus, Sparkles, Briefcase } from 'lucide-react';
+import React, { useState, useRef, useEffect, useMemo, Suspense } from 'react';
+import { MapPin, Bell, Menu, ChevronDown, Check, Building2, Plus, Sparkles, Briefcase, HelpCircle } from 'lucide-react';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { useAppMode } from '@/context/AppModeContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { subscriptionApi, CompanyEntitlements } from '@/api/subscription';
-import { getUserCrmRole } from '@/config/crm-permissions';
+import { getUserCrmRole, isHrOnlyUser } from '@/config/crm-permissions';
 import { apiClient } from '@/api/client';
+
+const TutorialSlideshow = React.lazy(() => import('@/components/tutorial/TutorialSlideshow'));
 
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, { label: string; bg: string; text: string; dot: string }> = {
@@ -37,7 +39,24 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
   const [showSwitcher, setShowSwitcher] = useState(false);
   const [entitlements, setEntitlements] = useState<CompanyEntitlements | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [hasLoadedTutorial, setHasLoadedTutorial] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
+
+  const tutorialUserContext = useMemo(
+    () => ({
+      userRole: user?.role,
+      crmRole: (crmRole || (isHrOnlyUser(user) ? 'HR' : 'NONE')) as 'BUILDER' | 'CRM_MANAGER' | 'TELECALLER' | 'HR' | 'NONE',
+      isHrOnly: isHrOnlyUser(user),
+      isCrmMode: mode === 'CRM' || isCrmOnly,
+    }),
+    [user, crmRole, mode, isCrmOnly]
+  );
+
+  const openTutorial = () => {
+    setHasLoadedTutorial(true);
+    setShowTutorial(true);
+  };
 
   useEffect(() => {
     subscriptionApi.getEntitlements()
@@ -83,7 +102,7 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
       </button>
 
       {/* Left Branding / Switcher: CRM vs ERP vs Sub Contractor */}
-      <div className="flex-1 min-w-0 relative" ref={switcherRef}>
+      <div data-tour="topbar-switcher" className="flex-1 min-w-0 relative" ref={switcherRef}>
         {user?.role === 'SUB_CONTRACTOR' ? (
           <div className="flex items-center gap-2.5">
             <div className="size-8 rounded-lg bg-white/15 text-white flex items-center justify-center font-black shrink-0 shadow-xs">
@@ -207,10 +226,22 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
       </div>
 
       {/* Right icons */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
+          type="button"
+          data-tour="topbar-help"
+          onClick={openTutorial}
+          className="relative size-9 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+          title="Page & Web Guide (?)"
+          aria-label="Open interactive guide"
+        >
+          <HelpCircle size={18} className="text-white" />
+        </button>
+        <button
+          type="button"
+          data-tour="topbar-notifications"
           onClick={() => navigate('/notifications')}
-          className="relative size-10 rounded-xl bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center"
+          className="relative size-9 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center cursor-pointer"
           title="Notifications"
           aria-label="Notifications"
         >
@@ -222,13 +253,25 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
           )}
         </button>
         <button
+          type="button"
+          data-tour="topbar-profile"
           onClick={() => navigate('/profile')}
-          className="size-10 rounded-full flex items-center justify-center text-[#2648E7] font-bold text-sm shrink-0 shadow-md bg-white hover:bg-gray-50 transition-colors ring-2 ring-white/20"
+          className="size-9 sm:size-10 rounded-full flex items-center justify-center text-[#2648E7] font-bold text-sm shrink-0 shadow-md bg-white hover:bg-gray-50 transition-colors ring-2 ring-white/20 cursor-pointer"
           title="User Profile"
         >
           {initials}
         </button>
       </div>
+
+      {(hasLoadedTutorial || showTutorial) && (
+        <Suspense fallback={null}>
+          <TutorialSlideshow
+            isOpen={showTutorial}
+            onClose={() => setShowTutorial(false)}
+            userContext={tutorialUserContext}
+          />
+        </Suspense>
+      )}
     </header>
   );
 }

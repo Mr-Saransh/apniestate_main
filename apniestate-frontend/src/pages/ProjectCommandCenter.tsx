@@ -191,7 +191,7 @@ export default function ProjectCommandCenter() {
       </div>
 
       {/* Info + Shortcut KPI Row */}
-      <div className="grid grid-cols-3 gap-3">
+      <div data-tour="erp-kpis" className="grid grid-cols-3 gap-3">
         {[
           {
             icon: <Users size={18} className="text-[#2648E7]" />,
@@ -445,7 +445,7 @@ export default function ProjectCommandCenter() {
       </div>
 
       {/* Quick Actions */}
-      <div>
+      <div data-tour="erp-quick-actions">
         <SectionLabel>Quick Actions</SectionLabel>
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
           {[

@@ -675,7 +675,7 @@ export default function CrmLeadsTab({
           )}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div data-tour="crm-leads-actions" className="flex items-center gap-2 flex-wrap">
           {onOpenImportLeads && (
             <button
               type="button"
@@ -716,7 +716,7 @@ export default function CrmLeadsTab({
       </div>
 
       {/* ─── 2. LEAD FOLDERS (Responsive, Full Name Visibility) ─── */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+      <div data-tour="crm-leads-folders" className="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Folder size={15} className="text-[#2648E7]" />
@@ -921,7 +921,7 @@ export default function CrmLeadsTab({
         </div>
 
         {/* ─── DATE-WISE RECORDS BAR (Scoped to Active Folder) ────── */}
-        <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div data-tour="crm-leads-dates" className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5 flex-1 min-w-0 w-full">
             <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
               <Calendar size={13} className="text-[#2648E7]" />
