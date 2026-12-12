@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/middleware/auth.middleware';
+import { calculateProjectCategorySpending } from '@/modules/budgets/budgets.service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -303,39 +304,105 @@ export const GET = withAuth(async (request: Request, user: any) => {
       };
     });
 
-    // Vendors
-    const vendors = await prisma.vendor.findMany({
-      where: { company_id: user.company_id },
-      include: {
-        purchase_orders: true,
-        invoices: true,
-        payments: true
-      },
+    // Vendors (Connected with Material Entries & Finance Dues)
+    const [vendors, projectDues, materialBudgets, companyMaterials, categorySpending] = await Promise.all([
+      prisma.vendor.findMany({
+        where: { company_id: user.company_id },
+        include: {
+          purchase_orders: {
+            where: { project_id: projectId, status: { notIn: ['CANCELLED', 'REJECTED'] } },
+          },
+          invoices: true,
+          payments: true,
+        },
+      }),
+      prisma.financeDue.findMany({
+        where: {
+          company_id: user.company_id || undefined,
+          project_id: projectId,
+          due_type: 'VENDOR_PURCHASE',
+        },
+        include: { payments: { orderBy: { payment_date: 'desc' } } },
+      }),
+      prisma.budget.findMany({
+        where: {
+          project_id: projectId,
+          category: { in: ['MATERIALS', 'MATERIAL'] as any },
+        },
+      }),
+      prisma.material.findMany({
+        where: { company_id: user.company_id || undefined },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, unit: true, category: true, preferred_vendor_id: true },
+      }),
+      calculateProjectCategorySpending(projectId),
+    ]);
+
+    const dueByPoId = new Map<string, typeof projectDues[0]>();
+    const dueStatsByVendorId = new Map<string, { total: number; paid: number; remaining: number }>();
+    projectDues.forEach((d) => {
+      if (d.purchase_order_id) {
+        dueByPoId.set(d.purchase_order_id, d);
+      }
+      if (d.vendor_id) {
+        const cur = dueStatsByVendorId.get(d.vendor_id) || { total: 0, paid: 0, remaining: 0 };
+        cur.total += Number(d.total_amount) || 0;
+        cur.paid += Number(d.paid_amount) || 0;
+        cur.remaining += Number(d.remaining_amount) || 0;
+        dueStatsByVendorId.set(d.vendor_id, cur);
+      }
     });
 
     const formattedVendors = vendors.map(v => {
-      const due = v.invoices.reduce((sum, i) => sum + i.total, 0) - v.payments.reduce((sum, p) => sum + p.amount, 0);
+      const legacyDue = v.invoices.reduce((sum, i) => sum + i.total, 0) - v.payments.reduce((sum, p) => sum + p.amount, 0);
+      const fd = dueStatsByVendorId.get(v.id);
+      const dueVal = Math.max(0, (fd?.remaining || 0) + Math.max(0, legacyDue));
+      const totalPurchased = fd?.total || v.purchase_orders.reduce((sum, po) => sum + (Number(po.total_amount) || 0), 0);
       return {
         id: v.id,
         name: v.name,
         category: v.category || 'General',
+        phone: v.phone || null,
         gst: v.gst_number ? `GST: ${v.gst_number}` : 'No GST',
         orders: v.purchase_orders.length,
-        due: `₹${Math.max(0, due).toLocaleString()}`,
+        totalPurchased,
+        paidAmount: fd?.paid || 0,
+        dueAmount: dueVal,
+        due: `₹${dueVal.toLocaleString('en-IN')}`,
       };
     });
-
-
 
     const attachments = await prisma.attachment.findMany({
       where: { entity_type: 'GRN', entity_id: { in: grns.map(g => g.id) }, category: 'Bill' }
     });
 
+    // Latest rates per material from recent POs for quick autocomplete
+    const lastRateByMaterialId = new Map<string, { rate: number; vendorId: string }>();
+    orders.forEach((o) => {
+      (o.items || []).forEach((it) => {
+        if (!lastRateByMaterialId.has(it.material_id) && it.unit_price > 0) {
+          lastRateByMaterialId.set(it.material_id, {
+            rate: it.unit_price,
+            vendorId: o.vendor_id,
+          });
+        }
+      });
+    });
+
     const formattedGrns = grns.map(g => {
       const bill = attachments.find(a => a.entity_id === g.id);
+      const linkedDue = dueByPoId.get(g.po_id);
+
+      let poMeta: any = null;
+      if (g.purchase_order.notes && g.purchase_order.notes.startsWith('{')) {
+        try {
+          poMeta = JSON.parse(g.purchase_order.notes);
+        } catch {}
+      }
 
       let deliveryTime = '';
       let deliverySpeed = 'ON_TIME';
+      let challanNumber = poMeta?.challanNumber || '';
       if (g.date) {
         deliveryTime = new Date(g.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
       }
@@ -345,31 +412,81 @@ export const GET = withAuth(async (request: Request, user: any) => {
 
         const speedMatch = g.remarks.match(/\[Speed:\s*([^\]]+)\]/i);
         if (speedMatch) deliverySpeed = speedMatch[1].trim();
+
+        const challanMatch = g.remarks.match(/\[Challan:\s*([^\]]+)\]/i);
+        if (!challanNumber && challanMatch) challanNumber = challanMatch[1].trim();
       }
+
+      const fullItems = g.items.map(i => {
+        const poItem = g.purchase_order.items.find(po => po.material_id === i.material_id);
+        const price = poItem?.unit_price || 0;
+        const acceptedQty = g.quality_status === 'REJECTED'
+          ? 0
+          : g.quality_status === 'PARTIAL'
+            ? Math.max(0, i.received_qty - ((i.rejected_qty || 0) + (i.damaged_qty || 0)))
+            : i.received_qty;
+        return {
+          materialId: i.material_id,
+          name: i.material.name,
+          qty: i.received_qty,
+          acceptedQty,
+          unit: i.material.unit,
+          price,
+          total: price * acceptedQty,
+        };
+      });
+
+      const computedTotal = Number(g.purchase_order.total_amount) || fullItems.reduce((s, it) => s + it.total, 0);
+      const paidAmount = linkedDue ? Number(linkedDue.paid_amount) || 0 : 0;
+      const remainingDue = linkedDue ? Number(linkedDue.remaining_amount) || 0 : 0;
+      const paymentStatus = linkedDue
+        ? linkedDue.status
+        : (g.quality_status === 'REJECTED' ? 'CANCELLED' : 'RECORDED');
 
       return {
         id: g.id,
-        name: g.items.length > 0 ? `${g.items[0].material.name} — ${g.items[0].received_qty} ${g.items[0].material.unit}${g.items.length > 1 ? ` +${g.items.length - 1} more` : ''}` : 'Items',
+        poId: g.po_id,
+        poNumber: g.purchase_order.po_number,
+        entryType: poMeta?.entryType || 'PO_GRN',
+        challanNumber,
+        name: g.items.length > 0 ? `${g.items[0].material.name} — ${g.items[0].received_qty} ${g.items[0].material.unit}${g.items.length > 1 ? ` +${g.items.length - 1} more` : ''}` : 'Material Entry',
         vendor: g.purchase_order.vendor.name,
         vendorId: g.purchase_order.vendor.id,
-        amount: `₹${g.purchase_order.total_amount.toLocaleString()}`, // Approximate for GRN
+        vendorPhone: g.purchase_order.vendor.phone || null,
+        amount: `₹${computedTotal.toLocaleString('en-IN')}`,
+        totalAmount: computedTotal,
+        paidAmount,
+        remainingDue,
+        paymentStatus,
+        dueId: linkedDue?.id || null,
         received: new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
         receivedAt: (g.date || g.created_at).toISOString(),
         receivedTime: deliveryTime,
         deliverySpeed,
-        remarks: g.remarks,
+        remarks: poMeta?.userNotes || g.remarks,
         quality: g.quality_status, // GOOD, REJECTED, PARTIAL
         billUrl: bill?.secure_url || null,
-        fullItems: g.items.map(i => {
-          const poItem = g.purchase_order.items.find(po => po.material_id === i.material_id);
-          return {
-            name: i.material.name,
-            qty: i.received_qty,
-            unit: i.material.unit,
-            price: poItem?.unit_price || 0,
-            total: (poItem?.unit_price || 0) * i.received_qty
-          };
-        })
+        fullItems,
+      };
+    });
+
+    const totalMaterialsBudgetAllocated = materialBudgets.reduce((s, b) => s + (Number(b.allocated) || 0), 0);
+    const totalMaterialsBudgetSpent = categorySpending.MATERIALS || 0;
+    const materialsStats = {
+      totalPurchased: formattedGrns.reduce((s, g) => s + (g.totalAmount || 0), 0),
+      totalPaid: projectDues.reduce((s, d) => s + (Number(d.paid_amount) || 0), 0),
+      totalDue: projectDues.reduce((s, d) => s + (Number(d.remaining_amount) || 0), 0),
+      entriesCount: formattedGrns.length,
+    };
+    const materialsCatalog = companyMaterials.map(m => {
+      const rateHint = lastRateByMaterialId.get(m.id);
+      return {
+        id: m.id,
+        name: m.name,
+        unit: m.unit,
+        category: m.category || 'General',
+        lastRate: rateHint?.rate || 0,
+        lastVendorId: rateHint?.vendorId || m.preferred_vendor_id || null,
       };
     });
 
@@ -440,6 +557,15 @@ export const GET = withAuth(async (request: Request, user: any) => {
       quotations: formattedQuotations,
       inventory: formattedInventory,
       consumption_logs: formattedConsumption,
+      materials_budget: {
+        allocated: totalMaterialsBudgetAllocated,
+        spent: totalMaterialsBudgetSpent,
+        remaining: totalMaterialsBudgetAllocated - totalMaterialsBudgetSpent,
+        utilization: totalMaterialsBudgetAllocated > 0 ? Math.round((totalMaterialsBudgetSpent / totalMaterialsBudgetAllocated) * 100) : 0,
+        configured: materialBudgets.length > 0,
+      },
+      materials_stats: materialsStats,
+      materials_catalog: materialsCatalog,
     });
   } catch (error: any) {
     console.error('Purchase Summary API Error:', error);

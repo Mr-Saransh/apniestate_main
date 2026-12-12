@@ -18,7 +18,12 @@ const QUICK_TAGS = [
   '🚫 Overpriced / Hidden Charges'
 ];
 
-export default function VendorsPage() {
+interface VendorsPageProps {
+  onRecordMaterialForVendor?: (vendorId: string) => void;
+  externalCreateTrigger?: number;
+}
+
+export default function VendorsPage({ onRecordMaterialForVendor, externalCreateTrigger }: VendorsPageProps = {}) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -59,6 +64,12 @@ export default function VendorsPage() {
     }
     loadVendors();
   }, []);
+
+  useEffect(() => {
+    if (externalCreateTrigger && externalCreateTrigger > 0) {
+      setShowModal(true);
+    }
+  }, [externalCreateTrigger]);
 
   const handleCreateVendor = async (e: FormEvent) => {
     e.preventDefault();
@@ -279,10 +290,30 @@ export default function VendorsPage() {
 
                   {vendor.avgRating !== undefined && vendor.avgRating > 0 && vendor.avgRating < 3 && (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                      🐢 Slow Delivery Flag
+                      Slow Delivery Flag
                     </span>
                   )}
                 </div>
+
+                {/* Connected Materials & Finance Ledger Strip */}
+                {(Number(vendor.orderCount || 0) > 0 || Number(vendor.totalPurchased || 0) > 0 || Number(vendor.dueAmount || 0) > 0) && (
+                  <div className="grid grid-cols-3 gap-1.5 px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200/70 text-[11px]">
+                    <div>
+                      <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Entries</span>
+                      <span className="font-extrabold text-slate-800">{vendor.orderCount || 0}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Billed</span>
+                      <span className="font-extrabold text-slate-800">₹{Math.round(vendor.totalPurchased || 0).toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Due</span>
+                      <span className={`font-extrabold ${(vendor.dueAmount || 0) > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                        ₹{Math.round(vendor.dueAmount || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-col gap-2 mt-auto pt-3 border-t border-border">
                   {vendor.contact_person && (
@@ -320,14 +351,26 @@ export default function VendorsPage() {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                    <button
-                      onClick={() => handleOpenRating(vendor)}
-                      className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors border border-amber-200/80 shadow-2xs"
-                      title="Rate vendor performance and delivery speed"
-                    >
-                      <Star size={12} className="text-amber-500 fill-amber-500" /> Rate Vendor
-                    </button>
+                  <div className="flex items-center justify-between pt-2 border-t border-border/50 gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => handleOpenRating(vendor)}
+                        className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors border border-amber-200/80 shadow-2xs"
+                        title="Rate vendor performance and delivery speed"
+                      >
+                        <Star size={12} className="text-amber-500 fill-amber-500" /> Rate
+                      </button>
+                      {onRecordMaterialForVendor && (
+                        <button
+                          type="button"
+                          onClick={() => onRecordMaterialForVendor(vendor.id)}
+                          className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-[#2648E7] rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors border border-blue-200/80"
+                          title="Record a material entry from this vendor"
+                        >
+                          <Plus size={12} /> Material
+                        </button>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleOpenEdit(vendor)}

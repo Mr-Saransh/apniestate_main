@@ -190,11 +190,11 @@ export default function App() {
                       {/* Purchase Workspace */}
                       <Route element={<RouteGuard permission="materials.read" />}>
                         <Route path="/purchase" element={<PurchaseWorkspace />} />
-                        <Route path="/boq" element={<Navigate to="/purchase?tab=boq" replace />} />
-                        <Route path="/material-requests" element={<Navigate to="/purchase?tab=requests" replace />} />
-                        <Route path="/purchase-orders" element={<Navigate to="/purchase?tab=orders" replace />} />
-                        <Route path="/inventory" element={<Navigate to="/purchase?tab=inventory" replace />} />
-                        <Route path="/materials" element={<Navigate to="/purchase?tab=requests" replace />} />
+                        <Route path="/boq" element={<Navigate to="/purchase?tab=materials" replace />} />
+                        <Route path="/material-requests" element={<Navigate to="/purchase?tab=materials" replace />} />
+                        <Route path="/purchase-orders" element={<Navigate to="/purchase?tab=materials" replace />} />
+                        <Route path="/inventory" element={<Navigate to="/purchase?tab=materials" replace />} />
+                        <Route path="/materials" element={<Navigate to="/purchase?tab=materials" replace />} />
                         <Route path="/vendors" element={<Navigate to="/purchase?tab=vendors" replace />} />
                       </Route>
 

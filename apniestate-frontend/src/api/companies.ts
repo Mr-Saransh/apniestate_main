@@ -17,6 +17,23 @@ export interface CompanySelectResponse {
   company: CompanyInfo;
 }
 
+export interface QuotationBranding {
+  companyName: string;
+  tagline: string;
+  gstin: string;
+  pan: string;
+  phone: string;
+  email: string;
+  website: string;
+  address: string;
+  logoUrl: string;
+  accentColor: string;
+  signatureUrl: string;
+  signatoryName: string;
+  signatoryTitle: string;
+  defaultTerms: string;
+}
+
 export const companiesApi = {
   getMyCompanies: () =>
     apiClient.get<CompanyInfo[]>('/companies'),
@@ -28,4 +45,10 @@ export const companiesApi = {
 
   createCompany: (name: string) =>
     apiClient.post<CompanySelectResponse>('/companies/create', { name }),
+
+  getBranding: () =>
+    apiClient.get<QuotationBranding>('/companies/branding'),
+
+  saveBranding: (data: Partial<QuotationBranding>) =>
+    apiClient.put<QuotationBranding>('/companies/branding', data),
 };

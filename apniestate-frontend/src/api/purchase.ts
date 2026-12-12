@@ -83,17 +83,31 @@ export interface VendorSummary {
   id: string;
   name: string;
   category: string;
+  phone?: string | null;
   gst: string;
   orders: number;
+  totalPurchased?: number;
+  paidAmount?: number;
+  dueAmount?: number;
   due: string;
 }
 
 export interface ReceivedSummary {
   id: string;
+  poId?: string;
+  poNumber?: string;
+  entryType?: string;
+  challanNumber?: string;
   name: string;
   vendor: string;
   vendorId?: string;
+  vendorPhone?: string | null;
   amount: string;
+  totalAmount?: number;
+  paidAmount?: number;
+  remainingDue?: number;
+  paymentStatus?: 'PAID' | 'PARTIAL' | 'UNPAID' | 'CANCELLED' | 'RECORDED' | string;
+  dueId?: string | null;
   received: string;
   receivedAt?: string;
   receivedTime?: string;
@@ -101,7 +115,15 @@ export interface ReceivedSummary {
   remarks?: string | null;
   quality: string;
   billUrl?: string | null;
-  fullItems?: { name: string; qty: number; unit: string; price: number; total: number }[];
+  fullItems?: {
+    materialId?: string;
+    name: string;
+    qty: number;
+    acceptedQty?: number;
+    unit: string;
+    price: number;
+    total: number;
+  }[];
 }
 
 export interface QuotationSummary {
@@ -146,6 +168,30 @@ export interface ConsumptionLog {
   time: string;
 }
 
+export interface MaterialsBudgetSummary {
+  allocated: number;
+  spent: number;
+  remaining: number;
+  utilization: number;
+  configured: boolean;
+}
+
+export interface MaterialsStatsSummary {
+  totalPurchased: number;
+  totalPaid: number;
+  totalDue: number;
+  entriesCount: number;
+}
+
+export interface MaterialCatalogEntry {
+  id: string;
+  name: string;
+  unit: string;
+  category: string;
+  lastRate: number;
+  lastVendorId: string | null;
+}
+
 export interface PurchaseSummaryResponse {
   boq_items: BOQItemSummary[];
   boq_categories?: BOQCategorySummary[];
@@ -156,10 +202,12 @@ export interface PurchaseSummaryResponse {
   quotations: QuotationSummary[];
   inventory: InventorySummary[];
   consumption_logs: ConsumptionLog[];
+  materials_budget?: MaterialsBudgetSummary;
+  materials_stats?: MaterialsStatsSummary;
+  materials_catalog?: MaterialCatalogEntry[];
 }
 
 export const purchaseApi = {
   getSummary: (projectId: string) => api.get<PurchaseSummaryResponse>(`/purchase/summary?project_id=${projectId}`),
-  performAction: (action: string, payload: any) => api.post<{success: boolean}>(`/purchase/actions`, { action, payload }),
+  performAction: (action: string, payload: any) => api.post<{ success: boolean }>(`/purchase/actions`, { action, payload }),
 };
-

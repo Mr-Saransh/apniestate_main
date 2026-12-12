@@ -1012,6 +1012,444 @@ export const POST = withAuth(async (request: Request, user: any) => {
       return NextResponse.json({ success: true, consumptions: result });
     }
 
+    if (action === 'DIRECT_MATERIAL_ENTRY') {
+      const {
+        projectId,
+        vendorId,
+        quickVendor,
+        items,
+        paymentMode = 'PAID', // 'PAID' | 'PARTIAL' | 'CREDIT'
+        paidAmount,
+        paymentMethod = 'UPI',
+        dueDate,
+        quality = 'GOOD',
+        deliveryDate,
+        deliveryTime,
+        deliverySpeed = 'ON_TIME',
+        challanNumber,
+        remarks,
+        billUrl,
+      } = payload;
+
+      if (!projectId) {
+        return NextResponse.json({ error: 'projectId is required' }, { status: 400 });
+      }
+      const validRawItems = (items || []).filter(
+        (it: any) => String(it.materialName || '').trim() && Number(it.quantity) > 0
+      );
+      if (validRawItems.length === 0) {
+        return NextResponse.json(
+          { error: 'Please add at least one material with quantity greater than 0.' },
+          { status: 400 }
+        );
+      }
+
+      const entryResult = await prisma.$transaction(async (tx) => {
+        // 1. Ensure Project Site
+        let site = await tx.site.findFirst({ where: { project_id: projectId } });
+        if (!site) {
+          site = await tx.site.create({
+            data: {
+              project_id: projectId,
+              company_id: user.company_id,
+              name: 'Main Site',
+              location: 'Main Location',
+              status: 'IN_PROGRESS',
+            },
+          });
+        }
+
+        // 2. Resolve or Create Connected Vendor
+        let resolvedVendor: any = null;
+        if (vendorId && vendorId !== '__NEW__' && vendorId !== '__DIRECT__') {
+          resolvedVendor = await tx.vendor.findUnique({ where: { id: vendorId } });
+        }
+        if (!resolvedVendor && quickVendor?.name?.trim()) {
+          const vName = quickVendor.name.trim();
+          resolvedVendor = await tx.vendor.findFirst({
+            where: {
+              company_id: user.company_id,
+              name: { equals: vName, mode: 'insensitive' },
+            },
+          });
+          if (!resolvedVendor) {
+            resolvedVendor = await tx.vendor.create({
+              data: {
+                company_id: user.company_id,
+                name: vName,
+                phone: quickVendor.phone?.trim() || null,
+                contact_person: quickVendor.contact_person?.trim() || null,
+                category: quickVendor.category?.trim() || 'Suppliers',
+                is_active: true,
+              },
+            });
+          }
+        }
+        if (!resolvedVendor) {
+          resolvedVendor = await tx.vendor.findFirst({
+            where: {
+              company_id: user.company_id,
+              name: { equals: 'Direct Market Purchase', mode: 'insensitive' },
+            },
+          });
+          if (!resolvedVendor) {
+            resolvedVendor = await tx.vendor.create({
+              data: {
+                company_id: user.company_id,
+                name: 'Direct Market Purchase',
+                category: 'Suppliers',
+                is_active: true,
+              },
+            });
+          }
+        }
+
+        // 3. Resolve Materials, Accepted Qty & Value
+        let totalOrderedAmount = 0;
+        let totalAcceptedAmount = 0;
+        const poItemsData: any[] = [];
+        const grnItemsData: any[] = [];
+        const acceptedInvRecords: Array<{ materialId: string; acceptedQty: number }> = [];
+        const itemLabels: string[] = [];
+
+        for (const it of validRawItems) {
+          const cleanName = String(it.materialName).trim();
+          const unit = String(it.unit || 'nos').trim() || 'nos';
+          const qty = Number(it.quantity) || 0;
+          const rate = Math.max(0, Number(it.rate) || 0);
+          const lineTotal = qty * rate;
+
+          let material = await tx.material.findFirst({
+            where: {
+              company_id: user.company_id,
+              name: { equals: cleanName, mode: 'insensitive' },
+            },
+          });
+          if (!material) {
+            material = await tx.material.create({
+              data: {
+                name: cleanName,
+                unit,
+                category: it.category || null,
+                preferred_vendor_id: resolvedVendor.id,
+                company_id: user.company_id,
+              },
+            });
+          }
+
+          let rejectedQty = 0;
+          let acceptedQty = qty;
+          if (quality === 'REJECTED') {
+            acceptedQty = 0;
+            rejectedQty = qty;
+          } else if (quality === 'PARTIAL') {
+            rejectedQty = Math.max(0, Math.min(qty, Number(it.rejectedQty) || 0));
+            acceptedQty = Math.max(0, qty - rejectedQty);
+          }
+
+          totalOrderedAmount += lineTotal;
+          totalAcceptedAmount += acceptedQty * rate;
+          itemLabels.push(`${cleanName} (${qty} ${unit})`);
+
+          poItemsData.push({
+            material_id: material.id,
+            quantity: qty,
+            received_quantity: acceptedQty,
+            unit_price: rate,
+            total: lineTotal,
+          });
+
+          grnItemsData.push({
+            material_id: material.id,
+            ordered_qty: qty,
+            received_qty: qty,
+            rejected_qty: rejectedQty,
+            damaged_qty: quality === 'REJECTED' ? qty : rejectedQty,
+            short_supply: 0,
+          });
+
+          if (acceptedQty > 0) {
+            acceptedInvRecords.push({ materialId: material.id, acceptedQty });
+          }
+        }
+
+        // 4. Timestamp
+        let deliveryTimestamp = new Date();
+        if (deliveryDate) {
+          const parsedDt = deliveryTime ? new Date(`${deliveryDate}T${deliveryTime}`) : new Date(deliveryDate);
+          if (!isNaN(parsedDt.getTime())) deliveryTimestamp = parsedDt;
+        }
+
+        const entryCode = `MAT-${Date.now().toString().slice(-6)}`;
+        const poMeta = JSON.stringify({
+          entryType: 'DIRECT_MATERIAL_ENTRY',
+          challanNumber: challanNumber?.trim() || '',
+          userNotes: remarks?.trim() || '',
+          paymentMode,
+          paymentMethod,
+        });
+
+        // 5. Create PO (Connected to Project Budgets & Finance Summary)
+        const po = await tx.purchaseOrder.create({
+          data: {
+            po_number: entryCode,
+            vendor_id: resolvedVendor.id,
+            project_id: projectId,
+            site_id: site.id,
+            created_by: user.sub,
+            status: quality === 'REJECTED' ? 'CANCELLED' : 'DELIVERED',
+            total_amount: quality === 'REJECTED' ? 0 : totalAcceptedAmount,
+            company_id: user.company_id,
+            delivery_date: deliveryTimestamp,
+            notes: poMeta,
+            items: { create: poItemsData },
+          },
+        });
+
+        // 6. Create GRN (Powers the "Materials" tab list & PDF)
+        const speedTag = deliverySpeed ? `[Speed: ${deliverySpeed}]` : '';
+        const timeTag = deliveryTime ? `[Time: ${deliveryTime}]` : '';
+        const challanTag = challanNumber?.trim() ? `[Challan: ${challanNumber.trim()}]` : '';
+        const combinedRemarks = [timeTag, speedTag, challanTag, remarks?.trim()].filter(Boolean).join(' ') || null;
+
+        const newGrn = await tx.goodsReceiptNote.create({
+          data: {
+            po_id: po.id,
+            site_id: site.id,
+            received_by: user.sub,
+            date: deliveryTimestamp,
+            status: quality === 'REJECTED' ? 'DISPUTED' : 'VERIFIED',
+            quality_status: quality,
+            remarks: combinedRemarks,
+            items: { create: grnItemsData },
+          },
+        });
+
+        if (billUrl) {
+          await tx.attachment.create({
+            data: {
+              entity_type: 'GRN',
+              entity_id: newGrn.id,
+              category: 'Bill',
+              file_name: challanNumber?.trim() ? `challan_${challanNumber.trim()}` : 'bill_upload',
+              mime_type: 'image/jpeg',
+              secure_url: billUrl,
+              uploaded_by: user.sub,
+              company_id: user.company_id,
+            },
+          });
+        }
+
+        // 7. Update Site Inventory
+        for (const rec of acceptedInvRecords) {
+          let invItem = await tx.inventoryItem.findFirst({
+            where: { site_id: site.id, material_id: rec.materialId },
+          });
+          if (invItem) {
+            await tx.inventoryItem.update({
+              where: { id: invItem.id },
+              data: { quantity: { increment: rec.acceptedQty } },
+            });
+          } else {
+            invItem = await tx.inventoryItem.create({
+              data: {
+                site_id: site.id,
+                material_id: rec.materialId,
+                quantity: rec.acceptedQty,
+                company_id: user.company_id,
+              },
+            });
+          }
+          await tx.inventoryTransaction.create({
+            data: {
+              item_id: invItem.id,
+              type: 'GRN_RECEIPT',
+              quantity: rec.acceptedQty,
+              user_id: user.sub,
+              notes: `Material Entry ${entryCode}`,
+            },
+          });
+        }
+
+        // 8. Finance Connection: FinanceDue + Cashbook Outflow (zero double count!)
+        if (quality !== 'REJECTED' && totalAcceptedAmount > 0 && user.company_id) {
+          let paidNow = 0;
+          if (paymentMode === 'PAID') {
+            paidNow = totalAcceptedAmount;
+          } else if (paymentMode === 'PARTIAL') {
+            paidNow = Math.max(0, Math.min(totalAcceptedAmount, Number(paidAmount) || 0));
+          } else {
+            paidNow = 0;
+          }
+
+          const remaining = Math.max(0, totalAcceptedAmount - paidNow);
+          const dueStatus = remaining <= 0.01 ? 'PAID' : paidNow > 0 ? 'PARTIAL' : 'UNPAID';
+
+          let mappedMethod: 'CASH' | 'BANK_TRANSFER' | 'CHEQUE' | 'UPI' | 'OTHER' = 'UPI';
+          const upMethod = String(paymentMethod || 'UPI').toUpperCase();
+          if (upMethod === 'CASH') mappedMethod = 'CASH';
+          else if (upMethod === 'BANK_TRANSFER' || upMethod === 'NEFT') mappedMethod = 'BANK_TRANSFER';
+          else if (upMethod === 'CHEQUE') mappedMethod = 'CHEQUE';
+          else if (upMethod === 'OTHER') mappedMethod = 'OTHER';
+
+          const summaryLabel = itemLabels.slice(0, 3).join(', ');
+          const dueRecord = await tx.financeDue.create({
+            data: {
+              company_id: user.company_id,
+              project_id: projectId,
+              vendor_id: resolvedVendor.id,
+              purchase_order_id: po.id,
+              title: `${entryCode} · ${summaryLabel.slice(0, 75)}`,
+              party_name: resolvedVendor.name,
+              party_phone: resolvedVendor.phone || null,
+              party_type: 'VENDOR',
+              due_type: 'VENDOR_PURCHASE',
+              total_amount: totalAcceptedAmount,
+              paid_amount: paidNow,
+              remaining_amount: remaining,
+              due_date: dueDate ? new Date(dueDate) : null,
+              status: dueStatus as any,
+              notes: challanNumber?.trim()
+                ? `Challan #${challanNumber.trim()}${remarks?.trim() ? ` — ${remarks.trim()}` : ''}`
+                : remarks?.trim() || `Direct material entry ${entryCode}`,
+              created_by: user.sub,
+            },
+          });
+
+          if (paidNow > 0) {
+            await tx.duePayment.create({
+              data: {
+                due_id: dueRecord.id,
+                company_id: user.company_id,
+                amount: paidNow,
+                payment_date: deliveryTimestamp,
+                payment_method: mappedMethod,
+                reference: challanNumber?.trim() || entryCode,
+                notes: `Paid during material entry ${entryCode}`,
+                created_by: user.sub,
+              },
+            });
+
+            await tx.cashbook.create({
+              data: {
+                company_id: user.company_id,
+                project_id: projectId,
+                vendor_id: resolvedVendor.id,
+                recorded_by: user.sub,
+                type: 'DEBIT',
+                amount: paidNow,
+                category: 'Materials',
+                description: `Materials: ${summaryLabel.slice(0, 65)} (${resolvedVendor.name})`,
+                reference: challanNumber?.trim() || entryCode,
+                date: deliveryTimestamp,
+              },
+            });
+          }
+        }
+
+        return { grn: newGrn, po, vendor: resolvedVendor, totalAcceptedAmount, totalOrderedAmount };
+      });
+
+      return NextResponse.json({ success: true, ...entryResult });
+    }
+
+    if (action === 'DELETE_MATERIAL_ENTRY') {
+      const { grnId } = payload;
+      if (!grnId) {
+        return NextResponse.json({ error: 'grnId is required' }, { status: 400 });
+      }
+
+      const existingGrn = await prisma.goodsReceiptNote.findUnique({
+        where: { id: grnId },
+        include: {
+          items: true,
+          purchase_order: true,
+        },
+      });
+      if (!existingGrn) {
+        return NextResponse.json({ error: 'Material entry not found' }, { status: 404 });
+      }
+
+      await prisma.$transaction(async (tx) => {
+        // 1. Rollback accepted inventory counts cleanly
+        for (const item of existingGrn.items) {
+          let accepted = 0;
+          if (existingGrn.quality_status !== 'REJECTED') {
+            const rej = (Number(item.rejected_qty) || 0) + (Number(item.damaged_qty) || 0);
+            accepted = existingGrn.quality_status === 'PARTIAL'
+              ? Math.max(0, (Number(item.received_qty) || 0) - rej)
+              : (Number(item.received_qty) || 0);
+          }
+          if (accepted > 0) {
+            const invItem = await tx.inventoryItem.findFirst({
+              where: { site_id: existingGrn.site_id, material_id: item.material_id },
+            });
+            if (invItem) {
+              const nextQty = Math.max(0, (invItem.quantity || 0) - accepted);
+              await tx.inventoryItem.update({
+                where: { id: invItem.id },
+                data: { quantity: nextQty },
+              });
+              await tx.inventoryTransaction.create({
+                data: {
+                  item_id: invItem.id,
+                  type: 'ADJUST',
+                  quantity: accepted,
+                  user_id: user.sub,
+                  notes: `Reverted deleted material entry ${existingGrn.purchase_order?.po_number || grnId}`,
+                },
+              });
+            }
+          }
+        }
+
+        // 2. Delete GRN Bill attachments
+        await tx.attachment.deleteMany({
+          where: { entity_type: 'GRN', entity_id: grnId },
+        });
+
+        // 3. Remove linked FinanceDue, DuePayments, Cashbook entries & PO cleanly
+        const linkedDues = await tx.financeDue.findMany({
+          where: { purchase_order_id: existingGrn.po_id },
+        });
+        for (const due of linkedDues) {
+          const refCandidates = [
+            `DUE-PAY-${due.id.slice(-6)}`,
+            existingGrn.purchase_order?.po_number || '',
+          ].filter(Boolean);
+
+          // Try deleting matching cashbook rows recorded for this PO/due
+          const poNum = existingGrn.purchase_order?.po_number;
+          await tx.cashbook.deleteMany({
+            where: {
+              project_id: due.project_id || undefined,
+              type: 'DEBIT',
+              OR: [
+                ...(poNum ? [{ reference: poNum }, { description: { contains: poNum } }] : []),
+                { reference: { in: refCandidates } },
+                { description: { contains: due.title } },
+              ],
+            },
+          });
+        }
+
+        await tx.financeDue.deleteMany({
+          where: { purchase_order_id: existingGrn.po_id },
+        });
+
+        await tx.goodsReceiptNote.delete({ where: { id: grnId } });
+
+        const remainingGrns = await tx.goodsReceiptNote.count({
+          where: { po_id: existingGrn.po_id },
+        });
+        if (remainingGrns === 0) {
+          await tx.purchaseOrder.delete({ where: { id: existingGrn.po_id } });
+        }
+      });
+
+      return NextResponse.json({ success: true });
+    }
+
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (error: any) {
     console.error('Purchase Actions API Error:', error);

@@ -214,8 +214,8 @@ export default function ProjectCommandCenter() {
             val: `${summary?.pendingMaterialRequests || 0}`,
             label: "Pending Materials",
             bg: "bg-amber-50",
-            shortcut: "Requests",
-            link: "/purchase?tab=requests",
+            shortcut: "Materials",
+            link: "/purchase?tab=materials",
           },
         ].map((s, i) => (
           <Card
@@ -307,7 +307,7 @@ export default function ProjectCommandCenter() {
           <div className="mt-2.5 space-y-2">
             {(Number(intel?.lowStockCount) > 0) && (
               <div 
-                onClick={() => navigate('/purchase?tab=inventory')}
+                onClick={() => navigate('/purchase?tab=materials')}
                 className="cursor-pointer bg-amber-50/90 hover:bg-amber-100 border border-amber-200 rounded-xl p-2.5 sm:p-3 flex items-center justify-between transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -328,7 +328,7 @@ export default function ProjectCommandCenter() {
 
             {(Number(intel?.procurementDelayCount) > 0) && (
               <div 
-                onClick={() => navigate('/purchase?tab=orders')}
+                onClick={() => navigate('/purchase?tab=materials')}
                 className="cursor-pointer bg-red-50/90 hover:bg-red-100 border border-red-200 rounded-xl p-2.5 sm:p-3 flex items-center justify-between transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -383,7 +383,7 @@ export default function ProjectCommandCenter() {
                 {showVariance ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </div>
               <button 
-                onClick={() => navigate('/purchase?tab=boq')}
+                onClick={() => navigate('/purchase?tab=materials')}
                 className="text-[11px] font-bold text-[#2648E7] hover:underline flex items-center gap-0.5"
               >
                 <span>Materials</span>
@@ -422,7 +422,7 @@ export default function ProjectCommandCenter() {
         <SectionLabel>Needs Attention</SectionLabel>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
           {[
-            { color: "#f59e0b", icon: <Package size={16} className="text-amber-500" />, title: `${summary?.pendingMaterialRequests || 0} Material Requests`, action: "Review", link: "/purchase?tab=requests" },
+            { color: "#f59e0b", icon: <Package size={16} className="text-amber-500" />, title: `${summary?.pendingMaterialRequests || 0} Material Entries`, action: "Review", link: "/purchase?tab=materials" },
             { color: "#ef4444", icon: <IndianRupee size={16} className="text-red-500" />, title: `${summary?.pendingVendorPayments || 0} Vendor Payments Due`, action: "Pay", link: "/finance?tab=invoices" },
             { color: "#6366f1", icon: <Users size={16} className="text-indigo-500" />, title: "Attendance Pending", action: "Log", link: "/operations?tab=labour" },
           ].map((a) => (
@@ -450,10 +450,10 @@ export default function ProjectCommandCenter() {
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
           {[
             { icon: <IndianRupee size={18} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
-            { icon: <Package size={18} />, label: "Material Request", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=requests" },
+            { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
             { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
             { icon: <TrendingUp size={18} />, label: "Daily Progress", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/progress?tab=timeline" },
-            { icon: <ShoppingCart size={18} />, label: "Purchase", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=boq" },
+            { icon: <ShoppingCart size={18} />, label: "Quotations", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=quotations" },
             { icon: <Wallet size={18} />, label: "Finance", bg: "bg-rose-50", textClass: "text-rose-700", link: "/finance" },
           ].map(({ icon, label, style, bg, textClass, link }) => (
             <button

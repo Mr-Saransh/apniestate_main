@@ -284,14 +284,14 @@ export function getOverallAppSlides(ctx: TutorialUserContext): TutorialSlide[] {
       title: 'How Site Operations Run Smoothly',
       whatToDo: 'Follow this simple 4-part construction loop from material planning to money tracking.',
       howToDo: [
-        'Purchase: Plan BOQ quantities, raise Requirements, place Orders, receive Stock.',
+        'Procurement: Log Materials directly, track Vendors & create SOR Quotations.',
         'Operations: Mark daily Labour attendance & log Machinery/Equipment.',
         'Progress: Submit Daily Progress (DPR) & hit Milestones on schedule.',
         'Finance: Record Cashbook, Expenses, Vendor Dues & Client Invoices.',
       ],
       simulationTitle: 'Site-to-Accounts Loop',
       simulationSteps: [
-        { label: 'Purchase', sublabel: 'BOQ -> PO -> Stock', icon: 'cart' },
+        { label: 'Procurement', sublabel: 'Materials, Vendors & SOR', icon: 'cart' },
         { label: 'Site Ops', sublabel: 'Labour & DPR', icon: 'clipboard' },
         { label: 'Progress', sublabel: 'Milestones %', icon: 'chart', highlight: true },
         { label: 'Finance', sublabel: 'Bills & Budgets', icon: 'wallet', highlight: true },
@@ -1041,100 +1041,68 @@ export function resolvePageTutorial(
     };
   }
 
-  // Purchase Workspace
+  // Purchase Workspace (3-Tab Entry-Based Procurement)
   if (pathname.startsWith('/purchase')) {
-    const tabMap: Record<string, { name: string; what: string; steps: string[] }> = {
-      boq: {
-        name: 'Quantity of Materials (BOQ)',
-        what: 'Set estimated quantities needed (Cement, Steel, Sand) so site orders never cross budget.',
+    const normalizedTab = tab === 'vendors' ? 'vendors' : tab === 'quotations' ? 'quotations' : 'materials';
+    const tabMap: Record<'materials' | 'vendors' | 'quotations', { name: string; what: string; steps: string[] }> = {
+      materials: {
+        name: 'Materials Entry & Stock',
+        what: 'Record incoming materials cleanly with vendor & payment details — updates Site Stock, Vendor Dues, Cashbook & Budget automatically.',
         steps: [
-          'Click "+ Add Item" or upload BOQ items for this project.',
-          'Watch Ordered vs Remaining quantities update as POs get approved.',
-        ],
-      },
-      requests: {
-        name: 'Material Requirements',
-        what: 'Site engineers ask for needed materials before stock runs out.',
-        steps: [
-          'Click "+ Material Request" and select item, quantity & required date.',
-          'Approved requests convert straight into Purchase Orders.',
-        ],
-      },
-      orders: {
-        name: 'Purchase Orders (PO)',
-        what: 'Send official POs to vendors with agreed rate and delivery schedule.',
-        steps: [
-          'Click "+ Create PO", choose Vendor & items, and submit.',
-          'Once delivered on site, record it under the Received tab.',
-        ],
-      },
-      received: {
-        name: 'Received Deliveries',
-        what: 'Verify incoming material trucks against POs and scan supplier challans.',
-        steps: [
-          'Log received quantity or snap a Delivery Challan photo.',
-          'Approved deliveries automatically add into site Inventory stock.',
-        ],
-      },
-      inventory: {
-        name: 'Site Inventory Stock',
-        what: 'Track real-time material stock left on site and issue stock for daily work.',
-        steps: [
-          'Check current available stock levels and low-stock highlights.',
-          'Record stock consumed/issued so site inventory stays accurate.',
+          'Click "+ Add Material" at top-right to log items, quantity, rate, vendor & Paid/Credit status.',
+          'Pay pending vendor dues in 1 tap or switch to Site Stock to log daily material usage.',
         ],
       },
       vendors: {
         name: 'Vendors Directory',
-        what: 'Keep all material suppliers, GST numbers, contact phones, and dues in one list.',
+        what: 'Manage all suppliers, review reliability ratings, track pending vendor dues, and log materials directly from a vendor card.',
         steps: [
-          'Click "+ Add Vendor" to store supplier phone, category & bank details.',
-          'Select saved vendors quickly when generating new POs or comparing Quotations.',
+          'Click "+ Add Vendor" to save supplier contact details and category.',
+          'Tap "+ Material" on any vendor card to record a material delivery pre-linked to that supplier.',
         ],
       },
       quotations: {
-        name: 'Supplier Quotations',
-        what: 'Compare multiple vendor prices side-by-side before locking a Purchase Order.',
+        name: 'SOR Branded Quotations',
+        what: 'Generate executive quotations indexed to current Schedule of Rates (SOR) with your own Company Label & E-Signature.',
         steps: [
-          'Add rates quoted by different vendors for the same requirement.',
-          'Pick the best rate and convert directly to a PO.',
+          'Click "Company Label & E-Sign" once to save your logo, GSTIN, letterhead & drawn/uploaded signature.',
+          'Click "+ New Quotation", pick items from Current SOR, preview A4 sheet & export crisp PDF.',
         ],
       },
     };
-    const info = tabMap[tab] || tabMap.boq;
+    const info = tabMap[normalizedTab];
 
     return {
-      pageTitle: `Purchase • ${info.name}`,
-      pageSummary: 'End-to-end material flow: Plan BOQ ➔ Request ➔ Order (PO) ➔ Receive Challan ➔ Inventory.',
+      pageTitle: `Procurement • ${info.name}`,
+      pageSummary: 'Simple 3-tab procurement connected directly to Vendors, Project Budget & Finance.',
       slides: [
         {
           id: 'purch-1',
           badge: 'Slide 1 of 2',
-          title: `Using This Tab: ${info.name}`,
+          title: `Using ${info.name}`,
           whatToDo: info.what,
           howToDo: info.steps,
-          simulationTitle: 'Complete Material Flow',
+          simulationTitle: '3-Tab Procurement Loop',
           simulationSteps: [
-            { label: 'BOQ Plan', sublabel: 'Set limits', icon: 'clipboard', highlight: tab === 'boq' || !tab },
-            { label: 'Requirements', sublabel: 'Site asks', icon: 'plus', highlight: tab === 'requests' },
-            { label: 'Orders (PO)', sublabel: 'Send to vendor', icon: 'cart', highlight: tab === 'orders' },
-            { label: 'Received & Stock', sublabel: 'Adds to Inventory', icon: 'truck', highlight: tab === 'received' || tab === 'inventory' },
+            { label: 'Materials', sublabel: 'Entry + Budget sync', icon: 'plus', highlight: normalizedTab === 'materials' },
+            { label: 'Vendors', sublabel: 'Suppliers & Dues', icon: 'truck', highlight: normalizedTab === 'vendors' },
+            { label: 'Quotations', sublabel: 'SOR + Company E-Sign', icon: 'file', highlight: normalizedTab === 'quotations' },
           ],
         },
         {
           id: 'purch-2',
           badge: 'Slide 2 of 2',
-          title: 'Switch Tabs & Upload Challans Fast',
-          whatToDo: 'All 7 purchase steps sit in the horizontal tab bar at the top.',
+          title: 'Connected Straight to Budgets & Finance',
+          whatToDo: 'Every paid or credit material entry automatically updates Finance Cashbook Money Out, Outstanding Vendor Dues, and Materials Budget.',
           howToDo: [
-            'Tap any tab (BOQ, Requirements, Orders, Received, Inventory, Vendors, Quotations).',
-            'Everything here is automatically filtered to the active Project selected in Topbar.',
+            'Paid Now -> logs Money Out in Finance Cashbook immediately.',
+            'On Credit / Part Paid -> creates a Vendor Due you can settle later from Materials or Finance.',
           ],
-          simulationTitle: 'Vendor to Inventory Sync',
+          simulationTitle: 'Auto Budget & Finance Sync',
           simulationSteps: [
-            { label: 'Compare Quotes', sublabel: 'Vendors & Quotations', icon: 'file' },
-            { label: 'Challan Scan', sublabel: 'Snap delivery slip', icon: 'upload', highlight: true },
-            { label: 'Live Inventory', sublabel: 'Auto-updated stock', icon: 'check' },
+            { label: 'Add Material', sublabel: 'Items + Paid / Due', icon: 'clipboard' },
+            { label: 'Budget & Stock', sublabel: 'Materials spent updated', icon: 'chart', highlight: true },
+            { label: 'Finance Ledger', sublabel: 'Cashbook & Dues synced', icon: 'wallet', highlight: true },
           ],
         },
       ],

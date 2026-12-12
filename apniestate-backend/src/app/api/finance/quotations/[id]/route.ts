@@ -55,6 +55,9 @@ export const PUT = withAuth(async (req: NextRequest, user, { params }: { params:
     ...body,
     items: items.map((it: any, idx: number) => ({
       id: it.id || `item_${idx + 1}`,
+      sor_code: it.sor_code || null,
+      sor_rate: it.sor_rate !== undefined && it.sor_rate !== null ? Number(it.sor_rate) : null,
+      category: it.category || null,
       description: it.description || "",
       quantity: Number(it.quantity || 0),
       unit: it.unit || "nos",

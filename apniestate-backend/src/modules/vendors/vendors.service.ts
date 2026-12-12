@@ -11,7 +11,11 @@ export async function getVendors(userId: string, companyId?: string | null) {
         select: { id: true, score: true, comment: true, created_at: true, user: { select: { name: true } } },
         orderBy: { created_at: "desc" },
       },
-      _count: { select: { invoices: true, payments: true, ratings: true } },
+      finance_dues: {
+        where: { due_type: "VENDOR_PURCHASE" },
+        select: { total_amount: true, paid_amount: true, remaining_amount: true, status: true },
+      },
+      _count: { select: { invoices: true, payments: true, ratings: true, purchase_orders: true } },
     },
     orderBy: { name: "asc" },
   });
@@ -21,10 +25,17 @@ export async function getVendors(userId: string, companyId?: string | null) {
     const avgRating = ratingCount > 0
       ? Number((v.ratings.reduce((sum, r) => sum + r.score, 0) / ratingCount).toFixed(1))
       : 0;
+    const totalPurchased = (v.finance_dues || []).reduce((sum, d) => sum + (Number(d.total_amount) || 0), 0);
+    const dueAmount = (v.finance_dues || []).reduce((sum, d) => sum + (Number(d.remaining_amount) || 0), 0);
+    const totalPaid = (v.finance_dues || []).reduce((sum, d) => sum + (Number(d.paid_amount) || 0), 0);
     return {
       ...v,
       ratingCount,
       avgRating,
+      totalPurchased,
+      totalPaid,
+      dueAmount,
+      orderCount: v._count?.purchase_orders || 0,
     };
   });
 }

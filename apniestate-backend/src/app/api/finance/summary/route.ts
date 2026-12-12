@@ -46,7 +46,7 @@ export const GET = withAuth(async (req, user) => {
     prisma.budget.findMany({ where: { project_id: projectId } }),
     prisma.expense.findMany({ where: { project_id: projectId } }),
     prisma.purchaseOrder.findMany({
-      where: { project_id: projectId, status: { in: ['APPROVED', 'SENT'] } },
+      where: { project_id: projectId, status: { in: ['APPROVED', 'SENT', 'DELIVERED', 'PARTIAL'] } },
     }),
     prisma.equipment.findMany({ where: { project_id: projectId } }),
     prisma.site.findMany({

@@ -26,7 +26,11 @@ export interface Vendor {
   ratings?: VendorRating[];
   ratingCount?: number;
   avgRating?: number;
-  _count?: { invoices?: number; payments?: number; ratings?: number };
+  totalPurchased?: number;
+  totalPaid?: number;
+  dueAmount?: number;
+  orderCount?: number;
+  _count?: { invoices?: number; payments?: number; ratings?: number; purchase_orders?: number };
 }
 
 export const vendorsApi = {
