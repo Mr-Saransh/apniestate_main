@@ -15,6 +15,7 @@ import {
   ArrowUpRight,
   Package,
   X,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import {
@@ -65,6 +66,12 @@ export default function MaterialsTab({
   const [paymentFilter, setPaymentFilter] = useState<'ALL' | 'PAID' | 'DUE'>('ALL');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+
+  const activeFilterCount =
+    (vendorFilter !== 'ALL' ? 1 : 0) +
+    (paymentFilter !== 'ALL' ? 1 : 0) +
+    (fromDate || toDate ? 1 : 0);
 
   // Quick Pay Due modal state
   const [payDueTarget, setPayDueTarget] = useState<ReceivedSummary | null>(null);
@@ -366,53 +373,188 @@ export default function MaterialsTab({
 
       {subView === 'entries' ? (
         <div className="space-y-3">
-          {/* Search + Vendor + Payment Filter */}
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Search material, vendor, challan #..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-white border border-border rounded-xl text-xs focus:outline-none focus:border-[#2648E7]"
-              />
-            </div>
-            <select
-              value={vendorFilter}
-              onChange={(e) => setVendorFilter(e.target.value)}
-              className="px-3 py-2 bg-white border border-border rounded-xl text-xs font-semibold text-foreground"
-            >
-              <option value="ALL">All Vendors</option>
-              {vendors.map((v) => (
-                <option key={v.id} value={v.id}>{v.name}</option>
-              ))}
-            </select>
-            <div className="inline-flex bg-white border border-border rounded-xl p-0.5 shrink-0">
-              {(['ALL', 'PAID', 'DUE'] as const).map((pf) => (
-                <button
-                  key={pf}
-                  type="button"
-                  onClick={() => setPaymentFilter(pf)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
-                    paymentFilter === pf ? 'bg-[#2648E7] text-white' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {pf === 'ALL' ? 'All' : pf === 'PAID' ? 'Paid' : 'Pending Due'}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* Searchbar + Unified Filter Button */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  placeholder="Search material, vendor, challan #..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-8 py-2.5 bg-white border border-border rounded-xl text-xs focus:outline-none focus:border-[#2648E7]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
 
-          <DateRangeFilter
-            fromDate={fromDate}
-            toDate={toDate}
-            onChange={(from, to) => {
-              setFromDate(from);
-              setToDate(to);
-            }}
-            label="Filter Materials by Delivery Date"
-          />
+              <button
+                type="button"
+                onClick={() => setShowFilters((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-colors shrink-0 cursor-pointer ${
+                  showFilters || activeFilterCount > 0
+                    ? 'bg-[#2648E7] text-white border-[#2648E7] shadow-2xs'
+                    : 'bg-white text-foreground border-border hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal size={14} />
+                <span>Filter</span>
+                {activeFilterCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                      showFilters || activeFilterCount > 0
+                        ? 'bg-white text-[#2648E7]'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Active Filter Summary Chips (Visible when collapsed) */}
+            {!showFilters && activeFilterCount > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {vendorFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setVendorFilter('ALL')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-[#2648E7] border border-blue-200 text-[11px] font-bold cursor-pointer"
+                  >
+                    <span>{vendors.find((v) => v.id === vendorFilter)?.name || 'Vendor'}</span>
+                    <X size={11} />
+                  </button>
+                )}
+                {paymentFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentFilter('ALL')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-[#2648E7] border border-blue-200 text-[11px] font-bold cursor-pointer"
+                  >
+                    <span>{paymentFilter === 'PAID' ? 'Paid' : 'Pending Due'}</span>
+                    <X size={11} />
+                  </button>
+                )}
+                {(fromDate || toDate) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFromDate('');
+                      setToDate('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-[#2648E7] border border-blue-200 text-[11px] font-bold cursor-pointer"
+                  >
+                    <span>
+                      {fromDate || 'Start'} – {toDate || 'Now'}
+                    </span>
+                    <X size={11} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVendorFilter('ALL');
+                    setPaymentFilter('ALL');
+                    setFromDate('');
+                    setToDate('');
+                  }}
+                  className="text-[11px] font-bold text-muted-foreground hover:text-foreground px-1.5 py-1 cursor-pointer"
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+
+            {/* Collapsible Filter Panel */}
+            {showFilters && (
+              <div className="bg-white border border-border rounded-2xl p-4 shadow-md space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
+                      Vendor
+                    </label>
+                    <select
+                      value={vendorFilter}
+                      onChange={(e) => setVendorFilter(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:border-[#2648E7]"
+                    >
+                      <option value="ALL">All Vendors</option>
+                      {vendors.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
+                      Payment Status
+                    </label>
+                    <div className="flex bg-slate-50 border border-border rounded-xl p-1 gap-1">
+                      {(['ALL', 'PAID', 'DUE'] as const).map((pf) => (
+                        <button
+                          key={pf}
+                          type="button"
+                          onClick={() => setPaymentFilter(pf)}
+                          className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                            paymentFilter === pf
+                              ? 'bg-[#2648E7] text-white shadow-2xs'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {pf === 'ALL' ? 'All' : pf === 'PAID' ? 'Paid' : 'Pending Due'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <DateRangeFilter
+                  fromDate={fromDate}
+                  toDate={toDate}
+                  onChange={(from, to) => {
+                    setFromDate(from);
+                    setToDate(to);
+                  }}
+                  label="Delivery Date"
+                />
+
+                <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={activeFilterCount === 0}
+                    onClick={() => {
+                      setVendorFilter('ALL');
+                      setPaymentFilter('ALL');
+                      setFromDate('');
+                      setToDate('');
+                    }}
+                    className="text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-40 cursor-pointer"
+                  >
+                    Reset Filters
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFilters(false)}
+                    className="px-4 py-1.5 rounded-xl bg-[#2648E7] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           {filteredEntries.length === 0 ? (
             <div className="text-center text-muted-foreground py-10 bg-white rounded-2xl border border-border p-6">
