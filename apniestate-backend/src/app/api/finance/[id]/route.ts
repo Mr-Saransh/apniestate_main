@@ -1,22 +1,46 @@
 import { NextRequest } from "next/server";
-import { withAuth } from "@/middleware/auth.middleware";
+import { withPermission } from "@/middleware/auth.middleware";
 import { validateBody } from "@/middleware/validate.middleware";
 import { UpdateFinanceSchema } from "@/modules/finance/finance.schema";
 import { updateExpense, deleteExpense } from "@/modules/finance/finance.service";
+import { assertExpenseMutationAccess } from "@/modules/finance/expense-auth";
 import { ok } from "@/lib/response";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export const PATCH = withAuth(async (req: NextRequest, _user: any, context?: Ctx) => {
+export const PATCH = withPermission("finance.update", async (req: NextRequest, user, context?: Ctx) => {
   const { id } = await context!.params;
   const parsed = await validateBody(req, UpdateFinanceSchema);
   if ("error" in parsed) return parsed.error;
-  const item = await updateExpense(id, parsed.data);
+
+  const access = await assertExpenseMutationAccess(user, id, parsed.data as Record<string, any>);
+  if (!access.ok) {
+    return Response.json({ success: false, message: access.error }, { status: access.status });
+  }
+
+  const safeData = { ...parsed.data } as Record<string, any>;
+  if (!access.canApprove) {
+    delete safeData.status;
+  }
+
+  const item = await updateExpense(id, safeData);
   return ok(item, "Finance updated");
 });
 
-export const DELETE = withAuth(async (_req: NextRequest, _user: any, context?: Ctx) => {
+export const DELETE = withPermission("finance.update", async (_req: NextRequest, user, context?: Ctx) => {
   const { id } = await context!.params;
+  const access = await assertExpenseMutationAccess(user, id);
+  if (!access.ok) {
+    return Response.json({ success: false, message: access.error }, { status: access.status });
+  }
+
+  if (!access.canApprove && (access.expense.status === "APPROVED" || access.expense.status === "PAID")) {
+    return Response.json(
+      { success: false, message: "Forbidden: approved/paid expenses cannot be deleted." },
+      { status: 403 }
+    );
+  }
+
   await deleteExpense(id);
   return ok(null, "Finance deleted");
 });

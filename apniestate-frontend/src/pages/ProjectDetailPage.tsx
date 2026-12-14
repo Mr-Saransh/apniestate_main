@@ -5,6 +5,7 @@ import { projectsApi, type Project } from '@/api/projects';
 import { milestonesApi, type Milestone } from '@/api/milestones';
 import { budgetsApi, type Budget } from '@/api/budgets';
 import { usersApi, type User } from '@/api/users';
+import { formatRoleLabel } from '@/utils/roleLabels';
 import { apiClient } from '@/api/client';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from 'recharts';
 import StatusBadge from '@/components/shared/StatusBadge';
@@ -1371,13 +1372,13 @@ export default function ProjectDetailPage() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
             <div className="form-group">
-              <label className="form-label" htmlFor="site-super">Site Supervisor</label>
+              <label className="form-label" htmlFor="site-super">Site Supervisor / Engineer</label>
               <select id="site-super" className="form-input form-select" value={sSupervisorId} onChange={(e) => setSSupervisorId(e.target.value)}>
                 <option value="">Unassigned</option>
                 {users
                   .filter(u => ['SITE_SUPERVISOR', 'PROJECT_MANAGER'].includes(u.role))
                   .map(u => (
-                    <option key={u.id} value={u.id}>{u.name} ({u.role.replace(/_/g, ' ')})</option>
+                    <option key={u.id} value={u.id}>{u.name} ({formatRoleLabel(u.role)})</option>
                   ))}
               </select>
             </div>

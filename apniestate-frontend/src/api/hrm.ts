@@ -1,13 +1,24 @@
-import { apiClient, type ApiResponse } from './client';
+import { apiClient } from './client';
 
 export interface HrmEmployee {
   id: string;
   company_id: string;
+  user_id?: string | null;
   name: string;
+  email?: string | null;
   phone?: string | null;
   designation?: string | null;
+  department?: string | null;
   joining_date: string;
+  employment_type?: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'CONSULTANT' | 'OWNER' | 'NON_PAYROLL';
+  salary_frequency?: 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'CONTRACT';
   monthly_salary: number;
+  assigned_project_id?: string | null;
+  assigned_project?: { id: string; name: string } | null;
+  payroll_eligible?: boolean;
+  source_system?: string;
+  missing_salary?: boolean;
+  notes?: string | null;
   status: 'ACTIVE' | 'INACTIVE';
   created_at: string;
   updated_at: string;
@@ -73,21 +84,35 @@ export interface HrmSalary {
   employee_id: string;
   payroll_month: string; // YYYY-MM
   monthly_salary: number;
+  allowances?: number;
   deduction: number;
   advance: number; // Advance Recovery
   final_payable: number;
+  salary_period_start?: string | null;
+  salary_period_end?: string | null;
   payment_status: 'PAID' | 'PENDING';
   paid_at?: string | null;
+  payment_method?: string | null;
+  transaction_reference?: string | null;
+  paid_by?: string | null;
+  slip_number?: string | null;
+  slip_email_status?: 'PENDING' | 'SENT' | 'FAILED' | 'EXCLUDED';
+  slip_email_sent_at?: string | null;
+  slip_email_error?: string | null;
+  document_snapshot_id?: string | null;
   notes?: string | null;
   created_at: string;
   updated_at: string;
   employee?: {
     id: string;
     name: string;
+    email?: string | null;
     designation?: string | null;
+    department?: string | null;
     phone?: string | null;
     status: 'ACTIVE' | 'INACTIVE';
     monthly_salary: number;
+    payroll_eligible?: boolean;
   };
 }
 
@@ -100,9 +125,27 @@ export interface HrmStats {
   currentPayrollMonth: string;
 }
 
+export interface HrmOrganizationSettings {
+  expected_checkin_time: string;
+  expected_checkout_time: string;
+  grace_period_minutes: number;
+  working_days: string[];
+  weekly_holidays: string[];
+  salary_cycle: 'MONTHLY' | 'BIWEEKLY' | 'WEEKLY';
+  salary_payday: number;
+  default_currency: string;
+  currency_symbol: string;
+  attendance_requires_manual_checkin: boolean;
+}
+
 export const hrmApi = {
   // Stats
   getStats: () => apiClient.get<HrmStats>('/crm/hrm/stats', { noCache: true }),
+
+  // Settings
+  getSettings: () => apiClient.get<HrmOrganizationSettings>('/crm/hrm/settings', { noCache: true }),
+  updateSettings: (data: Partial<HrmOrganizationSettings>) =>
+    apiClient.put<HrmOrganizationSettings>('/crm/hrm/settings', data),
 
   // Employees
   getEmployees: (params?: { search?: string; status?: string }) => {
@@ -113,14 +156,24 @@ export const hrmApi = {
     return apiClient.get<HrmEmployee[]>(`/crm/hrm/employees${qs ? `?${qs}` : ''}`, { noCache: true });
   },
 
+  syncTeam: () =>
+    apiClient.post<{ created: number; linked: number; skipped: number }>('/crm/hrm/employees/sync', {}),
+
   getEmployee: (id: string) => apiClient.get<HrmEmployee>(`/crm/hrm/employees/${id}`, { noCache: true }),
 
   createEmployee: (data: {
     name: string;
+    email?: string | null;
     phone?: string;
     designation?: string;
+    department?: string;
     joining_date: string;
+    employment_type?: string;
+    salary_frequency?: string;
     monthly_salary: number;
+    assigned_project_id?: string | null;
+    payroll_eligible?: boolean;
+    notes?: string;
     status?: 'ACTIVE' | 'INACTIVE';
   }) => apiClient.post<HrmEmployee>('/crm/hrm/employees', data),
 
@@ -184,6 +237,7 @@ export const hrmApi = {
     employee_id: string;
     payroll_month: string;
     monthly_salary?: number;
+    allowances?: number;
     deduction?: number;
     advance?: number;
     payment_status?: 'PAID' | 'PENDING';
@@ -194,10 +248,26 @@ export const hrmApi = {
     id: string,
     data: {
       monthly_salary?: number;
+      allowances?: number;
       deduction?: number;
       advance?: number;
       payment_status?: 'PAID' | 'PENDING';
       notes?: string;
     }
   ) => apiClient.patch<HrmSalary>(`/crm/hrm/salary/${id}`, data),
+
+  markSalaryPaid: (
+    id: string,
+    data: {
+      paid_at?: string;
+      payment_method?: 'BANK_TRANSFER' | 'UPI' | 'CASH' | 'CHEQUE' | 'OTHER';
+      transaction_reference?: string;
+      notes?: string;
+      template_config?: Record<string, any>;
+      payload_overrides?: Record<string, any>;
+    }
+  ) => apiClient.post<HrmSalary>(`/crm/hrm/salary/${id}/mark-paid`, data),
+
+  retrySalaryEmail: (id: string) =>
+    apiClient.post<HrmSalary>(`/crm/hrm/salary/${id}/retry-email`, {}),
 };

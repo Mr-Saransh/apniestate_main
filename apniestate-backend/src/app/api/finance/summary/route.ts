@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok } from "@/lib/response";
+import { assertProjectAccess } from "@/modules/finance/expense-auth";
 
 export const GET = withAuth(async (req, user) => {
   const url = new URL(req.url);
@@ -26,6 +27,12 @@ export const GET = withAuth(async (req, user) => {
       payment_count: 0,
     });
   }
+
+  const access = await assertProjectAccess(user, projectId);
+  if (!access.ok) {
+    return Response.json({ success: false, message: access.error }, { status: access.status });
+  }
+  const companyId = access.project.company_id || access.companyId;
 
   // Parallel fetch all independent finance data for this project
   const [
@@ -54,8 +61,8 @@ export const GET = withAuth(async (req, user) => {
       select: { id: true },
     }),
     prisma.cashbook.findMany({ where: { project_id: projectId } }),
-    prisma.payment.count(),
-    prisma.invoice.count(),
+    prisma.payment.count({ where: { company_id: companyId } }),
+    prisma.invoice.count({ where: { project_id: projectId, company_id: companyId } }),
   ]);
 
   // 1. Calculate Budget

@@ -1,10 +1,12 @@
 import React, { useState, useEffect, type FormEvent } from 'react';
-import { Plus, X, CreditCard, AlertTriangle } from 'lucide-react';
+import { Plus, X, CreditCard, AlertTriangle, FileText } from 'lucide-react';
 import { paymentsApi, type Payment } from '@/api/payments';
 import { vendorsApi, type Vendor } from '@/api/vendors';
 import { contractorsApi, type Contractor } from '@/api/contractors';
 import { invoicesApi, type Invoice } from '@/api/invoices';
 import { PH, Card, KPI, Chip, SrchBar } from '@/components/shared/FigmaComponents';
+import UnifiedDocumentEditorModal from '@/components/documents/UnifiedDocumentEditorModal';
+import { mapPaymentToDocumentPayload } from '@/utils/documentMappers';
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -16,6 +18,7 @@ export default function PaymentsPage() {
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [docPayment, setDocPayment] = useState<Payment | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -188,6 +191,48 @@ export default function PaymentsPage() {
         )}
       </Card>
 
+      {/* Recorded Payments & Receipts */}
+      {payments.length > 0 && (
+        <Card noPad>
+          <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+            <p className="text-xs font-bold text-foreground">Recorded Payment Receipts</p>
+            <span className="text-[10px] text-muted-foreground">{payments.length} transactions</span>
+          </div>
+          <div className="divide-y divide-border">
+            {payments.slice(0, 15).map((p) => (
+              <div key={p.id} className="px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground truncate">
+                    {p.vendor?.name || p.contractor?.name || 'Payee'}
+                    {p.invoice?.number ? ` · Inv #${p.invoice.number}` : ''}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {new Date(p.date).toLocaleDateString('en-IN')} · {p.method.replace(/_/g, ' ')}
+                    {p.reference ? ` · Ref: ${p.reference}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="text-right">
+                    <p className="font-bold text-foreground">₹{p.amount.toLocaleString('en-IN')}</p>
+                    <Chip color={p.status === 'COMPLETED' ? 'green' : p.status === 'FAILED' ? 'red' : 'yellow'}>
+                      {p.status}
+                    </Chip>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDocPayment(p)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border text-[11px] font-semibold text-[#2648E7] hover:bg-blue-50 flex items-center gap-1 cursor-pointer"
+                    title="Customize / Export Payment Receipt"
+                  >
+                    <FileText size={13} /> Receipt
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {/* Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 animate-in fade-in">
@@ -264,6 +309,17 @@ export default function PaymentsPage() {
             </form>
           </div>
         </div>
+      )}
+      {docPayment && (
+        <UnifiedDocumentEditorModal
+          isOpen={Boolean(docPayment)}
+          onClose={() => setDocPayment(null)}
+          docType="PAYMENT_RECEIPT"
+          entityId={docPayment.id}
+          title={`Payment Receipt — PMT-${docPayment.id.slice(-6).toUpperCase()}`}
+          payload={mapPaymentToDocumentPayload(docPayment)}
+          isFinalized={docPayment.status === 'COMPLETED'}
+        />
       )}
     </div>
   );

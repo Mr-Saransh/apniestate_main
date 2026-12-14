@@ -1446,7 +1446,7 @@ export function resolvePageTutorial(
           id: 'usr-1',
           badge: 'Slide 1 of 2',
           title: 'Create Staff Accounts With Exact Roles',
-          whatToDo: 'Add Project Managers, Accountants, Site Supervisors, HR, or Sales reps in one place.',
+          whatToDo: 'Add Project Managers, Accountants, Site Supervisors / Engineers, HR, or Sales reps in one place.',
           howToDo: [
             'Click "+ Create User", fill Name, Email & initial Password.',
             'Assign which Construction Projects they can view and what CRM role they hold.',

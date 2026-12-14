@@ -624,7 +624,7 @@ export default function VendorsPage({ onRecordMaterialForVendor, externalCreateT
                     {vendorReviews.map((r) => (
                       <div key={r.id} className="p-2.5 bg-muted/40 border border-border rounded-xl text-xs space-y-1">
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-foreground">{r.user?.name || 'Site Supervisor'}</span>
+                          <span className="font-bold text-foreground">{r.user?.name || 'Site Supervisor / Engineer'}</span>
                           <div className="flex items-center gap-1 text-amber-600 font-bold text-[11px]">
                             <Star size={11} className="fill-amber-500 text-amber-500" /> {r.score}/5
                           </div>

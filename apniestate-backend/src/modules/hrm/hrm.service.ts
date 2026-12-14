@@ -32,21 +32,34 @@ export async function getHrmEmployees(
     const q = options.search.trim();
     where.OR = [
       { name: { contains: q, mode: "insensitive" } },
+      { email: { contains: q, mode: "insensitive" } },
       { phone: { contains: q, mode: "insensitive" } },
       { designation: { contains: q, mode: "insensitive" } },
+      { department: { contains: q, mode: "insensitive" } },
     ];
   }
 
-  return prisma.hrmEmployee.findMany({
+  const rows = await prisma.hrmEmployee.findMany({
     where,
+    include: {
+      assigned_project: { select: { id: true, name: true } },
+      user: { select: { id: true, email: true, role: true, is_active: true } },
+    },
     orderBy: { created_at: "desc" },
   });
+
+  return rows.map((emp) => ({
+    ...emp,
+    missing_salary: emp.payroll_eligible && (!emp.monthly_salary || emp.monthly_salary <= 0),
+  }));
 }
 
 export async function getHrmEmployeeById(companyId: string, id: string) {
   const employee = await prisma.hrmEmployee.findFirst({
     where: { id, company_id: companyId },
     include: {
+      assigned_project: { select: { id: true, name: true } },
+      user: { select: { id: true, email: true, role: true, is_active: true } },
       attendances: {
         orderBy: { date: "desc" },
         take: 31,
@@ -68,16 +81,52 @@ export async function createHrmEmployee(
   data: z.infer<typeof CreateHrmEmployeeSchema>
 ) {
   const joiningDate = new Date(data.joining_date);
+  const cleanEmail = data.email?.trim() ? data.email.trim().toLowerCase() : null;
+
+  if (cleanEmail) {
+    const dup = await prisma.hrmEmployee.findFirst({
+      where: {
+        company_id: companyId,
+        email: { equals: cleanEmail, mode: "insensitive" },
+      },
+    });
+    if (dup) {
+      throw new Error(`An HRM employee with email "${cleanEmail}" already exists.`);
+    }
+  }
+
+  let linkedUserId: string | null = null;
+  if (cleanEmail) {
+    const matchedUser = await prisma.user.findUnique({
+      where: { email: cleanEmail },
+      select: { id: true, company_id: true },
+    });
+    if (matchedUser && matchedUser.company_id === companyId) {
+      linkedUserId = matchedUser.id;
+    }
+  }
 
   return prisma.hrmEmployee.create({
     data: {
       company_id: companyId,
+      user_id: linkedUserId,
       name: data.name.trim(),
+      email: cleanEmail,
       phone: data.phone?.trim() || null,
       designation: data.designation?.trim() || null,
+      department: data.department?.trim() || null,
       joining_date: joiningDate,
+      employment_type: data.employment_type || "FULL_TIME",
+      salary_frequency: data.salary_frequency || "MONTHLY",
       monthly_salary: round2(data.monthly_salary),
+      assigned_project_id: data.assigned_project_id || null,
+      payroll_eligible: data.payroll_eligible ?? true,
+      notes: data.notes?.trim() || null,
+      source_system: "HRM",
       status: data.status || "ACTIVE",
+    },
+    include: {
+      assigned_project: { select: { id: true, name: true } },
     },
   });
 }
@@ -94,15 +143,40 @@ export async function updateHrmEmployee(
 
   const updateData: any = {};
   if (data.name !== undefined) updateData.name = data.name.trim();
+  if (data.email !== undefined) {
+    const cleanEmail = data.email?.trim() ? data.email.trim().toLowerCase() : null;
+    if (cleanEmail && cleanEmail !== existing.email?.toLowerCase()) {
+      const dup = await prisma.hrmEmployee.findFirst({
+        where: {
+          company_id: companyId,
+          id: { not: id },
+          email: { equals: cleanEmail, mode: "insensitive" },
+        },
+      });
+      if (dup) {
+        throw new Error(`Another HRM employee already uses "${cleanEmail}".`);
+      }
+    }
+    updateData.email = cleanEmail;
+  }
   if (data.phone !== undefined) updateData.phone = data.phone?.trim() || null;
   if (data.designation !== undefined) updateData.designation = data.designation?.trim() || null;
+  if (data.department !== undefined) updateData.department = data.department?.trim() || null;
   if (data.joining_date !== undefined) updateData.joining_date = new Date(data.joining_date);
+  if (data.employment_type !== undefined) updateData.employment_type = data.employment_type;
+  if (data.salary_frequency !== undefined) updateData.salary_frequency = data.salary_frequency;
   if (data.monthly_salary !== undefined) updateData.monthly_salary = round2(data.monthly_salary);
+  if (data.assigned_project_id !== undefined) updateData.assigned_project_id = data.assigned_project_id || null;
+  if (data.payroll_eligible !== undefined) updateData.payroll_eligible = data.payroll_eligible;
+  if (data.notes !== undefined) updateData.notes = data.notes?.trim() || null;
   if (data.status !== undefined) updateData.status = data.status;
 
   return prisma.hrmEmployee.update({
     where: { id },
     data: updateData,
+    include: {
+      assigned_project: { select: { id: true, name: true } },
+    },
   });
 }
 
@@ -397,10 +471,13 @@ export async function getHrmSalaries(
         select: {
           id: true,
           name: true,
+          email: true,
           designation: true,
+          department: true,
           phone: true,
           status: true,
           monthly_salary: true,
+          payroll_eligible: true,
         },
       },
     },
@@ -412,6 +489,7 @@ export type CreateSalaryInput = {
   employee_id: string;
   payroll_month: string;
   monthly_salary?: number;
+  allowances?: number;
   deduction?: number;
   advance?: number;
   payment_status?: "PAID" | "PENDING";
@@ -444,9 +522,16 @@ export async function createHrmSalary(
   }
 
   const baseSalary = round2(data.monthly_salary ?? employee.monthly_salary);
+  const allowances = round2(data.allowances || 0);
   const deduction = round2(data.deduction || 0);
   const advance = round2(data.advance || 0); // Advance Recovery
-  const finalPayable = round2(Math.max(0, baseSalary - deduction - advance));
+  const finalPayable = round2(Math.max(0, baseSalary + allowances - deduction - advance));
+
+  const [yStr, mStr] = data.payroll_month.split("-");
+  const yNum = parseInt(yStr, 10);
+  const mNum = parseInt(mStr, 10);
+  const periodStart = !isNaN(yNum) && !isNaN(mNum) ? new Date(Date.UTC(yNum, mNum - 1, 1)) : null;
+  const periodEnd = !isNaN(yNum) && !isNaN(mNum) ? new Date(Date.UTC(yNum, mNum, 0)) : null;
 
   const paymentStatus = data.payment_status || "PENDING";
   const paidAt = paymentStatus === "PAID" ? new Date() : null;
@@ -457,16 +542,29 @@ export async function createHrmSalary(
       employee_id: data.employee_id,
       payroll_month: data.payroll_month,
       monthly_salary: baseSalary,
+      allowances,
       deduction,
       advance,
       final_payable: finalPayable,
+      salary_period_start: periodStart,
+      salary_period_end: periodEnd,
       payment_status: paymentStatus,
       paid_at: paidAt,
       notes: data.notes?.trim() || null,
     },
     include: {
       employee: {
-        select: { id: true, name: true, designation: true },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          designation: true,
+          department: true,
+          phone: true,
+          status: true,
+          monthly_salary: true,
+          payroll_eligible: true,
+        },
       },
     },
   });
@@ -482,13 +580,28 @@ export async function updateHrmSalary(
   });
   if (!existing) return null;
 
+  // Preserve finalized salary payment amounts & history once PAID
+  if (existing.payment_status === "PAID") {
+    const touchesFinancials =
+      data.monthly_salary !== undefined ||
+      data.allowances !== undefined ||
+      data.deduction !== undefined ||
+      data.advance !== undefined ||
+      (data.payment_status !== undefined && data.payment_status !== "PAID");
+    if (touchesFinancials) {
+      throw new Error("Finalized paid salary records are locked and cannot have amounts modified.");
+    }
+  }
+
   const baseSalary = data.monthly_salary !== undefined ? round2(data.monthly_salary) : existing.monthly_salary;
+  const allowances = data.allowances !== undefined ? round2(data.allowances) : existing.allowances || 0;
   const deduction = data.deduction !== undefined ? round2(data.deduction) : existing.deduction;
   const advance = data.advance !== undefined ? round2(data.advance) : existing.advance;
-  const finalPayable = round2(Math.max(0, baseSalary - deduction - advance));
+  const finalPayable = round2(Math.max(0, baseSalary + allowances - deduction - advance));
 
   const updateData: any = {
     monthly_salary: baseSalary,
+    allowances,
     deduction,
     advance,
     final_payable: finalPayable,
@@ -512,7 +625,17 @@ export async function updateHrmSalary(
     data: updateData,
     include: {
       employee: {
-        select: { id: true, name: true, designation: true },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          designation: true,
+          department: true,
+          phone: true,
+          status: true,
+          monthly_salary: true,
+          payroll_eligible: true,
+        },
       },
     },
   });

@@ -169,7 +169,9 @@ export async function seedPermissions() {
     { module: "material-requests", action: "approve" },
     
     // Financials & Others (View & Manage Budgets/Approvals)
+    { module: "finance", action: "create" },
     { module: "finance", action: "read" },
+    { module: "finance", action: "update" },
     { module: "invoices", action: "read" },
     { module: "payments", action: "read" },
     { module: "budgets", action: "create" },
@@ -198,6 +200,15 @@ export async function seedPermissions() {
     { module: "tasks", action: "read" },
     { module: "tasks", action: "update" },
     { module: "tasks", action: "delete" },
+
+    // Project Daily Expenses (Scoped to assigned projects on API/DB layers)
+    { module: "finance", action: "create" },
+    { module: "finance", action: "read" },
+    { module: "finance", action: "update" },
+
+    // Project Documents
+    { module: "documents", action: "create" },
+    { module: "documents", action: "read" },
     
     // Reviews
     { module: "attendance", action: "read" },
@@ -292,10 +303,51 @@ export async function getAllPermissions() {
 
 export async function getRolePermissions(role: Role) {
   return rolePermissionsCache.getOrFetch(String(role), 300_000, async () => {
-    return prisma.rolePermission.findMany({
+    let rows = await prisma.rolePermission.findMany({
       where: { role },
       include: { permission: true },
     });
+
+    // Self-healing ensure newly added default permissions exist for key operational roles
+    const requiredByRole: Partial<Record<Role, { module: string; action: string }[]>> = {
+      [Role.PROJECT_MANAGER]: [
+        { module: "finance", action: "create" },
+        { module: "finance", action: "read" },
+        { module: "finance", action: "update" },
+        { module: "documents", action: "create" },
+        { module: "documents", action: "read" },
+      ],
+      [Role.BUILDER]: [
+        { module: "finance", action: "create" },
+        { module: "finance", action: "update" },
+      ],
+    };
+
+    const required = requiredByRole[role];
+    if (required && required.length > 0) {
+      const existingSet = new Set(rows.map((r) => `${r.permission.module}.${r.permission.action}`));
+      const missing = required.filter((req) => !existingSet.has(`${req.module}.${req.action}`));
+      if (missing.length > 0) {
+        for (const item of missing) {
+          const perm = await prisma.permission.upsert({
+            where: { module_action: { module: item.module, action: item.action } },
+            update: {},
+            create: { module: item.module, action: item.action, description: `${item.action} ${item.module}` },
+          });
+          await prisma.rolePermission
+            .create({
+              data: { role, permission_id: perm.id },
+            })
+            .catch(() => {});
+        }
+        rows = await prisma.rolePermission.findMany({
+          where: { role },
+          include: { permission: true },
+        });
+      }
+    }
+
+    return rows;
   });
 }
 

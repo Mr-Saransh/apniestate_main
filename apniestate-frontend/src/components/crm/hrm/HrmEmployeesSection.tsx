@@ -32,13 +32,19 @@ export default function HrmEmployeesSection() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<HrmEmployee | null>(null);
   const [formName, setFormName] = useState('');
+  const [formEmail, setFormEmail] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formDesignation, setFormDesignation] = useState('');
+  const [formDepartment, setFormDepartment] = useState('');
+  const [formEmploymentType, setFormEmploymentType] = useState<'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'CONSULTANT' | 'OWNER' | 'NON_PAYROLL'>('FULL_TIME');
+  const [formSalaryFrequency, setFormSalaryFrequency] = useState<'MONTHLY' | 'WEEKLY' | 'DAILY' | 'CONTRACT'>('MONTHLY');
+  const [formPayrollEligible, setFormPayrollEligible] = useState(true);
   const [formJoiningDate, setFormJoiningDate] = useState('');
   const [formSalary, setFormSalary] = useState('');
   const [formStatus, setFormStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [syncingTeam, setSyncingTeam] = useState(false);
 
   // Detail Drawer state
   const [detailEmployee, setDetailEmployee] = useState<HrmEmployee | null>(null);
@@ -74,10 +80,15 @@ export default function HrmEmployeesSection() {
   const handleOpenAdd = () => {
     setEditingEmployee(null);
     setFormName('');
+    setFormEmail('');
     setFormPhone('');
     setFormDesignation('');
+    setFormDepartment('');
+    setFormEmploymentType('FULL_TIME');
+    setFormSalaryFrequency('MONTHLY');
+    setFormPayrollEligible(true);
     setFormJoiningDate(new Date().toISOString().split('T')[0]);
-    setFormSalary('');
+    setFormSalary('0');
     setFormStatus('ACTIVE');
     setFormError('');
     setIsModalOpen(true);
@@ -86,8 +97,13 @@ export default function HrmEmployeesSection() {
   const handleOpenEdit = (emp: HrmEmployee) => {
     setEditingEmployee(emp);
     setFormName(emp.name);
+    setFormEmail(emp.email || '');
     setFormPhone(emp.phone || '');
     setFormDesignation(emp.designation || '');
+    setFormDepartment(emp.department || '');
+    setFormEmploymentType((emp.employment_type as any) || 'FULL_TIME');
+    setFormSalaryFrequency((emp.salary_frequency as any) || 'MONTHLY');
+    setFormPayrollEligible(emp.payroll_eligible ?? true);
     setFormJoiningDate(
       emp.joining_date ? emp.joining_date.split('T')[0] : new Date().toISOString().split('T')[0]
     );
@@ -95,6 +111,21 @@ export default function HrmEmployeesSection() {
     setFormStatus(emp.status);
     setFormError('');
     setIsModalOpen(true);
+  };
+
+  const handleSyncTeamToHrm = async () => {
+    try {
+      setSyncingTeam(true);
+      const res = await hrmApi.syncTeam();
+      await fetchEmployees();
+      if (res.data) {
+        alert(`HRM Sync complete: ${res.data.created} added, ${res.data.linked} linked, ${res.data.skipped} non-payroll skipped.`);
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Failed to sync ERP/CRM team members');
+    } finally {
+      setSyncingTeam(false);
+    }
   };
 
   const handleOpenDetail = async (emp: HrmEmployee) => {
@@ -152,8 +183,13 @@ export default function HrmEmployeesSection() {
       if (editingEmployee) {
         await hrmApi.updateEmployee(editingEmployee.id, {
           name: formName.trim(),
+          email: formEmail.trim() || null,
           phone: formPhone.trim() || undefined,
           designation: formDesignation.trim() || undefined,
+          department: formDepartment.trim() || undefined,
+          employment_type: formEmploymentType,
+          salary_frequency: formSalaryFrequency,
+          payroll_eligible: formPayrollEligible,
           joining_date: formJoiningDate,
           monthly_salary: salaryNum,
           status: formStatus,
@@ -161,8 +197,13 @@ export default function HrmEmployeesSection() {
       } else {
         await hrmApi.createEmployee({
           name: formName.trim(),
+          email: formEmail.trim() || undefined,
           phone: formPhone.trim() || undefined,
           designation: formDesignation.trim() || undefined,
+          department: formDepartment.trim() || undefined,
+          employment_type: formEmploymentType,
+          salary_frequency: formSalaryFrequency,
+          payroll_eligible: formPayrollEligible,
           joining_date: formJoiningDate,
           monthly_salary: salaryNum,
           status: formStatus,
@@ -242,6 +283,17 @@ export default function HrmEmployeesSection() {
               Inactive ({inactiveCount})
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleSyncTeamToHrm}
+            disabled={syncingTeam}
+            title="Import ERP & CRM users into HRM without duplicates"
+            className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold text-[#2648E7] bg-blue-50 border border-blue-200 hover:bg-blue-100 transition-colors shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={13} className={syncingTeam ? 'animate-spin' : ''} />
+            <span>{syncingTeam ? 'Syncing...' : 'Sync ERP/CRM Staff'}</span>
+          </button>
 
           <button
             onClick={handleOpenAdd}
@@ -420,7 +472,17 @@ export default function HrmEmployeesSection() {
                           : '—'}
                       </td>
                       <td className="py-3 px-4 font-black text-slate-900">
-                        ₹{emp.monthly_salary ? emp.monthly_salary.toLocaleString('en-IN') : '0'}
+                        {emp.missing_salary ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                            Salary Not Set
+                          </span>
+                        ) : emp.payroll_eligible === false ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                            Non-Payroll
+                          </span>
+                        ) : (
+                          `₹${emp.monthly_salary ? emp.monthly_salary.toLocaleString('en-IN') : '0'}`
+                        )}
                       </td>
                       <td className="py-3 px-4 text-center">
                         <span
@@ -509,18 +571,28 @@ export default function HrmEmployeesSection() {
                 </div>
               )}
 
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
-                  Full Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Rajesh Nair"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all"
-                  required
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Full Name <span className="text-rose-500">*</span></label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Rajesh Nair"
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Work Email (for Salary Slips)</label>
+                  <input
+                    type="email"
+                    placeholder="e.g. rajesh@company.com"
+                    value={formEmail}
+                    onChange={(e) => setFormEmail(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -528,11 +600,45 @@ export default function HrmEmployeesSection() {
                   <label className="text-xs font-bold text-slate-700 block mb-1">Designation</label>
                   <input
                     type="text"
-                    placeholder="e.g. Senior Site Engineer"
+                    placeholder="e.g. Site Supervisor / Engineer"
                     value={formDesignation}
                     onChange={(e) => setFormDesignation(e.target.value)}
                     className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all"
                   />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Department</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Site Engineering"
+                    value={formDepartment}
+                    onChange={(e) => setFormDepartment(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Employment Type</label>
+                  <select
+                    value={formEmploymentType}
+                    onChange={(e) => {
+                      const val = e.target.value as any;
+                      setFormEmploymentType(val);
+                      if (['OWNER', 'CONSULTANT', 'NON_PAYROLL'].includes(val)) {
+                        setFormPayrollEligible(false);
+                      }
+                    }}
+                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white outline-none"
+                  >
+                    <option value="FULL_TIME">Full-Time</option>
+                    <option value="PART_TIME">Part-Time</option>
+                    <option value="CONTRACT">Contract</option>
+                    <option value="CONSULTANT">External Consultant</option>
+                    <option value="OWNER">Owner</option>
+                    <option value="NON_PAYROLL">Non-Payroll</option>
+                  </select>
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">Phone Number</label>
@@ -545,6 +651,16 @@ export default function HrmEmployeesSection() {
                   />
                 </div>
               </div>
+
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formPayrollEligible}
+                  onChange={(e) => setFormPayrollEligible(e.target.checked)}
+                  className="rounded border-slate-300 text-[#2648E7] accent-[#2648E7]"
+                />
+                <span>Eligible for Payroll &amp; Salary Generation</span>
+              </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

@@ -2,8 +2,9 @@ import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { CreatePaymentSchema, UpdatePaymentSchema } from "./payments.schema";
 
-export async function getPayments(filters?: { vendor_id?: string; contractor_id?: string; status?: string }) {
+export async function getPayments(filters?: { vendor_id?: string; contractor_id?: string; status?: string; company_id?: string }) {
   const where: any = {};
+  if (filters?.company_id) where.company_id = filters.company_id;
   if (filters?.vendor_id) where.vendor_id = filters.vendor_id;
   if (filters?.contractor_id) where.contractor_id = filters.contractor_id;
   if (filters?.status) where.status = filters.status;
@@ -30,7 +31,7 @@ export async function getPaymentById(id: string) {
   });
 }
 
-export async function createPayment(data: z.infer<typeof CreatePaymentSchema>) {
+export async function createPayment(data: z.infer<typeof CreatePaymentSchema>, companyId?: string | null) {
   return prisma.$transaction(async (tx) => {
     const payment = await tx.payment.create({
       data: {
@@ -38,6 +39,7 @@ export async function createPayment(data: z.infer<typeof CreatePaymentSchema>) {
         vendor_id: data.vendor_id,
         contractor_id: data.contractor_id,
         invoice_id: data.invoice_id,
+        company_id: companyId || null,
         date: new Date(data.date),
         method: data.method,
         reference: data.reference,

@@ -55,7 +55,7 @@ export default function FinanceWorkspace() {
       <div className="flex-1 w-full">
         {tab === 'cashbook' && <CashbookPage />}
         {tab === 'expenses' && (
-          <div className="max-w-2xl mx-auto px-4 py-5"><ExpensesPage /></div>
+          <div className="max-w-5xl mx-auto px-4 py-5"><ExpensesPage /></div>
         )}
         {tab === 'invoices' && (
           <div className="max-w-3xl mx-auto px-4 py-5"><InvoicesPage /></div>

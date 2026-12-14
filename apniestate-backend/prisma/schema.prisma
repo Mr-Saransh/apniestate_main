@@ -475,6 +475,7 @@ model User {
   subcontractor_assignments_created SubContractorProjectAssignment[] @relation("SubContractorCreator")
   approved_sc_expenses              SubContractorExpense[]           @relation("SubContractorExpenseApprover")
   approved_sc_tasks                 SubContractorTask[]              @relation("SubContractorTaskApprover")
+  hrm_employee_profiles             HrmEmployee[]                    @relation("HrmEmployeeUser")
 
   @@index([company_id], name: "idx_user_company_id")
   @@map("users")
@@ -575,6 +576,7 @@ model Project {
   crm_properties  CrmProperty[]
 
   subcontractor_assignments SubContractorProjectAssignment[] @relation("SubContractorProject")
+  hrm_assigned_employees    HrmEmployee[]                    @relation("HrmEmployeeProject")
 
   @@index([builder_id], name: "idx_projects_builder_id")
   @@index([manager_id], name: "idx_projects_manager_id")
@@ -2014,10 +2016,15 @@ model Company {
   due_payments     DuePayment[]
 
   // HRM relations
-  hrm_employees    HrmEmployee[]
-  hrm_attendances  HrmAttendance[]
-  hrm_leaves       HrmLeave[]
-  hrm_salaries     HrmSalary[]
+  hrm_employees      HrmEmployee[]
+  hrm_attendances    HrmAttendance[]
+  hrm_leaves         HrmLeave[]
+  hrm_salaries       HrmSalary[]
+
+  // Unified Documents & Email Delivery
+  document_templates DocumentTemplate[]
+  document_snapshots DocumentSnapshot[]
+  email_logs         EmailDeliveryLog[]
 
   subscriptions   Subscription[]
 
@@ -2747,23 +2754,37 @@ model SubContractorTask {
 // ─── HRM Models ──────────────────────────────────────────
 
 model HrmEmployee {
-  id             String          @id @default(cuid())
-  company_id     String
-  name           String
-  phone          String?
-  designation    String?
-  joining_date   DateTime        @db.Date
-  monthly_salary Float           @default(0)
-  status         String          @default("ACTIVE") // ACTIVE | INACTIVE
-  created_at     DateTime        @default(now())
-  updated_at     DateTime        @updatedAt
+  id                  String          @id @default(cuid())
+  company_id          String
+  user_id             String?
+  name                String
+  email               String?
+  phone               String?
+  designation         String?
+  department          String?
+  joining_date        DateTime        @db.Date
+  employment_type     String          @default("FULL_TIME") // FULL_TIME | PART_TIME | CONTRACT | CONSULTANT | OWNER | NON_PAYROLL
+  salary_frequency    String          @default("MONTHLY") // MONTHLY | WEEKLY | DAILY | CONTRACT
+  monthly_salary      Float           @default(0)
+  assigned_project_id String?
+  payroll_eligible    Boolean         @default(true)
+  source_system       String          @default("HRM") // HRM | ERP | CRM | BOTH
+  notes               String?
+  status              String          @default("ACTIVE") // ACTIVE | INACTIVE
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
 
-  company     Company         @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  attendances HrmAttendance[]
-  leaves      HrmLeave[]
-  salaries    HrmSalary[]
+  company          Company         @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  user             User?           @relation("HrmEmployeeUser", fields: [user_id], references: [id], onDelete: SetNull)
+  assigned_project Project?        @relation("HrmEmployeeProject", fields: [assigned_project_id], references: [id], onDelete: SetNull)
+  attendances      HrmAttendance[]
+  leaves           HrmLeave[]
+  salaries         HrmSalary[]
 
+  @@unique([company_id, user_id], name: "uq_hrm_employee_company_user")
   @@index([company_id], name: "idx_hrm_employee_company_id")
+  @@index([email], name: "idx_hrm_employee_email")
+  @@index([assigned_project_id], name: "idx_hrm_employee_project_id")
   @@index([status], name: "idx_hrm_employee_status")
   @@map("hrm_employees")
 }
@@ -2810,26 +2831,109 @@ model HrmLeave {
 }
 
 model HrmSalary {
-  id             String      @id @default(cuid())
-  company_id     String
-  employee_id    String
-  payroll_month  String      // "YYYY-MM" format e.g. "2026-10"
-  monthly_salary Float
-  deduction      Float       @default(0)
-  advance        Float       @default(0) // Advance Recovery
-  final_payable  Float
-  payment_status String      @default("PENDING") // PAID | PENDING
-  paid_at        DateTime?
-  notes          String?
-  created_at     DateTime    @default(now())
-  updated_at     DateTime    @updatedAt
+  id                    String    @id @default(cuid())
+  company_id            String
+  employee_id           String
+  payroll_month         String    // "YYYY-MM" format e.g. "2026-10"
+  monthly_salary        Float
+  allowances            Float     @default(0)
+  deduction             Float     @default(0)
+  advance               Float     @default(0) // Advance Recovery
+  final_payable         Float
+  salary_period_start   DateTime? @db.Date
+  salary_period_end     DateTime? @db.Date
+  payment_status        String    @default("PENDING") // PAID | PENDING
+  paid_at               DateTime?
+  payment_method        String?   // BANK_TRANSFER | UPI | CASH | CHEQUE | OTHER
+  transaction_reference String?
+  paid_by               String?
+  slip_number           String?
+  slip_email_status     String    @default("PENDING") // PENDING | SENT | FAILED | EXCLUDED
+  slip_email_sent_at    DateTime?
+  slip_email_error      String?
+  document_snapshot_id  String?
+  notes                 String?
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
 
-  company  Company     @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  employee HrmEmployee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+  company           Company           @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  employee          HrmEmployee       @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+  document_snapshot DocumentSnapshot? @relation(fields: [document_snapshot_id], references: [id], onDelete: SetNull)
 
   @@unique([employee_id, payroll_month], name: "uq_hrm_salary_employee_month")
   @@index([company_id, payroll_month], name: "idx_hrm_salary_company_month")
   @@index([employee_id], name: "idx_hrm_salary_employee_id")
   @@map("hrm_salaries")
+}
+
+// ─── Unified Document Customization & Snapshots ──────────
+
+model DocumentTemplate {
+  id         String   @id @default(cuid())
+  company_id String
+  doc_type   String   // ORG_DEFAULT | QUOTATION | SALARY_SLIP | PAYMENT_RECEIPT | EXPENSE_RECEIPT | INVOICE
+  name       String   @default("Default Template")
+  config     Json
+  is_default Boolean  @default(true)
+  updated_by String?
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  company Company @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([company_id, doc_type], name: "uq_doc_template_company_type")
+  @@index([company_id], name: "idx_doc_template_company_id")
+  @@map("document_templates")
+}
+
+model DocumentSnapshot {
+  id              String   @id @default(cuid())
+  company_id      String
+  doc_type        String   // QUOTATION | SALARY_SLIP | PAYMENT_RECEIPT | EXPENSE_RECEIPT | INVOICE
+  entity_id       String
+  doc_number      String?
+  title           String?
+  payload         Json
+  template_config Json
+  is_finalized    Boolean  @default(false)
+  created_by      String?
+  updated_by      String?
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  company      Company     @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  hrm_salaries HrmSalary[]
+
+  @@unique([company_id, doc_type, entity_id], name: "uq_doc_snapshot_company_doc_entity")
+  @@index([company_id, doc_type], name: "idx_doc_snapshot_company_type")
+  @@map("document_snapshots")
+}
+
+// ─── Email Delivery & Automation Logs ─────────────────────
+
+model EmailDeliveryLog {
+  id                String    @id @default(cuid())
+  company_id        String?
+  recipient_email   String
+  recipient_user_id String?
+  email_type        String    // WEEKLY_BUILDER_REPORT | SALARY_SLIP | OTP | INVITATION | CHANNEL_PARTNER | SYSTEM
+  subject           String
+  status            String    // SENT | FAILED | EXCLUDED | SKIPPED
+  idempotency_key   String?   @unique
+  reference_type    String?
+  reference_id      String?
+  provider_msg_id   String?
+  error_message     String?
+  metadata          Json?
+  sent_at           DateTime?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company Company? @relation(fields: [company_id], references: [id], onDelete: SetNull)
+
+  @@index([company_id, email_type], name: "idx_email_log_company_type")
+  @@index([recipient_email], name: "idx_email_log_recipient")
+  @@index([status], name: "idx_email_log_status")
+  @@map("email_delivery_logs")
 }
 

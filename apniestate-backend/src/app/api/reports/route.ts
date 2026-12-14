@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
-import { ok } from "@/lib/response";
+import { ok, forbidden } from "@/lib/response";
+import { assertProjectAccess, isOrgFinanceRole, resolveUserCompanyId } from "@/modules/finance/expense-auth";
 
 // GET /api/reports?type=attendance|inventory|finance|projects|workforce|vendors&project_id=...&from=...&to=...
 export const GET = withAuth(async (req, user) => {
-  const company_id = user.company_id || undefined;
+  const company_id = (await resolveUserCompanyId(user)) || undefined;
   if (!company_id) {
     return ok({ type: "projects", total: 0, active: 0, completed: 0, projects: [] });
   }
@@ -15,6 +16,15 @@ export const GET = withAuth(async (req, user) => {
   const projectId = url.searchParams.get("project_id") || undefined;
   const fromParam = url.searchParams.get("from") || url.searchParams.get("start_date");
   const toParam = url.searchParams.get("to") || url.searchParams.get("end_date");
+
+  if (projectId) {
+    const access = await assertProjectAccess(user, projectId);
+    if (!access.ok) {
+      return Response.json({ success: false, message: access.error }, { status: access.status });
+    }
+  } else if (type === "finance" && !isOrgFinanceRole(user.role)) {
+    return forbidden("Organization-wide financial reports require Builder, Admin, or Accountant access.");
+  }
 
   // Parse start of fromDate (00:00:00.000) and end of toDate (23:59:59.999) safely
   let fromDate: Date | undefined;

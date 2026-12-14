@@ -3,11 +3,29 @@ import { prisma } from "@/lib/prisma";
 import { withAuth } from "@/middleware/auth.middleware";
 import type { Role } from "@/types";
 import bcrypt from "bcryptjs";
+import { syncUserToHrmEmployee } from "@/modules/hrm/hrm-sync.service";
 
 export const POST = withAuth(async (req: NextRequest, user) => {
   try {
     const data = await req.json();
-    const { email, username, password, name, role, crm_role, project_ids, phone } = data;
+    const {
+      email,
+      username,
+      password,
+      name,
+      role,
+      crm_role,
+      project_ids,
+      phone,
+      designation,
+      department,
+      joining_date,
+      employment_type,
+      salary_amount,
+      salary_frequency,
+      assigned_project_id,
+      payroll_eligible,
+    } = data;
 
     if ((!email && !username) || !password || !name || !role) {
       return NextResponse.json(
@@ -78,6 +96,27 @@ export const POST = withAuth(async (req: NextRequest, user) => {
         },
       });
 
+      await syncUserToHrmEmployee(prisma, {
+        companyId,
+        userId: existing.id,
+        name: name || existing.name,
+        email: existing.email,
+        phone: phone || existing.phone,
+        role,
+        sourceSystem: crm_role && crm_role !== "NONE" ? "CRM" : "ERP",
+        projectIds: project_ids,
+        employment: {
+          designation,
+          department,
+          joining_date,
+          employment_type,
+          salary_amount,
+          salary_frequency,
+          assigned_project_id,
+          payroll_eligible,
+        },
+      });
+
       // Project assignments if applicable
       if (project_ids && Array.isArray(project_ids) && project_ids.length > 0 && role !== "BUILDER" && role !== "ADMIN") {
         await prisma.projectAssignment.deleteMany({
@@ -138,6 +177,27 @@ export const POST = withAuth(async (req: NextRequest, user) => {
           })),
         });
       }
+
+      await syncUserToHrmEmployee(tx, {
+        companyId,
+        userId: newUser.id,
+        name,
+        email: newUser.email,
+        phone: phone || null,
+        role,
+        sourceSystem: crm_role && crm_role !== "NONE" && !["BUILDER", "ADMIN"].includes(role) ? "CRM" : "ERP",
+        projectIds: project_ids,
+        employment: {
+          designation,
+          department,
+          joining_date,
+          employment_type,
+          salary_amount,
+          salary_frequency,
+          assigned_project_id,
+          payroll_eligible,
+        },
+      });
 
       return newUser;
     });

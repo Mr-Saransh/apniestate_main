@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Briefcase,
   ShieldCheck,
+  Settings,
 } from 'lucide-react';
 import { hrmApi, type HrmStats } from '@/api/hrm';
 import HrmSummaryCards from './HrmSummaryCards';
@@ -15,8 +16,9 @@ import HrmEmployeesSection from './HrmEmployeesSection';
 import HrmAttendanceSection from './HrmAttendanceSection';
 import HrmLeaveSection from './HrmLeaveSection';
 import HrmSalarySection from './HrmSalarySection';
+import HrmSettingsSection from './HrmSettingsSection';
 
-export type HrmSection = 'employees' | 'attendance' | 'leave' | 'salary';
+export type HrmSection = 'employees' | 'attendance' | 'leave' | 'salary' | 'settings';
 
 interface HrmWorkspaceTabProps {
   initialSection?: HrmSection;
@@ -27,7 +29,7 @@ export default function HrmWorkspaceTab({ initialSection }: HrmWorkspaceTabProps
   const rawSubtab = (searchParams.get('subtab') || initialSection || 'employees') as HrmSection;
 
   const [activeSection, setActiveSection] = useState<HrmSection>(
-    ['employees', 'attendance', 'leave', 'salary'].includes(rawSubtab) ? rawSubtab : 'employees'
+    ['employees', 'attendance', 'leave', 'salary', 'settings'].includes(rawSubtab) ? rawSubtab : 'employees'
   );
 
   const [stats, setStats] = useState<HrmStats | null>(null);
@@ -42,7 +44,8 @@ export default function HrmWorkspaceTab({ initialSection }: HrmWorkspaceTabProps
     else if (tabParam === 'hrm-attendance') setActiveSection('attendance');
     else if (tabParam === 'hrm-leave') setActiveSection('leave');
     else if (tabParam === 'hrm-salary') setActiveSection('salary');
-    else if (subtabParam && ['employees', 'attendance', 'leave', 'salary'].includes(subtabParam)) {
+    else if (tabParam === 'hrm-settings') setActiveSection('settings');
+    else if (subtabParam && ['employees', 'attendance', 'leave', 'salary', 'settings'].includes(subtabParam)) {
       setActiveSection(subtabParam as HrmSection);
     }
   }, [searchParams]);
@@ -148,6 +151,13 @@ export default function HrmWorkspaceTab({ initialSection }: HrmWorkspaceTabProps
             badge: stats?.pendingSalariesCount ? `${stats.pendingSalariesCount} Pending` : undefined,
             isAlert: false,
           },
+          {
+            id: 'settings' as const,
+            label: 'Settings',
+            icon: Settings,
+            badge: undefined,
+            isAlert: false,
+          },
         ].map((tab) => {
           const isActive = activeSection === tab.id;
           const Icon = tab.icon;
@@ -188,6 +198,7 @@ export default function HrmWorkspaceTab({ initialSection }: HrmWorkspaceTabProps
         {activeSection === 'attendance' && <HrmAttendanceSection />}
         {activeSection === 'leave' && <HrmLeaveSection />}
         {activeSection === 'salary' && <HrmSalarySection />}
+        {activeSection === 'settings' && <HrmSettingsSection />}
       </div>
     </div>
   );

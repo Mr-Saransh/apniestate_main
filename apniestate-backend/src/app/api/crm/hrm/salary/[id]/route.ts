@@ -27,6 +27,9 @@ export const PATCH = withCrmAuth(async (req: NextRequest, user, context) => {
 
     return ok(updated, "Salary record updated successfully");
   } catch (err: any) {
+    if (err?.message?.includes("locked")) {
+      return badRequest(err.message);
+    }
     console.error("HRM Salary PATCH error:", err);
     return serverError(err.message || "Failed to update salary record");
   }

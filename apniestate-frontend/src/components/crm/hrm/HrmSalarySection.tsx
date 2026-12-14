@@ -14,12 +14,19 @@ import {
   RefreshCw,
   ArrowRight,
   ShieldAlert,
+  FileText,
+  Mail,
+  Send,
+  Lock,
 } from 'lucide-react';
 import {
   hrmApi,
   type HrmSalary,
   type HrmEmployee,
 } from '@/api/hrm';
+import UnifiedDocumentEditorModal from '@/components/documents/UnifiedDocumentEditorModal';
+import { mapSalaryToDocumentPayload } from '@/utils/documentMappers';
+import type { UnifiedDocumentTemplateConfig } from '@/api/documents';
 
 export default function HrmSalarySection() {
   const currentMonthStr = () => {
@@ -39,6 +46,7 @@ export default function HrmSalarySection() {
   const [salaryEmpId, setSalaryEmpId] = useState('');
   const [salaryMonth, setSalaryMonth] = useState(currentMonthStr());
   const [baseSalary, setBaseSalary] = useState('');
+  const [allowances, setAllowances] = useState('0');
   const [deduction, setDeduction] = useState('0');
   const [advanceRecovery, setAdvanceRecovery] = useState('0');
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PENDING'>('PENDING');
@@ -49,12 +57,27 @@ export default function HrmSalarySection() {
   // Edit Salary Modal
   const [editingSalary, setEditingSalary] = useState<HrmSalary | null>(null);
   const [editBaseSalary, setEditBaseSalary] = useState('');
+  const [editAllowances, setEditAllowances] = useState('0');
   const [editDeduction, setEditDeduction] = useState('');
   const [editAdvanceRecovery, setEditAdvanceRecovery] = useState('');
   const [editPaymentStatus, setEditPaymentStatus] = useState<'PAID' | 'PENDING'>('PENDING');
   const [editNotes, setEditNotes] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [editError, setEditError] = useState('');
+
+  // Mark as Paid Confirmation Modal + Slip Customization
+  const [payTarget, setPayTarget] = useState<HrmSalary | null>(null);
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [payMethod, setPayMethod] = useState<'BANK_TRANSFER' | 'UPI' | 'CASH' | 'CHEQUE' | 'OTHER'>('BANK_TRANSFER');
+  const [payReference, setPayReference] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [payCustomTemplate, setPayCustomTemplate] = useState<Partial<UnifiedDocumentTemplateConfig> | null>(null);
+  const [paySubmitting, setPaySubmitting] = useState(false);
+  const [payError, setPayError] = useState('');
+
+  // Unified Document Slip Editor/Preview state
+  const [slipTarget, setSlipTarget] = useState<HrmSalary | null>(null);
+  const [retryingEmailId, setRetryingEmailId] = useState<string | null>(null);
 
   const fetchEmployeesList = async () => {
     try {
@@ -107,6 +130,7 @@ export default function HrmSalarySection() {
     setSalaryEmpId(defaultEmp ? defaultEmp.id : '');
     setSalaryMonth(month || currentMonthStr());
     setBaseSalary(defaultEmp ? String(defaultEmp.monthly_salary || 0) : '0');
+    setAllowances('0');
     setDeduction('0');
     setAdvanceRecovery('0');
     setPaymentStatus('PENDING');
@@ -118,7 +142,7 @@ export default function HrmSalarySection() {
   // Live calculation of Final Payable
   const computedFinalPayable = Math.max(
     0,
-    (parseFloat(baseSalary) || 0) - (parseFloat(deduction) || 0) - (parseFloat(advanceRecovery) || 0)
+    (parseFloat(baseSalary) || 0) + (parseFloat(allowances) || 0) - (parseFloat(deduction) || 0) - (parseFloat(advanceRecovery) || 0)
   );
 
   const handleSalarySubmit = async (e: React.FormEvent) => {
@@ -138,6 +162,7 @@ export default function HrmSalarySection() {
       return;
     }
 
+    const allowNum = parseFloat(allowances) || 0;
     const dedNum = parseFloat(deduction) || 0;
     if (dedNum < 0) {
       setModalError('Deduction must be a non-negative number.');
@@ -158,6 +183,7 @@ export default function HrmSalarySection() {
         employee_id: salaryEmpId,
         payroll_month: salaryMonth,
         monthly_salary: salaryNum,
+        allowances: allowNum,
         deduction: dedNum,
         advance: advNum,
         payment_status: paymentStatus,
@@ -176,6 +202,7 @@ export default function HrmSalarySection() {
   const handleOpenEditModal = (sal: HrmSalary) => {
     setEditingSalary(sal);
     setEditBaseSalary(String(sal.monthly_salary));
+    setEditAllowances(String(sal.allowances || 0));
     setEditDeduction(String(sal.deduction || 0));
     setEditAdvanceRecovery(String(sal.advance || 0));
     setEditPaymentStatus(sal.payment_status);
@@ -185,7 +212,7 @@ export default function HrmSalarySection() {
 
   const editComputedFinalPayable = Math.max(
     0,
-    (parseFloat(editBaseSalary) || 0) - (parseFloat(editDeduction) || 0) - (parseFloat(editAdvanceRecovery) || 0)
+    (parseFloat(editBaseSalary) || 0) + (parseFloat(editAllowances) || 0) - (parseFloat(editDeduction) || 0) - (parseFloat(editAdvanceRecovery) || 0)
   );
 
   const handleEditSubmit = async (e: React.FormEvent) => {
@@ -198,6 +225,7 @@ export default function HrmSalarySection() {
       return;
     }
 
+    const allowNum = parseFloat(editAllowances) || 0;
     const dedNum = parseFloat(editDeduction) || 0;
     if (dedNum < 0) {
       setEditError('Deduction must be a non-negative number.');
@@ -214,13 +242,18 @@ export default function HrmSalarySection() {
     setEditError('');
 
     try {
-      await hrmApi.updateSalary(editingSalary.id, {
-        monthly_salary: salaryNum,
-        deduction: dedNum,
-        advance: advNum,
-        payment_status: editPaymentStatus,
-        notes: editNotes.trim() || undefined,
-      });
+      const payload =
+        editingSalary.payment_status === 'PAID'
+          ? { notes: editNotes.trim() || undefined }
+          : {
+              monthly_salary: salaryNum,
+              allowances: allowNum,
+              deduction: dedNum,
+              advance: advNum,
+              payment_status: editPaymentStatus,
+              notes: editNotes.trim() || undefined,
+            };
+      await hrmApi.updateSalary(editingSalary.id, payload);
 
       setEditingSalary(null);
       await fetchSalariesData();
@@ -231,17 +264,56 @@ export default function HrmSalarySection() {
     }
   };
 
-  const handleTogglePaymentStatus = async (sal: HrmSalary) => {
-    const nextStatus = sal.payment_status === 'PAID' ? 'PENDING' : 'PAID';
-    const actionLabel = nextStatus === 'PAID' ? 'mark as Paid' : 'mark as Pending';
+  const openMarkPaidModal = (sal: HrmSalary) => {
+    setPayTarget(sal);
+    setPayDate(new Date().toISOString().split('T')[0]);
+    setPayMethod('BANK_TRANSFER');
+    setPayReference('');
+    setPayNotes(sal.notes || '');
+    setPayCustomTemplate(null);
+    setPayError('');
+  };
+
+  const handleConfirmMarkPaid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payTarget || paySubmitting) return;
+    setPaySubmitting(true);
+    setPayError('');
 
     try {
-      await hrmApi.updateSalary(sal.id, {
-        payment_status: nextStatus,
+      const res = await hrmApi.markSalaryPaid(payTarget.id, {
+        paid_at: payDate,
+        payment_method: payMethod,
+        transaction_reference: payReference.trim() || undefined,
+        notes: payNotes.trim() || undefined,
+        template_config: payCustomTemplate || undefined,
       });
+      setPayTarget(null);
+      await fetchSalariesData();
+      if (res.data?.slip_email_status === 'FAILED') {
+        alert(
+          `Salary marked as PAID, but email delivery failed: ${
+            res.data.slip_email_error || 'Unknown SMTP error'
+          }. You can retry sending the slip from the Salary table.`
+        );
+      }
+    } catch (err: any) {
+      setPayError(err?.message || 'Failed to mark salary as paid.');
+    } finally {
+      setPaySubmitting(false);
+    }
+  };
+
+  const handleRetryEmail = async (sal: HrmSalary) => {
+    try {
+      setRetryingEmailId(sal.id);
+      await hrmApi.retrySalaryEmail(sal.id);
       await fetchSalariesData();
     } catch (err: any) {
-      alert(err.message || `Failed to ${actionLabel}`);
+      alert(err?.message || 'Retry failed');
+      await fetchSalariesData();
+    } finally {
+      setRetryingEmailId(null);
     }
   };
 
@@ -394,9 +466,8 @@ export default function HrmSalarySection() {
                         <p className="text-xs text-slate-500 font-medium">{sal.employee?.designation || 'Staff'}</p>
                       </div>
                     </div>
-                    <button
-                      onClick={() => handleTogglePaymentStatus(sal)}
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold border flex items-center gap-1.5 transition-colors ${
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold border flex items-center gap-1.5 ${
                         sal.payment_status === 'PAID'
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           : 'bg-amber-50 text-amber-700 border-amber-200'
@@ -404,51 +475,74 @@ export default function HrmSalarySection() {
                     >
                       <span className={`size-1.5 rounded-full ${sal.payment_status === 'PAID' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                       <span>{sal.payment_status}</span>
-                    </button>
+                    </span>
                   </div>
 
                   <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 text-xs space-y-2">
-                    <div className="grid grid-cols-3 gap-2 text-center border-b border-slate-200/60 pb-2">
+                    <div className="grid grid-cols-4 gap-2 text-center border-b border-slate-200/60 pb-2">
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Base Salary</span>
+                        <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Base</span>
                         <span className="font-semibold text-slate-800">₹{sal.monthly_salary?.toLocaleString('en-IN')}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Deductions</span>
+                        <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Allow.</span>
+                        <span className="font-semibold text-emerald-600">+₹{sal.allowances || 0}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Deduct</span>
                         <span className="font-semibold text-rose-600">-₹{sal.deduction || 0}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Adv. Recovery</span>
+                        <span className="text-[10px] text-slate-400 font-bold block uppercase tracking-wider">Advance</span>
                         <span className="font-semibold text-amber-600">-₹{sal.advance || 0}</span>
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-0.5">
-                      <span className="text-xs font-bold text-slate-700">Final Net Payable:</span>
+                      <span className="text-xs font-bold text-slate-700">Net Payable ({sal.payroll_month}):</span>
                       <span className="text-sm font-black text-emerald-700">₹{sal.final_payable?.toLocaleString('en-IN')}</span>
                     </div>
 
-                    {sal.notes && <p className="text-[11px] text-slate-500 italic">&quot;{sal.notes}&quot;</p>}
+                    {sal.paid_at && (
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
+                        <span>Paid: {new Date(sal.paid_at).toLocaleDateString('en-IN')}</span>
+                        <span>Slip Email: {sal.slip_email_status || 'PENDING'}</span>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                     <button
-                      onClick={() => handleOpenEditModal(sal)}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-colors flex items-center gap-1.5"
+                      type="button"
+                      onClick={() => setSlipTarget(sal)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold text-[#2648E7] bg-blue-50 border border-blue-200 hover:bg-blue-100 transition-colors flex items-center gap-1"
                     >
-                      <Edit2 size={12} />
-                      <span>Edit Payout</span>
+                      <FileText size={12} /> Salary Slip
                     </button>
-                    <button
-                      onClick={() => handleTogglePaymentStatus(sal)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
-                        sal.payment_status === 'PAID'
-                          ? 'text-amber-700 bg-amber-50 border border-amber-200 hover:bg-amber-100'
-                          : 'text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100'
-                      }`}
-                    >
-                      {sal.payment_status === 'PAID' ? 'Set to Pending' : 'Mark as Paid'}
-                    </button>
+                    {sal.payment_status !== 'PAID' ? (
+                      <>
+                        <button
+                          onClick={() => handleOpenEditModal(sal)}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-colors flex items-center gap-1"
+                        >
+                          <Edit2 size={12} /> Edit
+                        </button>
+                        <button
+                          onClick={() => openMarkPaidModal(sal)}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors flex items-center gap-1 shadow-xs"
+                        >
+                          <Check size={12} /> Mark as Paid
+                        </button>
+                      </>
+                    ) : sal.slip_email_status === 'FAILED' ? (
+                      <button
+                        onClick={() => handleRetryEmail(sal)}
+                        disabled={retryingEmailId === sal.id}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-colors flex items-center gap-1"
+                      >
+                        <Send size={12} /> {retryingEmailId === sal.id ? 'Sending...' : 'Retry Slip Email'}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ))}
@@ -460,17 +554,13 @@ export default function HrmSalarySection() {
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/60 text-slate-400 font-bold uppercase tracking-wider text-[10px]">
                     <th className="py-3 px-4">Employee</th>
-                    <th className="py-3 px-4">Payroll Month</th>
+                    <th className="py-3 px-4">Period</th>
                     <th className="py-3 px-4 text-right">Base Salary</th>
-                    <th className="py-3 px-4 text-right">Deduction</th>
-                    <th className="py-3 px-4 text-right">
-                      <div className="flex flex-col items-end">
-                        <span>Advance Recovery</span>
-                        <span className="text-[9px] text-slate-400 font-normal lowercase">(deducted)</span>
-                      </div>
-                    </th>
-                    <th className="py-3 px-4 text-right font-black text-slate-900">Final Payable</th>
-                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Allowances</th>
+                    <th className="py-3 px-4 text-right">Deductions</th>
+                    <th className="py-3 px-4 text-right font-black text-slate-900">Net Payable</th>
+                    <th className="py-3 px-4 text-center">Payment &amp; Date</th>
+                    <th className="py-3 px-4 text-center">Salary Slip / Email</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -484,7 +574,9 @@ export default function HrmSalarySection() {
                           </div>
                           <div>
                             <span className="font-bold text-slate-900 block">{sal.employee?.name || 'Staff'}</span>
-                            <span className="text-[10px] text-slate-400 font-medium">EMP-{sal.employee?.id ? sal.employee.id.slice(-6).toUpperCase() : 'EMP'}</span>
+                            <span className="text-[10px] text-slate-400 font-medium">
+                              {sal.employee?.email || `EMP-${sal.employee?.id ? sal.employee.id.slice(-6).toUpperCase() : 'EMP'}`}
+                            </span>
                           </div>
                         </div>
                       </td>
@@ -492,28 +584,22 @@ export default function HrmSalarySection() {
                         {sal.payroll_month}
                       </td>
                       <td className="py-3.5 px-4 text-right font-semibold text-slate-800">
-                        ₹{sal.monthly_salary ? sal.monthly_salary.toLocaleString('en-IN') : '0'}
+                        {sal.monthly_salary > 0 ? `₹${sal.monthly_salary.toLocaleString('en-IN')}` : <span className="text-amber-600">₹0 (Unset)</span>}
+                      </td>
+                      <td className="py-3.5 px-4 text-right text-emerald-700 font-medium">
+                        {sal.allowances && sal.allowances > 0 ? `+₹${sal.allowances.toLocaleString('en-IN')}` : '₹0'}
                       </td>
                       <td className="py-3.5 px-4 text-right text-rose-600 font-medium">
-                        {sal.deduction > 0 ? `-₹${sal.deduction.toLocaleString('en-IN')}` : '₹0'}
-                      </td>
-                      <td className="py-3.5 px-4 text-right text-amber-700 font-medium">
-                        {sal.advance > 0 ? (
-                          <span className="inline-flex items-center gap-1">
-                            -₹{sal.advance.toLocaleString('en-IN')}
-                          </span>
-                        ) : (
-                          '₹0'
-                        )}
+                        {(sal.deduction || 0) + (sal.advance || 0) > 0
+                          ? `-₹${((sal.deduction || 0) + (sal.advance || 0)).toLocaleString('en-IN')}`
+                          : '₹0'}
                       </td>
                       <td className="py-3.5 px-4 text-right font-black text-emerald-700 text-sm">
                         ₹{sal.final_payable ? sal.final_payable.toLocaleString('en-IN') : '0'}
                       </td>
                       <td className="py-3.5 px-4 text-center">
-                        <button
-                          onClick={() => handleTogglePaymentStatus(sal)}
-                          title={`Click to mark ${sal.payment_status === 'PAID' ? 'PENDING' : 'PAID'}`}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-transform hover:scale-105 active:scale-95 ${
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
                             sal.payment_status === 'PAID'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : 'bg-amber-50 text-amber-700 border-amber-200'
@@ -521,14 +607,72 @@ export default function HrmSalarySection() {
                         >
                           <span className={`size-1.5 rounded-full ${sal.payment_status === 'PAID' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                           {sal.payment_status}
-                        </button>
+                        </span>
+                        {sal.paid_at && (
+                          <span className="block text-[10px] text-slate-400 mt-0.5">
+                            {new Date(sal.paid_at).toLocaleDateString('en-IN')}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setSlipTarget(sal)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-[#2648E7] text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            <FileText size={12} /> View / Edit Slip
+                          </button>
+                          {sal.payment_status === 'PAID' && (
+                            <div className="flex items-center gap-1">
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                  sal.slip_email_status === 'SENT'
+                                    ? 'text-emerald-700 bg-emerald-50'
+                                    : sal.slip_email_status === 'FAILED'
+                                    ? 'text-rose-700 bg-rose-50'
+                                    : sal.slip_email_status === 'EXCLUDED'
+                                    ? 'text-slate-600 bg-slate-100'
+                                    : 'text-amber-700 bg-amber-50'
+                                }`}
+                                title={sal.slip_email_error || undefined}
+                              >
+                                <Mail size={9} className="inline mr-0.5" />
+                                {sal.slip_email_status || 'PENDING'}
+                              </span>
+                              {sal.slip_email_status === 'FAILED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRetryEmail(sal)}
+                                  disabled={retryingEmailId === sal.id}
+                                  className="text-[10px] font-bold text-[#2648E7] hover:underline cursor-pointer"
+                                >
+                                  {retryingEmailId === sal.id ? 'Retrying...' : 'Retry'}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {sal.payment_status !== 'PAID' ? (
+                            <button
+                              type="button"
+                              onClick={() => openMarkPaidModal(sal)}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
+                            >
+                              <Check size={12} /> Mark as Paid
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-slate-400" title="Paid salary amounts locked">
+                              <Lock size={11} /> Locked
+                            </span>
+                          )}
                           <button
                             onClick={() => handleOpenEditModal(sal)}
-                            title="Edit Salary Adjustment"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors"
+                            title={sal.payment_status === 'PAID' ? 'View / Edit Notes' : 'Edit Salary Adjustment'}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-[#2648E7] hover:bg-blue-50 transition-colors cursor-pointer"
                           >
                             <Edit2 size={13} />
                           </button>
@@ -628,7 +772,22 @@ export default function HrmSalarySection() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Allowances (₹)</label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">₹</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="100"
+                      value={allowances}
+                      onChange={(e) => setAllowances(e.target.value)}
+                      className="w-full pl-8 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all font-semibold text-emerald-700"
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">Deductions (₹)</label>
                   <div className="relative">
@@ -786,14 +945,30 @@ export default function HrmSalarySection() {
                     min="0"
                     step="100"
                     value={editBaseSalary}
+                    disabled={editingSalary.payment_status === 'PAID'}
                     onChange={(e) => setEditBaseSalary(e.target.value)}
-                    className="w-full pl-8 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all font-bold text-slate-900"
+                    className="w-full pl-8 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all font-bold text-slate-900 disabled:opacity-60"
                     required
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Allowances (₹)</label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">₹</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="100"
+                      value={editAllowances}
+                      disabled={editingSalary.payment_status === 'PAID'}
+                      onChange={(e) => setEditAllowances(e.target.value)}
+                      className="w-full pl-8 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold text-emerald-700 disabled:opacity-60"
+                    />
+                  </div>
+                </div>
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">Deductions (₹)</label>
                   <div className="relative">
@@ -803,14 +978,15 @@ export default function HrmSalarySection() {
                       min="0"
                       step="100"
                       value={editDeduction}
+                      disabled={editingSalary.payment_status === 'PAID'}
                       onChange={(e) => setEditDeduction(e.target.value)}
-                      className="w-full pl-8 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all font-semibold text-rose-600"
+                      className="w-full pl-8 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all font-semibold text-rose-600 disabled:opacity-60"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">Advance Recovery (₹)</label>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Adv. Recovery (₹)</label>
                   <div className="relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">₹</span>
                     <input
@@ -818,8 +994,9 @@ export default function HrmSalarySection() {
                       min="0"
                       step="100"
                       value={editAdvanceRecovery}
+                      disabled={editingSalary.payment_status === 'PAID'}
                       onChange={(e) => setEditAdvanceRecovery(e.target.value)}
-                      className="w-full pl-8 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all font-semibold text-amber-700"
+                      className="w-full pl-8 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] transition-all font-semibold text-amber-700 disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -908,6 +1085,148 @@ export default function HrmSalarySection() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Mark Salary as Paid Confirmation Dialog */}
+      {payTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Confirm Salary Payment</h3>
+                <p className="text-[11px] text-slate-500">Generates PDF salary slip and emails employee</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmMarkPaid} className="p-5 space-y-4 text-xs">
+              {payError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 font-semibold flex items-center gap-2">
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{payError}</span>
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-semibold">Employee</span>
+                  <span className="font-bold text-slate-900">{payTarget.employee?.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-semibold">Salary Period</span>
+                  <span className="font-bold text-slate-800">{payTarget.payroll_month}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-semibold">Email Delivery To</span>
+                  <span className="font-semibold text-slate-700">
+                    {payTarget.employee?.email || <span className="text-rose-600">No email on profile</span>}
+                  </span>
+                </div>
+                <div className="pt-2 border-t border-slate-200 flex justify-between items-baseline">
+                  <span className="font-bold text-slate-700">Payable Amount</span>
+                  <span className="text-lg font-black text-emerald-700">
+                    ₹{payTarget.final_payable.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Payment Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-[#2648E7]"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Payment Method</label>
+                  <select
+                    value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value as any)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold outline-none focus:border-[#2648E7]"
+                  >
+                    <option value="BANK_TRANSFER">Bank Transfer</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CASH">Cash</option>
+                    <option value="CHEQUE">Cheque</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Transaction Reference / UTR (Optional)</label>
+                <input
+                  type="text"
+                  value={payReference}
+                  onChange={(e) => setPayReference(e.target.value)}
+                  placeholder="e.g. UTR / IMPS / Cheque #"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-[#2648E7]"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSlipTarget(payTarget)}
+                  className="px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-[#2648E7] font-bold hover:bg-blue-100 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileText size={13} /> Preview &amp; Customize Slip
+                </button>
+              </div>
+
+              <p className="text-[11px] text-slate-500 leading-relaxed bg-blue-50/50 border border-blue-100 rounded-xl p-2.5">
+                This records an external salary payout in the ledger (no money is transferred by this app) and emails the official PDF salary slip.
+              </p>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setPayTarget(null)}
+                  className="px-4 py-2 rounded-xl font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={paySubmitting}
+                  className="px-4 py-2 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  <CheckCircle2 size={14} />
+                  <span>{paySubmitting ? 'Confirming & Sending...' : 'Confirm Mark as Paid'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Salary Slip Preview & Customization Modal */}
+      {slipTarget && (
+        <UnifiedDocumentEditorModal
+          isOpen={Boolean(slipTarget)}
+          onClose={() => setSlipTarget(null)}
+          docType="SALARY_SLIP"
+          entityId={slipTarget.id}
+          title={`Salary Slip — ${slipTarget.employee?.name || 'Employee'} (${slipTarget.payroll_month})`}
+          payload={mapSalaryToDocumentPayload(slipTarget)}
+          isFinalized={slipTarget.payment_status === 'PAID'}
+          initialTemplateConfig={payCustomTemplate}
+          onSaved={(savedConfig) => {
+            if (payTarget && payTarget.id === slipTarget.id) {
+              setPayCustomTemplate(savedConfig);
+            }
+          }}
+        />
       )}
     </div>
   );

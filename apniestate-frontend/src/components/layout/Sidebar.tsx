@@ -4,6 +4,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/context/ProjectContext';
 import { useAppMode } from '@/context/AppModeContext';
 import { getUserCrmRole, isHrOnlyUser } from '@/config/crm-permissions';
+import { formatRoleLabel } from '@/utils/roleLabels';
 import Logo from '@/components/shared/Logo';
 import {
   LayoutDashboard, Building2, ShoppingCart, Wallet, Users,
@@ -84,6 +85,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
       label: "", items: [
         { id: "/dashboard", label: t('sidebar.dashboard', 'Dashboard'), icon: LayoutDashboard, hideOnMobile: true },
         { id: "/projects", label: t('sidebar.projects', 'Projects'), icon: Building2 },
+        { id: "/documents", label: t('sidebar.documents', 'Documents'), icon: FolderOpen },
       ]
     },
     {
@@ -99,7 +101,6 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
     {
       label: "More", items: [
         { id: "/dpr", label: "DPR", icon: BookOpen },
-        { id: "/documents", label: "Documents", icon: FolderOpen },
         { id: "/users", label: "Users", icon: Users },
         { id: "/reports", label: "Reports", icon: FileBarChart },
         { id: "/milestone-report", label: "Milestone Prog. Report", icon: FileBarChart },
@@ -483,13 +484,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-white truncate leading-tight">{user?.name || 'Aditya Sharma'}</p>
             <p className="text-[10px] text-white/60 truncate leading-tight">
-              {role === 'SUB_CONTRACTOR'
-                ? 'Sub Contractor'
-                : crmRole === 'CRM_MANAGER'
-                ? 'CRM Manager'
-                : crmRole === 'TELECALLER'
-                ? 'Sales Executive'
-                : user?.role ? user.role.replace(/_/g, ' ') : 'Builder'}
+              {formatRoleLabel(user?.role || 'BUILDER', crmRole)}
             </p>
           </div>
           <button onClick={logout} className="text-white/50 hover:text-white transition-colors p-1" title="Logout">

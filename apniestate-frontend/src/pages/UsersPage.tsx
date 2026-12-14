@@ -1,5 +1,6 @@
 import React, { useState, useEffect, type FormEvent } from 'react';
 import { usersApi, type User, type CreateUserData } from '@/api/users';
+import { formatRoleLabel } from '@/utils/roleLabels';
 import { Plus, X, Trash2, Settings2, Filter, Sparkles, ShieldCheck, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { PH, Card, Chip, SrchBar } from '@/components/shared/FigmaComponents';
 import { useProject } from '@/context/ProjectContext';
@@ -35,6 +36,14 @@ export default function UsersPage() {
   const [formCrmRole, setFormCrmRole] = useState<'CRM_MANAGER' | 'TELECALLER'>('TELECALLER');
   const [formPhone, setFormPhone] = useState('');
   const [formProjectIds, setFormProjectIds] = useState<string[]>([]);
+  const [showEmploymentFields, setShowEmploymentFields] = useState(false);
+  const [formPayrollEligible, setFormPayrollEligible] = useState(true);
+  const [formDesignation, setFormDesignation] = useState('');
+  const [formDepartment, setFormDepartment] = useState('');
+  const [formJoiningDate, setFormJoiningDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [formEmploymentType, setFormEmploymentType] = useState<'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'CONSULTANT' | 'OWNER' | 'NON_PAYROLL'>('FULL_TIME');
+  const [formSalaryAmount, setFormSalaryAmount] = useState('');
+  const [formSalaryFrequency, setFormSalaryFrequency] = useState<'MONTHLY' | 'WEEKLY' | 'DAILY' | 'CONTRACT'>('MONTHLY');
   const [formError, setFormError] = useState('');
 
   const { projects, activeProjectId } = useProject();
@@ -77,6 +86,14 @@ export default function UsersPage() {
         crm_role: isCrmOnly ? (formRole as any) : isHrRole ? 'NONE' : (formCrmAccess ? formCrmRole : 'NONE'),
         phone: formPhone || undefined,
         project_ids: (formRole !== 'BUILDER' && !isCrmOnly && !isHrRole) ? formProjectIds : undefined,
+        payroll_eligible: formPayrollEligible && !['OWNER', 'CONSULTANT', 'NON_PAYROLL'].includes(formEmploymentType),
+        designation: formDesignation.trim() || undefined,
+        department: formDepartment.trim() || undefined,
+        joining_date: formJoiningDate || undefined,
+        employment_type: formEmploymentType,
+        salary_amount: formSalaryAmount ? Number(formSalaryAmount) : undefined,
+        salary_frequency: formSalaryFrequency,
+        assigned_project_id: formProjectIds.length > 0 ? formProjectIds[0] : undefined,
       };
       await usersApi.create(data);
       setShowCreateModal(false);
@@ -136,6 +153,14 @@ export default function UsersPage() {
     setFormCrmRole('TELECALLER');
     setFormPhone('');
     setFormProjectIds([]);
+    setShowEmploymentFields(false);
+    setFormPayrollEligible(true);
+    setFormDesignation('');
+    setFormDepartment('');
+    setFormJoiningDate(new Date().toISOString().split('T')[0]);
+    setFormEmploymentType('FULL_TIME');
+    setFormSalaryAmount('');
+    setFormSalaryFrequency('MONTHLY');
     setFormError('');
   };
 
@@ -149,7 +174,7 @@ export default function UsersPage() {
     }
   };
 
-  const formatRole = (role: string) => role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const formatRole = (role: string) => formatRoleLabel(role);
 
   const filteredUsers = users.filter((u) => {
     const matchesSearch =
@@ -350,11 +375,21 @@ export default function UsersPage() {
                       required
                       className="w-full mt-1 p-2 bg-muted border border-border rounded-lg text-sm outline-none focus:ring-1 focus:ring-primary"
                       value={formRole}
-                      onChange={(e) => setFormRole(e.target.value as any)}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as any;
+                        setFormRole(nextRole);
+                        if (nextRole === 'BUILDER') {
+                          setFormPayrollEligible(false);
+                          setFormEmploymentType('OWNER');
+                        } else {
+                          setFormPayrollEligible(true);
+                          setFormEmploymentType('FULL_TIME');
+                        }
+                      }}
                     >
                       <option value="BUILDER">Builder</option>
                       <option value="PROJECT_MANAGER">Project Manager</option>
-                      <option value="SITE_SUPERVISOR">Site Supervisor</option>
+                      <option value="SITE_SUPERVISOR">Site Supervisor / Engineer</option>
                       <option value="ACCOUNTANT">Accountant</option>
                       <option value="INVENTORY_MANAGER">Inventory Manager</option>
                       <option value="TELECALLER">Sales Executive / Telecaller (CRM)</option>
@@ -442,6 +477,107 @@ export default function UsersPage() {
                     </div>
                   </div>
                 )}
+
+                {/* Collapsible HRM & Payroll Integration Section */}
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={formPayrollEligible}
+                        onChange={(e) => setFormPayrollEligible(e.target.checked)}
+                        className="rounded border-border text-primary focus:ring-primary accent-primary"
+                      />
+                      <span>Include in HRM &amp; Payroll</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowEmploymentFields((v) => !v)}
+                      className="text-[11px] font-bold text-[#2648E7] hover:underline cursor-pointer"
+                    >
+                      {showEmploymentFields ? 'Hide Details' : 'Employment Details'}
+                    </button>
+                  </div>
+
+                  {showEmploymentFields && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/80">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 uppercase">Designation</label>
+                        <input
+                          type="text"
+                          value={formDesignation}
+                          onChange={(e) => setFormDesignation(e.target.value)}
+                          placeholder="Auto from role"
+                          className="w-full mt-0.5 p-2 bg-white border border-border rounded-lg text-xs outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 uppercase">Department</label>
+                        <input
+                          type="text"
+                          value={formDepartment}
+                          onChange={(e) => setFormDepartment(e.target.value)}
+                          placeholder="e.g. Site Engineering"
+                          className="w-full mt-0.5 p-2 bg-white border border-border rounded-lg text-xs outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 uppercase">Employment Type</label>
+                        <select
+                          value={formEmploymentType}
+                          onChange={(e) => {
+                            const val = e.target.value as any;
+                            setFormEmploymentType(val);
+                            if (['OWNER', 'CONSULTANT', 'NON_PAYROLL'].includes(val)) {
+                              setFormPayrollEligible(false);
+                            }
+                          }}
+                          className="w-full mt-0.5 p-2 bg-white border border-border rounded-lg text-xs outline-none"
+                        >
+                          <option value="FULL_TIME">Full-Time</option>
+                          <option value="PART_TIME">Part-Time</option>
+                          <option value="CONTRACT">Contract</option>
+                          <option value="CONSULTANT">External Consultant</option>
+                          <option value="OWNER">Owner / Partner</option>
+                          <option value="NON_PAYROLL">Non-Payroll Account</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 uppercase">Joining Date</label>
+                        <input
+                          type="date"
+                          value={formJoiningDate}
+                          onChange={(e) => setFormJoiningDate(e.target.value)}
+                          className="w-full mt-0.5 p-2 bg-white border border-border rounded-lg text-xs outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 uppercase">Salary Amount (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={formSalaryAmount}
+                          onChange={(e) => setFormSalaryAmount(e.target.value)}
+                          placeholder="Leave blank if unset"
+                          className="w-full mt-0.5 p-2 bg-white border border-border rounded-lg text-xs outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 uppercase">Salary Frequency</label>
+                        <select
+                          value={formSalaryFrequency}
+                          onChange={(e) => setFormSalaryFrequency(e.target.value as any)}
+                          className="w-full mt-0.5 p-2 bg-white border border-border rounded-lg text-xs outline-none"
+                        >
+                          <option value="MONTHLY">Monthly</option>
+                          <option value="WEEKLY">Weekly</option>
+                          <option value="DAILY">Daily</option>
+                          <option value="CONTRACT">Contract</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="border-t border-border flex gap-2 -mx-4 -mb-4 pt-4 px-4 bg-muted/30 rounded-b-2xl pb-4 mt-4">

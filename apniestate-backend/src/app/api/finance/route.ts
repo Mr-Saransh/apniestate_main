@@ -1,23 +1,73 @@
 import { NextRequest } from "next/server";
-import { withAuth, withPermission } from "@/middleware/auth.middleware";
+import { withPermission } from "@/middleware/auth.middleware";
 import { validateBody } from "@/middleware/validate.middleware";
 import { CreateFinanceSchema } from "@/modules/finance/finance.schema";
 import { getExpenses, createExpense } from "@/modules/finance/finance.service";
-import { ok, created } from "@/lib/response";
+import {
+  assertProjectAccess,
+  getAuthorizedProjectIdsForUser,
+  isCompanyOwnerRole,
+  isOrgFinanceRole,
+  resolveUserCompanyId,
+} from "@/modules/finance/expense-auth";
+import { ok, created, badRequest, forbidden } from "@/lib/response";
 
-export const GET = withPermission("finance.read", async (req, user) => {
+export const GET = withPermission("finance.read", async (req: NextRequest, user) => {
   const url = new URL(req.url);
-  const projectId = url.searchParams.get("project_id");
-  if (!projectId) return Response.json({ message: "project_id is required" }, { status: 400 });
-  
+  const projectId = url.searchParams.get("project_id") || undefined;
   const siteId = url.searchParams.get("site_id") || undefined;
-  const items = await getExpenses(user.sub, projectId, siteId);
+
+  const companyId = await resolveUserCompanyId(user);
+  if (!companyId) return forbidden("Organization workspace is required.");
+
+  if (projectId) {
+    const access = await assertProjectAccess(user, projectId);
+    if (!access.ok) {
+      return Response.json({ success: false, message: access.error }, { status: access.status });
+    }
+    const items = await getExpenses(user.sub, projectId, siteId, companyId);
+    return ok(items);
+  }
+
+  if (!isOrgFinanceRole(user.role)) {
+    const allowedProjectIds = await getAuthorizedProjectIdsForUser(user);
+    const items = await getExpenses(user.sub, undefined, siteId, companyId, allowedProjectIds);
+    return ok(items);
+  }
+
+  const items = await getExpenses(user.sub, undefined, siteId, companyId);
   return ok(items);
 });
 
-export const POST = withPermission("finance.create", async (req, user) => {
+export const POST = withPermission("finance.create", async (req: NextRequest, user) => {
   const parsed = await validateBody(req, CreateFinanceSchema);
   if ("error" in parsed) return parsed.error;
-  const item = await createExpense(parsed.data, user.sub);
-  return created(item, "Finance created");
+
+  const payload = { ...parsed.data } as Record<string, any>;
+  if (!payload.project_id && !isOrgFinanceRole(user.role)) {
+    return badRequest("project_id is required.");
+  }
+
+  let companyId = await resolveUserCompanyId(user);
+  if (payload.project_id) {
+    const access = await assertProjectAccess(user, payload.project_id);
+    if (!access.ok) {
+      return Response.json({ success: false, message: access.error }, { status: access.status });
+    }
+    companyId = access.project.company_id || access.companyId;
+  } else if (!isOrgFinanceRole(user.role)) {
+    return forbidden("Only Builder/Admin/Accountant can log non-project expenses.");
+  }
+
+  if (!isCompanyOwnerRole(user.role)) {
+    delete payload.status;
+  }
+
+  const item = await createExpense(
+    payload,
+    user.sub,
+    companyId,
+    isCompanyOwnerRole(user.role) ? "APPROVED" : "PENDING"
+  );
+  return created(item, "Expense created");
 });

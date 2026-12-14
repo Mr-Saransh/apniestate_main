@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import type { Role } from "@/types";
 import type { CreateUserInput, UpdateUserInput } from "./users.schema";
+import { syncUserToHrmEmployee, deactivateHrmEmployeeForUser } from "@/modules/hrm/hrm-sync.service";
 
 export const getUsers = async (companyId?: string | null) => {
   if (!companyId) return [];
@@ -170,6 +171,29 @@ export async function createUser(input: CreateUserInput, companyId?: string | nu
         });
       }
 
+      if (companyId) {
+        await syncUserToHrmEmployee(tx, {
+          companyId,
+          userId: existing.id,
+          name: input.name || existing.name,
+          email: existing.email,
+          phone: input.phone || existing.phone,
+          role: baseRole,
+          sourceSystem: crmRole && !["BUILDER", "ADMIN"].includes(baseRole) ? "CRM" : "ERP",
+          projectIds: input.project_ids,
+          employment: {
+            designation: input.designation,
+            department: input.department,
+            joining_date: input.joining_date,
+            employment_type: input.employment_type,
+            salary_amount: input.salary_amount,
+            salary_frequency: input.salary_frequency,
+            assigned_project_id: input.assigned_project_id,
+            payroll_eligible: input.payroll_eligible,
+          },
+        });
+      }
+
       return {
         id: existing.id,
         name: existing.name,
@@ -222,6 +246,29 @@ export async function createUser(input: CreateUserInput, companyId?: string | nu
           role: baseRole as any,
           assigned_by: assignerId,
         })),
+      });
+    }
+
+    if (companyId) {
+      await syncUserToHrmEmployee(tx, {
+        companyId,
+        userId: user.id,
+        name: input.name,
+        email: user.email,
+        phone: input.phone,
+        role: baseRole,
+        sourceSystem: crmRole && !["BUILDER", "ADMIN"].includes(baseRole) ? "CRM" : "ERP",
+        projectIds: input.project_ids,
+        employment: {
+          designation: input.designation,
+          department: input.department,
+          joining_date: input.joining_date,
+          employment_type: input.employment_type,
+          salary_amount: input.salary_amount,
+          salary_frequency: input.salary_frequency,
+          assigned_project_id: input.assigned_project_id,
+          payroll_eligible: input.payroll_eligible,
+        },
       });
     }
 
@@ -288,6 +335,26 @@ export const updateUser = async (id: string, data: UpdateUserInput, companyId?: 
       }
     }
 
+    await syncUserToHrmEmployee(tx, {
+      companyId,
+      userId: updated.id,
+      name: updated.name,
+      email: updated.email,
+      phone: updated.phone,
+      role: updated.role,
+      sourceSystem: "ERP",
+      employment: {
+        designation: data.designation,
+        department: data.department,
+        joining_date: data.joining_date,
+        employment_type: data.employment_type,
+        salary_amount: data.salary_amount,
+        salary_frequency: data.salary_frequency,
+        assigned_project_id: data.assigned_project_id,
+        payroll_eligible: data.payroll_eligible,
+      },
+    });
+
     return updated;
   });
 };
@@ -329,12 +396,17 @@ export const deleteUser = async (id: string, companyId?: string | null) => {
   });
   if (!existing) return null;
 
-  await prisma.companyMembership.updateMany({
-    where: { user_id: id, company_id: companyId },
-    data: { status: "INACTIVE" },
+  await prisma.$transaction(async (tx) => {
+    await tx.companyMembership.updateMany({
+      where: { user_id: id, company_id: companyId },
+      data: { status: "INACTIVE" },
+    });
+
+    await tx.user.update({ where: { id }, data: { is_active: false } });
+    await deactivateHrmEmployeeForUser(tx, companyId, id);
   });
 
-  return prisma.user.update({ where: { id }, data: { is_active: false } });
+  return true;
 };
 
 export const assignProjectsToUser = async (userId: string, projectIds: string[], assignerId: string, companyId: string) => {

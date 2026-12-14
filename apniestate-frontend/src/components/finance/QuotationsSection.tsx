@@ -29,6 +29,8 @@ import {
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import ChallanCameraUpload from '@/components/shared/ChallanCameraUpload';
+import UnifiedDocumentEditorModal from '@/components/documents/UnifiedDocumentEditorModal';
+import { mapQuotationToDocumentPayload } from '@/utils/documentMappers';
 
 export interface QuotationItem {
   id?: string;
@@ -201,6 +203,7 @@ export default function QuotationsSection({ externalCreateTrigger }: QuotationsS
   const [showBrandingModal, setShowBrandingModal] = useState(false);
   const [showSorPicker, setShowSorPicker] = useState(false);
   const [previewQuote, setPreviewQuote] = useState<ClientQuotation | null>(null);
+  const [customizeDocQuote, setCustomizeDocQuote] = useState<ClientQuotation | null>(null);
   const [editingQuote, setEditingQuote] = useState<ClientQuotation | null>(null);
 
   // Branding modal state
@@ -1104,6 +1107,14 @@ export default function QuotationsSection({ externalCreateTrigger }: QuotationsS
                       className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                     >
                       <Eye size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomizeDocQuote(q)}
+                      title="Customize Document Layout / Excel-Simple Editor"
+                      className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <PenTool size={15} />
                     </button>
                     <button
                       type="button"
@@ -2203,6 +2214,17 @@ export default function QuotationsSection({ externalCreateTrigger }: QuotationsS
           </div>
         );
       })()}
+      {customizeDocQuote && (
+        <UnifiedDocumentEditorModal
+          isOpen={Boolean(customizeDocQuote)}
+          onClose={() => setCustomizeDocQuote(null)}
+          docType="QUOTATION"
+          entityId={customizeDocQuote.id}
+          title={`Customize Quotation — ${customizeDocQuote.quotation_number}`}
+          payload={mapQuotationToDocumentPayload(customizeDocQuote)}
+          isFinalized={customizeDocQuote.status === 'ACCEPTED'}
+        />
+      )}
     </div>
   );
 }

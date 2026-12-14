@@ -20,6 +20,8 @@
     "cookie": "^1.1.1",
     "date-fns": "^4.4.0",
     "jsonwebtoken": "^9.0.3",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "next": "16.2.9",
     "nodemailer": "^9.0.3",
     "pg": "^8.22.0",

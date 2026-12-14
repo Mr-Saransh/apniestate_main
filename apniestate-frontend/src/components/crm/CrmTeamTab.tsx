@@ -32,6 +32,14 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
   const [inviteRole, setInviteRole] = useState<'CRM_MANAGER' | 'TELECALLER' | 'HR'>(
     isBuilder ? 'CRM_MANAGER' : 'TELECALLER'
   );
+  const [invitePayrollEligible, setInvitePayrollEligible] = useState(true);
+  const [showInviteHrmFields, setShowInviteHrmFields] = useState(false);
+  const [inviteDesignation, setInviteDesignation] = useState('');
+  const [inviteDepartment, setInviteDepartment] = useState('Sales & CRM');
+  const [inviteJoiningDate, setInviteJoiningDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [inviteEmploymentType, setInviteEmploymentType] = useState<'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'CONSULTANT' | 'NON_PAYROLL'>('FULL_TIME');
+  const [inviteSalaryAmount, setInviteSalaryAmount] = useState('');
+  const [inviteSalaryFrequency, setInviteSalaryFrequency] = useState<'MONTHLY' | 'WEEKLY' | 'DAILY' | 'CONTRACT'>('MONTHLY');
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState('');
   const [inviteSuccess, setInviteSuccess] = useState('');
@@ -117,6 +125,13 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
         password: invitePassword.trim(),
         role: inviteRole,
         phone: invitePhone.trim() || undefined,
+        payroll_eligible: invitePayrollEligible && !['CONSULTANT', 'NON_PAYROLL'].includes(inviteEmploymentType),
+        designation: inviteDesignation.trim() || undefined,
+        department: inviteDepartment.trim() || undefined,
+        joining_date: inviteJoiningDate || undefined,
+        employment_type: inviteEmploymentType,
+        salary_amount: inviteSalaryAmount ? Number(inviteSalaryAmount) : undefined,
+        salary_frequency: inviteSalaryFrequency,
       });
 
       if (res.success) {
@@ -125,6 +140,10 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
         setInviteEmail('');
         setInvitePassword('');
         setInvitePhone('');
+        setInviteDesignation('');
+        setInviteSalaryAmount('');
+        setShowInviteHrmFields(false);
+        setInvitePayrollEligible(true);
         fetchTeam();
         setTimeout(() => {
           setIsInviteOpen(false);
@@ -856,6 +875,103 @@ export default function CrmTeamTab({ onNavigateToLeads }: CrmTeamTabProps) {
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7]"
                   />
                 </div>
+              </div>
+
+              {/* Optional HRM & Payroll Sync Options */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={invitePayrollEligible}
+                      onChange={(e) => setInvitePayrollEligible(e.target.checked)}
+                      className="rounded border-slate-300 text-[#2648E7] accent-[#2648E7]"
+                    />
+                    <span>Auto-add to HRM Employees</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowInviteHrmFields((v) => !v)}
+                    className="text-[11px] font-bold text-[#2648E7] hover:underline"
+                  >
+                    {showInviteHrmFields ? 'Hide HRM Fields' : 'Salary / Joining Info'}
+                  </button>
+                </div>
+
+                {showInviteHrmFields && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-200">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase">Designation</label>
+                      <input
+                        type="text"
+                        value={inviteDesignation}
+                        onChange={(e) => setInviteDesignation(e.target.value)}
+                        placeholder="Auto from CRM role"
+                        className="w-full mt-0.5 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase">Department</label>
+                      <input
+                        type="text"
+                        value={inviteDepartment}
+                        onChange={(e) => setInviteDepartment(e.target.value)}
+                        className="w-full mt-0.5 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase">Employment Type</label>
+                      <select
+                        value={inviteEmploymentType}
+                        onChange={(e) => {
+                          const v = e.target.value as any;
+                          setInviteEmploymentType(v);
+                          if (['CONSULTANT', 'NON_PAYROLL'].includes(v)) setInvitePayrollEligible(false);
+                        }}
+                        className="w-full mt-0.5 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none"
+                      >
+                        <option value="FULL_TIME">Full-Time</option>
+                        <option value="PART_TIME">Part-Time</option>
+                        <option value="CONTRACT">Contract</option>
+                        <option value="CONSULTANT">External Consultant</option>
+                        <option value="NON_PAYROLL">Non-Payroll</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase">Joining Date</label>
+                      <input
+                        type="date"
+                        value={inviteJoiningDate}
+                        onChange={(e) => setInviteJoiningDate(e.target.value)}
+                        className="w-full mt-0.5 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase">Salary (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={inviteSalaryAmount}
+                        onChange={(e) => setInviteSalaryAmount(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full mt-0.5 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase">Salary Cycle</label>
+                      <select
+                        value={inviteSalaryFrequency}
+                        onChange={(e) => setInviteSalaryFrequency(e.target.value as any)}
+                        className="w-full mt-0.5 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg outline-none"
+                      >
+                        <option value="MONTHLY">Monthly</option>
+                        <option value="WEEKLY">Weekly</option>
+                        <option value="DAILY">Daily</option>
+                        <option value="CONTRACT">Contract</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">

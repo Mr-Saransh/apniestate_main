@@ -100,7 +100,21 @@ export const POST = withCrmAuth(async (req, user) => {
     }
 
     const body = await req.json();
-    const { name, email, password, role, phone } = body;
+    const {
+      name,
+      email,
+      password,
+      role,
+      phone,
+      designation,
+      department,
+      joining_date,
+      employment_type,
+      salary_amount,
+      salary_frequency,
+      assigned_project_id,
+      payroll_eligible,
+    } = body;
 
     if (!name || !email || !password || !role) {
       return badRequest("Name, Email (ID), Password, and Role are required");
@@ -134,6 +148,14 @@ export const POST = withCrmAuth(async (req, user) => {
         password: password.trim(),
         role: targetRole as any,
         phone: phone ? phone.trim() : undefined,
+        designation,
+        department,
+        joining_date,
+        employment_type,
+        salary_amount,
+        salary_frequency,
+        assigned_project_id,
+        payroll_eligible,
       },
       user.company_id,
       user.sub

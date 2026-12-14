@@ -1,6 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { MapPin, Plus, Loader2, Sparkles, User, Hammer, Calendar } from 'lucide-react';
 import { apiClient } from '@/api/client';
+import { formatRoleLabel } from '@/utils/roleLabels';
 import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/context/ProjectContext';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
@@ -180,7 +181,7 @@ export default function SitesPage() {
                   </div>
                 )}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <User size={16} /> <span>Supervisor: {site.supervisor?.name || 'Unassigned'}</span>
+                  <User size={16} /> <span>Site Supervisor / Engineer: {site.supervisor?.name || 'Unassigned'}</span>
                 </div>
               </div>
 
@@ -249,18 +250,18 @@ export default function SitesPage() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
                 <div className="form-group">
-                  <label className="form-label">Supervisor</label>
+                  <label className="form-label">Site Supervisor / Engineer</label>
                   <select
                     className="form-input premium-input form-select"
                     value={supervisorId}
                     onChange={e => setSupervisorId(e.target.value)}
                   >
-                    <option value="">Select Supervisor...</option>
+                    <option value="">Select Site Supervisor / Engineer...</option>
                     {users
                       .filter(u => ['SITE_SUPERVISOR', 'PROJECT_MANAGER'].includes(u.role))
                       .map(u => (
                         <option key={u.id} value={u.id}>
-                          {u.name} ({u.role.replace(/_/g, ' ')})
+                          {u.name} ({formatRoleLabel(u.role)})
                         </option>
                       ))}
                   </select>

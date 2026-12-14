@@ -24,6 +24,9 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import UnifiedDocumentEditorModal from '@/components/documents/UnifiedDocumentEditorModal';
+import type { UnifiedDocType } from '@/api/documents';
 
 export interface DocumentItem {
   id: string;
@@ -146,6 +149,9 @@ export default function DocumentsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { projects, activeProjectId } = useProject();
+  const { user } = useAuth();
+  const canCustomizeTemplates = ['BUILDER', 'ADMIN', 'ACCOUNTANT', 'HR'].includes(user?.role || '');
+  const [templateDocType, setTemplateDocType] = useState<Exclude<UnifiedDocType, 'ORG_DEFAULT'> | null>(null);
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -351,17 +357,38 @@ export default function DocumentsPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setFormError('');
-            setShowUploadModal(true);
-          }}
-          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-sm hover:opacity-95 active:scale-98 transition-all shrink-0 cursor-pointer"
-          style={{ backgroundColor: '#2648E7' }}
-        >
-          <Plus size={16} />
-          <span>Upload Document</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canCustomizeTemplates && (
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-border rounded-xl px-2.5 py-1.5">
+              <span className="text-[11px] font-bold text-slate-600">Edit Template:</span>
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) setTemplateDocType(e.target.value as any);
+                }}
+                className="text-xs font-bold text-[#2648E7] bg-transparent outline-none cursor-pointer"
+              >
+                <option value="">Choose Doc Type...</option>
+                <option value="QUOTATION">Quotation</option>
+                <option value="SALARY_SLIP">Salary Slip</option>
+                <option value="PAYMENT_RECEIPT">Payment Receipt</option>
+                <option value="EXPENSE_RECEIPT">Expense Voucher</option>
+                <option value="INVOICE">Tax Invoice</option>
+              </select>
+            </div>
+          )}
+          <button
+            onClick={() => {
+              setFormError('');
+              setShowUploadModal(true);
+            }}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-sm hover:opacity-95 active:scale-98 transition-all shrink-0 cursor-pointer"
+            style={{ backgroundColor: '#2648E7' }}
+          >
+            <Plus size={16} />
+            <span>Upload Document</span>
+          </button>
+        </div>
       </div>
 
       {/* Stats Bar */}
@@ -798,6 +825,31 @@ export default function DocumentsPage() {
             </div>
           </div>
         </div>
+      )}
+      {templateDocType && (
+        <UnifiedDocumentEditorModal
+          isOpen={Boolean(templateDocType)}
+          onClose={() => setTemplateDocType(null)}
+          docType={templateDocType}
+          entityId={`TEMPLATE_${templateDocType}`}
+          title={`Customize Organization Default — ${templateDocType.replace(/_/g, ' ')}`}
+          payload={{
+            docNumber: 'SAMPLE-001',
+            issueDate: new Date().toLocaleDateString('en-IN'),
+            partyTitle: 'Recipient / Party',
+            partyName: 'Sample Client / Employee Name',
+            partyDetails: ['Sample address or designation'],
+            metaFields: [
+              { label: 'Reference #', value: 'SAMPLE-001' },
+              { label: 'Status', value: 'TEMPLATE PREVIEW' },
+            ],
+            verifiedRows:
+              templateDocType === 'QUOTATION'
+                ? [['Sample Work Item', '10 sqm', '₹500', '₹5,000']]
+                : [['Sample Particular', 'Verified', '₹10,000']],
+            totals: [{ label: 'Total Amount', value: '₹10,000', emphasis: true }],
+          }}
+        />
       )}
     </div>
   );

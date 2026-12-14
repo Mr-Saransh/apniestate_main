@@ -1,9 +1,12 @@
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
-import { ok, created, badRequest } from "@/lib/response";
+import { ok, created, badRequest, forbidden } from "@/lib/response";
+import { assertProjectAccess, resolveUserCompanyId } from "@/modules/finance/expense-auth";
 import fs from "fs/promises";
 import path from "path";
+
+const ALLOWED_QUOTATION_ROLES = new Set(["BUILDER", "ADMIN", "ACCOUNTANT", "PROJECT_MANAGER"]);
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const QUOTATIONS_FILE = path.join(DATA_DIR, "client_quotations.json");
@@ -33,38 +36,57 @@ async function writeQuotations(data: any[]): Promise<void> {
 }
 
 export const GET = withAuth(async (req: NextRequest, user) => {
+  if (!ALLOWED_QUOTATION_ROLES.has(user.role)) {
+    return forbidden("You do not have permission to view project quotations.");
+  }
+
+  const companyId = await resolveUserCompanyId(user);
+  if (!companyId) return forbidden("Organization workspace is required.");
+
   const url = new URL(req.url);
   const projectId = url.searchParams.get("project_id");
   const status = url.searchParams.get("status");
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.sub },
-    select: { company_id: true }
-  });
-
-  const all = await readQuotations();
-  let filtered = all;
-
-  if (dbUser?.company_id) {
-    filtered = filtered.filter(q => !q.company_id || q.company_id === dbUser.company_id);
+  if (projectId) {
+    const access = await assertProjectAccess(user, projectId);
+    if (!access.ok) {
+      return Response.json({ success: false, message: access.error }, { status: access.status });
+    }
   }
 
+  const all = await readQuotations();
+  let filtered = all.filter((q) => q.company_id === companyId);
+
   if (projectId) {
-    filtered = filtered.filter(q => !q.project_id || q.project_id === projectId);
+    filtered = filtered.filter((q) => q.project_id === projectId);
   }
 
   if (status) {
-    filtered = filtered.filter(q => q.status === status);
+    filtered = filtered.filter((q) => q.status === status);
   }
 
   return ok(filtered);
 });
 
 export const POST = withAuth(async (req: NextRequest, user) => {
+  if (!ALLOWED_QUOTATION_ROLES.has(user.role)) {
+    return forbidden("You do not have permission to create quotations.");
+  }
+
+  const companyId = await resolveUserCompanyId(user);
+  if (!companyId) return forbidden("Organization workspace is required.");
+
   const body = await req.json();
 
   if (!body.client_name || !body.items || !Array.isArray(body.items) || body.items.length === 0) {
     return badRequest("client_name and at least one item are required");
+  }
+
+  if (body.project_id) {
+    const access = await assertProjectAccess(user, body.project_id);
+    if (!access.ok) {
+      return Response.json({ success: false, message: access.error }, { status: access.status });
+    }
   }
 
   const dbUser = await prisma.user.findUnique({

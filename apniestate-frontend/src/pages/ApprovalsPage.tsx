@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import EmptyState from '@/components/shared/EmptyState';
 import Modal from '@/components/shared/Modal';
+import { formatRoleLabel } from '@/utils/roleLabels';
 
 const entityTypeConfig: Record<string, { label: string; icon: any; color: string }> = {
   EXPENSE: { label: 'Expenses', icon: FileText, color: '#F59E0B' },
@@ -29,7 +30,7 @@ export default function ApprovalsPage() {
   const [chainEntityType, setChainEntityType] = useState('EXPENSE');
   const [chainName, setChainName] = useState('');
   const [chainSteps, setChainSteps] = useState<{role: string; label: string}[]>([
-    { role: 'SITE_SUPERVISOR', label: 'Supervisor Review' },
+    { role: 'SITE_SUPERVISOR', label: 'Site Supervisor / Engineer Review' },
     { role: 'PROJECT_MANAGER', label: 'Manager Approval' },
     { role: 'BUILDER', label: 'Builder Final Approval' }
   ]);
@@ -221,9 +222,9 @@ export default function ApprovalsPage() {
                           </span>
                           <div>
                             <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text)' }}>
-                              {step.label || step.role.replace(/_/g, ' ')}
+                              {step.label || formatRoleLabel(step.role)}
                             </div>
-                            <div style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>{step.role.replace(/_/g, ' ')}</div>
+                            <div style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>{formatRoleLabel(step.role)}</div>
                           </div>
                         </div>
                         {idx < chain.steps.length - 1 && <ChevronRight size={16} color="var(--color-text-muted)" />}
@@ -314,7 +315,7 @@ export default function ApprovalsPage() {
                     updated[idx].role = e.target.value;
                     setChainSteps(updated);
                   }} style={{ flex: 1 }}>
-                    {ROLES.map(r => <option key={r} value={r}>{r.replace(/_/g, ' ')}</option>)}
+                    {ROLES.map(r => <option key={r} value={r}>{formatRoleLabel(r)}</option>)}
                   </select>
                   <input className="form-input" placeholder="Label" value={step.label} onChange={e => {
                     const updated = [...chainSteps];

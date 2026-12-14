@@ -23,6 +23,15 @@ const BaseUserSchema = z.object({
   city: z.string().optional(),
   state: z.string().optional(),
   project_ids: z.array(z.string()).optional(),
+  // Optional HRM employment onboarding metadata
+  designation: z.string().max(100).optional().nullable(),
+  department: z.string().max(100).optional().nullable(),
+  joining_date: z.string().optional().nullable(),
+  employment_type: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "CONSULTANT", "OWNER", "NON_PAYROLL"]).optional(),
+  salary_amount: z.coerce.number().min(0).optional().nullable(),
+  salary_frequency: z.enum(["MONTHLY", "WEEKLY", "DAILY", "CONTRACT"]).optional(),
+  assigned_project_id: z.string().optional().nullable(),
+  payroll_eligible: z.boolean().optional(),
 });
 
 export const CreateUserSchema = BaseUserSchema.refine((data) => data.email || data.username, {

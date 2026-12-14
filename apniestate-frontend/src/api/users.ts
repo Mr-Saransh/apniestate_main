@@ -37,6 +37,14 @@ export interface CreateUserData {
   crm_role?: 'CRM_MANAGER' | 'TELECALLER' | 'NONE';
   phone?: string;
   project_ids?: string[];
+  designation?: string;
+  department?: string;
+  joining_date?: string;
+  employment_type?: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'CONSULTANT' | 'OWNER' | 'NON_PAYROLL';
+  salary_amount?: number;
+  salary_frequency?: 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'CONTRACT';
+  assigned_project_id?: string;
+  payroll_eligible?: boolean;
 }
 
 export interface UpdateUserData {
@@ -48,6 +56,14 @@ export interface UpdateUserData {
   phone?: string;
   city?: string;
   state?: string;
+  designation?: string;
+  department?: string;
+  joining_date?: string;
+  employment_type?: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'CONSULTANT' | 'OWNER' | 'NON_PAYROLL';
+  salary_amount?: number;
+  salary_frequency?: 'MONTHLY' | 'WEEKLY' | 'DAILY' | 'CONTRACT';
+  assigned_project_id?: string;
+  payroll_eligible?: boolean;
 }
 
 export const usersApi = {

@@ -2,6 +2,7 @@ import React, { useState, type FormEvent } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { usersApi } from '@/api/users';
 import { companiesApi } from '@/api/companies';
+import WeeklyReportSettingsCard from '@/components/settings/WeeklyReportSettingsCard';
 import {
   X,
   LogOut,
@@ -356,6 +357,9 @@ export default function SettingsPage() {
         <Save size={18} />
         <span>Save Company Settings</span>
       </button>
+
+      {/* Automated Weekly Builder Reports (Builder Only) */}
+      {user?.role === 'BUILDER' && <WeeklyReportSettingsCard />}
 
       {/* Danger Zone */}
       {(user?.role === 'BUILDER' || (user?.role as string) === 'COMPANY_ADMIN' || user?.role === 'ADMIN') && (

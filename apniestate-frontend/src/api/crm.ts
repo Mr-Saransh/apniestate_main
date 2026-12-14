@@ -378,7 +378,20 @@ export const crmApi = {
     apiClient.get<CrmMemberActivityResponse>(`/crm/team/${userId}/activity`),
   sendActivityPing: () =>
     apiClient.post<{ timestamp: string }>('/crm/team/activity-ping'),
-  createTeamMember: (data: { name: string; email: string; password: string; role: string; phone?: string }) =>
+  createTeamMember: (data: {
+    name: string;
+    email: string;
+    password: string;
+    role: string;
+    phone?: string;
+    designation?: string;
+    department?: string;
+    joining_date?: string;
+    employment_type?: string;
+    salary_amount?: number;
+    salary_frequency?: string;
+    payroll_eligible?: boolean;
+  }) =>
     apiClient.post<any>('/crm/team', data),
   inviteTeamMember: (data: { name?: string; email: string; password?: string; role: string; phone?: string }) =>
     apiClient.post<any>('/crm/team', data),

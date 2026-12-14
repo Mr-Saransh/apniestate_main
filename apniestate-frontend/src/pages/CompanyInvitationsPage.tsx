@@ -196,7 +196,7 @@ export default function CompanyInvitationsPage() {
                   style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid var(--color-border)' }}
                 >
                   <option value="PROJECT_MANAGER">Project Manager</option>
-                  <option value="SITE_SUPERVISOR">Site Supervisor</option>
+                  <option value="SITE_SUPERVISOR">Site Supervisor / Engineer</option>
                   <option value="ACCOUNTANT">Accountant</option>
                   <option value="INVENTORY_MANAGER">Inventory Manager</option>
                   <option value="WORKER">Worker</option>

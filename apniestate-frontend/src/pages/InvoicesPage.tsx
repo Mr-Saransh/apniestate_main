@@ -11,7 +11,8 @@ import {
   Receipt,
   Building2,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  FileText,
 } from 'lucide-react';
 import { invoicesApi, type Invoice } from '@/api/invoices';
 import { vendorsApi, type Vendor } from '@/api/vendors';
@@ -21,6 +22,8 @@ import { PH, Card, Chip, SrchBar } from '@/components/shared/FigmaComponents';
 import UploadInvoiceModal from '@/components/finance/UploadInvoiceModal';
 import DateRangeFilter from '@/components/shared/DateRangeFilter';
 import { isWithinDateRange } from '@/utils/dateFilter';
+import UnifiedDocumentEditorModal from '@/components/documents/UnifiedDocumentEditorModal';
+import { mapInvoiceToDocumentPayload } from '@/utils/documentMappers';
 
 export default function InvoicesPage() {
   const { activeProjectId, activeProject } = useProject();
@@ -38,6 +41,7 @@ export default function InvoicesPage() {
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadInvoiceId, setUploadInvoiceId] = useState<string | undefined>(undefined);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [docInvoice, setDocInvoice] = useState<Invoice | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -564,6 +568,14 @@ export default function InvoicesPage() {
                         </button>
                       )}
                       <button
+                        type="button"
+                        onClick={() => setDocInvoice(inv)}
+                        title="Customize / Export Tax Invoice"
+                        className="p-1 text-[#2648E7] hover:bg-blue-50 rounded cursor-pointer transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                      </button>
+                      <button
                         onClick={() => openEditModal(inv)}
                         title="Edit Invoice"
                         className="p-1 text-muted-foreground hover:text-foreground rounded hover:bg-muted cursor-pointer transition-colors"
@@ -815,6 +827,19 @@ export default function InvoicesPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Unified Editable Invoice Document Modal */}
+      {docInvoice && (
+        <UnifiedDocumentEditorModal
+          isOpen={Boolean(docInvoice)}
+          onClose={() => setDocInvoice(null)}
+          docType="INVOICE"
+          entityId={docInvoice.id}
+          title={`Invoice — ${docInvoice.number}`}
+          payload={mapInvoiceToDocumentPayload(docInvoice)}
+          isFinalized={docInvoice.status === 'PAID' || docInvoice.status === 'APPROVED'}
+        />
       )}
 
       {/* Cloudinary Invoice Document Upload Modal */}

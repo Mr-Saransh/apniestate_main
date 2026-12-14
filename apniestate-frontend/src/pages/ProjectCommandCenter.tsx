@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useProject } from '@/context/ProjectContext';
 import { apiClient } from '@/api/client';
 import SmartProjectHealth from '@/components/dashboard/SmartProjectHealth';
+import QuickQuotationEstimator from '@/components/dashboard/QuickQuotationEstimator';
 import {
   Users, IndianRupee, Package, CloudSun,
   ChevronRight, Calendar, TrendingUp, ShoppingCart, Wallet, HardHat,
@@ -524,7 +525,7 @@ export default function ProjectCommandCenter() {
               <HardHat size={18} className="text-[#2648E7]" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Supervisor</p>
+              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Site Supervisor / Engineer</p>
               <p className="font-bold text-sm text-foreground truncate group-hover:text-[#2648E7] transition-colors">
                 {project?.supervisor || 'Not Assigned'}
               </p>
@@ -535,6 +536,9 @@ export default function ProjectCommandCenter() {
           </Card>
         </div>
       </div>
+
+      {/* Compact Dashboard Quotation Estimator (role-gated internally) */}
+      <QuickQuotationEstimator />
     </div>
   );
 }
