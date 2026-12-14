@@ -24,6 +24,12 @@ import {
 } from "../src/modules/documents/unified-document.service";
 import { mailerService } from "../src/modules/auth/mailer.service";
 import {
+  createCompanyQuotation,
+  listCompanyQuotations,
+  updateCompanyQuotation,
+  deleteCompanyQuotation,
+} from "../src/modules/finance/quotations.service";
+import {
   buildBuilderWeeklyReportSnapshot,
   runWeeklyBuilderReportsBatch,
   updateBuilderWeeklyPreferences,
@@ -432,14 +438,48 @@ async function main() {
     assert.notEqual(cfgCompanyB.docHeading, "UPDATED HEADING V2");
     assert.equal(await getDocumentSnapshot(companyB.id, "INVOICE", invEntityId), null);
 
+    // ─── Test 7: Serverless-Safe PostgreSQL Quotations Service ─────────────
+    console.log("8. Verifying PostgreSQL quotations persistence & isolation...");
+    const qCreated = await createCompanyQuotation({
+      companyId: companyA.id,
+      userId: builderA.id,
+      userName: builderA.name,
+      body: {
+        project_id: projA1.id,
+        client_name: "kpushik",
+        items: [{ description: "M25 RCC", quantity: 10, unit: "cum", rate: 7650 }],
+        discount_type: "FIXED",
+        discount_value: 0,
+        tax_rate: 18,
+      },
+    });
+    assert.equal(qCreated.subtotal, 76500);
+    assert.equal(qCreated.tax_amount, 13770);
+    assert.equal(qCreated.grand_total, 90270);
+
+    const quotesA = await listCompanyQuotations(companyA.id, { projectId: projA1.id });
+    const quotesB = await listCompanyQuotations(companyB.id);
+    assert.equal(quotesA.some((q) => q.id === qCreated.id), true);
+    assert.equal(quotesB.some((q) => q.id === qCreated.id), false, "Company B must never see Company A quotations");
+
+    const qUpdated = await updateCompanyQuotation(companyA.id, qCreated.id, { status: "SENT", discount_value: 500 });
+    assert.equal(qUpdated?.status, "SENT");
+    assert.equal(await deleteCompanyQuotation(companyA.id, qCreated.id), true);
+
     console.log("ALL INTEGRATION & SECURITY ASSERTIONS PASSED!");
   } finally {
     console.log("Cleaning up test fixtures...");
     // Clean up in safe FK order (only test records created by this script!)
     await prisma.emailDeliveryLog.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
     await prisma.activityLog.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+    await prisma.hrmSalary.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+    await prisma.hrmEmployee.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+    await prisma.documentSnapshot.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+    await prisma.documentTemplate.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+    await prisma.companySetting.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
     await prisma.expense.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
     await prisma.projectAssignment.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+    await prisma.companyMembership.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
     await prisma.project.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
     await prisma.company.deleteMany({ where: { id: { in: createdCompanyIds } } }).catch(() => {});
     await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } }).catch(() => {});
@@ -447,7 +487,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("VERIFICATION FAILED:", err);
-  process.exit(1);
-});
+main()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error("VERIFICATION FAILED:", err);
+    process.exit(1);
+  });

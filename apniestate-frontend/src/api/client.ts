@@ -117,8 +117,9 @@ class ApiClient {
         headers,
       });
 
-      // Retry on 5xx server errors
-      if (response.status >= 500 && retries > 0) {
+      const methodUpper = (options.method || 'GET').toUpperCase();
+      // Retry idempotent read requests on transient 5xx server errors
+      if (response.status >= 500 && retries > 0 && (methodUpper === 'GET' || methodUpper === 'HEAD')) {
         await new Promise(resolve => setTimeout(resolve, 800));
         return this.request<T>(endpoint, options, retries - 1);
       }
@@ -131,7 +132,10 @@ class ApiClient {
       try {
         json = await response.json();
       } catch (e) {
-        throw new ApiError('Invalid JSON response from server', response.status);
+        throw new ApiError(
+          `Server returned HTTP ${response.status} without valid JSON payload`,
+          response.status
+        );
       }
 
       if (!response.ok) {
