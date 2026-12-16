@@ -116,9 +116,18 @@ export async function dispatchEmail(options: EmailDispatchOptions): Promise<Emai
 
   try {
     if (options.idempotencyKey) {
-      const prior = await prisma.emailDeliveryLog
-        .findUnique({ where: { idempotency_key: options.idempotencyKey } })
-        .catch(() => null);
+      let prior = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          prior = await prisma.emailDeliveryLog.findUnique({
+            where: { idempotency_key: options.idempotencyKey },
+          });
+          break;
+        } catch (dbErr) {
+          if (attempt === 1) throw dbErr;
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
       if (prior && prior.status === "SENT") {
         return {
           ok: true,
@@ -190,34 +199,46 @@ export async function dispatchEmail(options: EmailDispatchOptions): Promise<Emai
       console.info(`[Mailer DRY-RUN] Would send ${options.emailType} to ${normalizedTo}: "${options.subject}"`);
     }
 
-    const sentLog = await prisma.emailDeliveryLog
-      .upsert({
-        where: options.idempotencyKey
-          ? { idempotency_key: options.idempotencyKey }
-          : { id: `__nonexistent_sent_${Date.now()}` },
-        update: {
-          status: "SENT",
-          provider_msg_id: info.messageId || null,
-          error_message: null,
-          sent_at: new Date(),
-          metadata: options.metadata || undefined,
-        },
-        create: {
+    let sentLog: { id: string } | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const logPayload = {
           company_id: options.companyId || null,
           recipient_email: normalizedTo,
           recipient_user_id: options.recipientUserId || null,
           email_type: options.emailType,
           subject: options.subject,
-          status: "SENT",
+          status: "SENT" as const,
           idempotency_key: options.idempotencyKey || null,
           reference_type: options.referenceType || null,
           reference_id: options.referenceId || null,
           provider_msg_id: info.messageId || null,
           metadata: options.metadata || undefined,
           sent_at: new Date(),
-        },
-      })
-      .catch(() => null);
+        };
+        sentLog = options.idempotencyKey
+          ? await prisma.emailDeliveryLog.upsert({
+              where: { idempotency_key: options.idempotencyKey },
+              update: {
+                status: "SENT",
+                provider_msg_id: info.messageId || null,
+                error_message: null,
+                sent_at: new Date(),
+                metadata: options.metadata || undefined,
+              },
+              create: logPayload,
+              select: { id: true },
+            })
+          : await prisma.emailDeliveryLog.create({
+              data: logPayload,
+              select: { id: true },
+            });
+        break;
+      } catch (logErr) {
+        if (attempt === 1) console.error("[Mailer] Failed to persist EmailDeliveryLog:", logErr);
+        else await new Promise((r) => setTimeout(r, 300));
+      }
+    }
 
     return {
       ok: true,

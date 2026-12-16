@@ -190,21 +190,8 @@ export async function buildBuilderWeeklyReportSnapshot(
     : [];
   const siteIds = sites.map((s) => s.id);
 
-  const [
-    weeklyOrgExpenses,
-    overallOrgExpensesAgg,
-    pendingExpensesCount,
-    openDues,
-    weeklyPOs,
-    weeklyInvTxns,
-    lowStockItems,
-    activeHrmCount,
-    activeWorkerCount,
-    weeklyHrmAttPresent,
-    weeklyWorkerAttPresent,
-    pendingLeavesCount,
-    pendingMaterialReqCount,
-  ] = await Promise.all([
+  // Execute in small batches to avoid exhausting Supabase pooler connections
+  const [weeklyOrgExpenses, overallOrgExpensesAgg, pendingExpensesCount] = await Promise.all([
     prisma.expense.findMany({
       where: {
         OR: [{ company_id: companyId }, ...(projectIds.length ? [{ project_id: { in: projectIds } }] : [])],
@@ -224,6 +211,9 @@ export async function buildBuilderWeeklyReportSnapshot(
         status: "PENDING",
       },
     }),
+  ]);
+
+  const [openDues, weeklyPOs, weeklyInvTxns, lowStockItems] = await Promise.all([
     prisma.financeDue.findMany({
       where: { company_id: companyId, status: { not: "PAID" } },
       select: { remaining_amount: true },
@@ -248,6 +238,9 @@ export async function buildBuilderWeeklyReportSnapshot(
       where: { company_id: companyId },
       select: { quantity: true, min_quantity: true },
     }),
+  ]);
+
+  const [activeHrmCount, activeWorkerCount, weeklyHrmAttPresent] = await Promise.all([
     prisma.hrmEmployee.count({ where: { company_id: companyId, status: "ACTIVE" } }),
     siteIds.length
       ? prisma.worker.count({ where: { site_id: { in: siteIds }, status: "ACTIVE" } })
@@ -259,6 +252,9 @@ export async function buildBuilderWeeklyReportSnapshot(
         status: "PRESENT",
       },
     }),
+  ]);
+
+  const [weeklyWorkerAttPresent, pendingLeavesCount, pendingMaterialReqCount] = await Promise.all([
     siteIds.length
       ? prisma.workerAttendance.count({
           where: {

@@ -1,3 +1,4 @@
+import "dotenv/config";
 import assert from "node:assert/strict";
 import { prisma } from "../src/lib/prisma";
 import {
@@ -468,21 +469,23 @@ async function main() {
 
     console.log("ALL INTEGRATION & SECURITY ASSERTIONS PASSED!");
   } finally {
-    console.log("Cleaning up test fixtures...");
-    // Clean up in safe FK order (only test records created by this script!)
-    await prisma.emailDeliveryLog.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.activityLog.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.hrmSalary.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.hrmEmployee.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.documentSnapshot.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.documentTemplate.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.companySetting.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.expense.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.projectAssignment.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.companyMembership.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.project.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.company.deleteMany({ where: { id: { in: createdCompanyIds } } }).catch(() => {});
-    await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } }).catch(() => {});
+    if (createdCompanyIds.length > 0 || createdUserIds.length > 0) {
+      console.log("Cleaning up test fixtures...");
+      // Clean up in safe FK order (only test records created by this script!)
+      await prisma.emailDeliveryLog.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.activityLog.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.hrmSalary.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.hrmEmployee.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.documentSnapshot.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.documentTemplate.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.companySetting.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.expense.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.projectAssignment.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.companyMembership.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.project.deleteMany({ where: { company_id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.company.deleteMany({ where: { id: { in: createdCompanyIds } } }).catch(() => {});
+      await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } }).catch(() => {});
+    }
     await prisma.$disconnect();
   }
 }

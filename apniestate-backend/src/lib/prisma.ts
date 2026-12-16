@@ -9,10 +9,11 @@ const globalForPrisma = globalThis as unknown as { prisma: PrismaClient, pool: P
 const poolConfig = {
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
-  max: 20,
-  min: 2,
-  idleTimeoutMillis: 60000,
-  connectionTimeoutMillis: 10000,
+  max: process.env.VERCEL ? 3 : 5,
+  min: 0,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 25000,
+  keepAlive: true,
 };
 
 let prisma: PrismaClient;
