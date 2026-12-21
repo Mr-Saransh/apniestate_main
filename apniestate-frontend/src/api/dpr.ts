@@ -281,9 +281,14 @@ export const dprApi = {
   smartAnalyze: (data: { text: string; site_id: string; project_id?: string }) =>
     apiClient.post<SmartDprAnalysisResult>('/dpr/smart/analyze', data),
 
-  // Fetch site-scoped inventory items
-  getSiteInventory: (siteId: string) =>
-    apiClient.get<any[]>(`/inventory?site_id=${siteId}`),
+  // Fetch live inventory across the selected site & project stock pool
+  getSiteInventory: (siteId: string, projectId?: string) => {
+    const params = new URLSearchParams();
+    if (siteId) params.set('site_id', siteId);
+    if (projectId) params.set('project_id', projectId);
+    params.set('include_project', 'true');
+    return apiClient.get<any[]>(`/inventory?${params.toString()}`, { noCache: true });
+  },
 
   // Weekly Reports
   getWeekly: (filters?: { project_id?: string; site_id?: string }) => {

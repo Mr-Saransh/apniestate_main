@@ -436,33 +436,52 @@ export async function analyzeSmartDpr(
 
   const effectiveProjectId = projectId || site.project_id;
 
-  // 2. Fetch inventory records ONLY for the selected site
+  // 2. Fetch live inventory across the site & project pool using canonical InventoryItem.quantity
   const rawInventory = await prisma.inventoryItem.findMany({
-    where: { site_id: siteId },
+    where: effectiveProjectId ? { site: { project_id: effectiveProjectId } } : { site_id: siteId },
     include: {
       material: { select: { id: true, name: true, unit: true, category: true, code: true } },
-      transactions: true,
     },
     orderBy: { updated_at: "desc" },
   });
 
-  const siteInventory = rawInventory.map((item) => {
-    const stockIn = item.transactions.filter((t) => STOCK_IN_TYPES.includes(t.type)).reduce((s, t) => s + t.quantity, 0);
-    const stockOut = item.transactions.filter((t) => STOCK_OUT_TYPES.includes(t.type)).reduce((s, t) => s + t.quantity, 0);
-    const adjust = item.transactions.filter((t) => t.type === "ADJUST").reduce((s, t) => s + t.quantity, 0);
-    const computedStock = stockIn - stockOut + adjust;
-    const availableStock = Math.max(0, computedStock !== 0 ? computedStock : item.quantity);
-
-    return {
-      id: item.id,
-      material_id: item.material_id,
-      name: item.material.name,
-      category: item.material.category || "General",
-      unit: item.material.unit,
-      code: item.material.code || "",
-      availableStock,
-    };
-  });
+  const byMat = new Map<string, {
+    id: string;
+    material_id: string;
+    name: string;
+    category: string;
+    unit: string;
+    code: string;
+    availableStock: number;
+  }>();
+  for (const item of rawInventory) {
+    const qty = Math.max(0, Number(item.quantity) || 0);
+    const existing = byMat.get(item.material_id);
+    if (!existing) {
+      byMat.set(item.material_id, {
+        id: item.id,
+        material_id: item.material_id,
+        name: item.material.name,
+        category: item.material.category || "General",
+        unit: item.material.unit,
+        code: item.material.code || "",
+        availableStock: qty,
+      });
+    } else {
+      byMat.set(item.material_id, {
+        ...(item.site_id === siteId ? {
+          id: item.id,
+          material_id: item.material_id,
+          name: item.material.name,
+          category: item.material.category || "General",
+          unit: item.material.unit,
+          code: item.material.code || "",
+        } : existing),
+        availableStock: existing.availableStock + qty,
+      });
+    }
+  }
+  const siteInventory = Array.from(byMat.values());
 
   // 3. Fetch Milestones for this project
   const milestones = await prisma.milestone.findMany({

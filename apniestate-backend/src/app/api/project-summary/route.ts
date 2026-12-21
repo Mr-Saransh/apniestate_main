@@ -131,7 +131,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
 
     // Low stock items are calculated manually below
 
-    // Manual low stock check (since lte raw might not work in all Prisma versions)
+    // Low stock alert check
     const allInventory = await prisma.inventoryItem.findMany({
       where: { site_id: { in: siteIds } },
       include: { material: { select: { name: true, unit: true } }, site: { select: { name: true } } }
@@ -142,21 +142,8 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       alerts.push({
         type: "LOW_STOCK",
         message: `${item.material.name} stock low at ${item.site.name} (${item.quantity} ${item.material.unit} left)`,
-        link: "/inventory",
+        link: "/purchase?tab=materials",
         severity: "error"
-      });
-    }
-
-    // Pending purchase approvals
-    const pendingPOs = await prisma.purchaseOrder.count({
-      where: { project_id: projectId, status: "PENDING" }
-    });
-    if (pendingPOs > 0) {
-      alerts.push({
-        type: "PENDING_APPROVAL",
-        message: `${pendingPOs} purchase order${pendingPOs > 1 ? 's' : ''} pending approval`,
-        link: "/purchase-orders",
-        severity: "warning"
       });
     }
 
@@ -290,40 +277,6 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       });
     }
 
-    // Delayed Procurement POs check
-    const delayedPOs = await prisma.purchaseOrder.findMany({
-      where: {
-        project_id: projectId,
-        status: { in: ['APPROVED', 'SENT', 'PENDING'] },
-        delivery_date: { lt: today }
-      }
-    });
-    if (delayedPOs.length > 0) {
-      alerts.push({
-        type: "PROCUREMENT_DELAY",
-        message: `${delayedPOs.length} purchase order${delayedPOs.length > 1 ? 's' : ''} past expected delivery date`,
-        link: "/purchase?tab=orders",
-        severity: "warning"
-      });
-    }
-
-    // BOQ Material Variances
-    const boqItems = await prisma.bOQItem.findMany({
-      where: {
-        category: { boq: { project_id: projectId } }
-      },
-      take: 6
-    });
-    const materialVariances = boqItems.map(item => ({
-      id: item.id,
-      name: item.description,
-      unit: item.unit,
-      planned: item.quantity,
-      used: item.used_quantity,
-      remaining: Math.max(0, item.quantity - item.used_quantity),
-      percentUsed: item.quantity > 0 ? Math.round((item.used_quantity / item.quantity) * 100) : 0
-    }));
-
     return ok({
       project: {
         id: project.id,
@@ -364,13 +317,13 @@ export const GET = withAuth(async (req: NextRequest, user) => {
           minQuantity: item.min_quantity,
           site: item.site.name
         })),
-        procurementDelayCount: delayedPOs.length,
+        procurementDelayCount: 0,
         overdueMilestoneCount: overdueMilestones.length,
         overdueMilestones: overdueMilestones.map(m => ({
           name: m.name,
           targetDate: m.target_date
         })),
-        materialVariances
+        materialVariances: []
       },
       alerts,
       progress: {

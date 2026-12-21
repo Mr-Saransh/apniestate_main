@@ -55,31 +55,30 @@ function todayIso() {
 export default function DprPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
-  const { projects, activeProjectId } = useProject();
+  const { projects, activeProject, activeProjectId, loading: projectLoading } = useProject();
 
   const initialTab = searchParams.get('tab') === 'report' ? 'report' : 'list';
   const [activeTab, setActiveTab] = useState<'list' | 'report'>(initialTab);
 
   const isReviewer = ['BUILDER', 'ADMIN', 'PROJECT_MANAGER'].includes(user?.role || '');
 
-  // Flatten sites from ProjectContext so we don't fire redundant /projects or /sites calls
+  // Strictly scope sites to the currently selected project from the topbar
   const allSites = useMemo(() => {
-    const out: Array<{ id: string; name: string; project_id: string; projectName: string }> = [];
-    for (const p of projects) {
-      if (Array.isArray(p.sites)) {
-        for (const s of p.sites) {
-          out.push({ id: s.id, name: s.name, project_id: p.id, projectName: p.name });
-        }
-      }
-    }
-    return out;
-  }, [projects]);
+    if (!activeProjectId) return [];
+    const proj = activeProject || projects.find((p) => p.id === activeProjectId);
+    if (!proj || !Array.isArray(proj.sites)) return [];
+    return proj.sites.map((s) => ({
+      id: s.id,
+      name: s.name,
+      project_id: proj.id,
+      projectName: proj.name,
+    }));
+  }, [activeProject, activeProjectId, projects]);
 
   // Filters for Day-by-Day DPRs
   const [dprs, setDprs] = useState<DPR[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [filterProjectId, setFilterProjectId] = useState('');
   const [filterSiteId, setFilterSiteId] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [exactDate, setExactDate] = useState('');
@@ -96,7 +95,6 @@ export default function DprPage() {
   const [lightbox, setLightbox] = useState<{ photos: LightboxPhoto[]; index: number } | null>(null);
 
   // Combined Report State
-  const [repProjectId, setRepProjectId] = useState(() => activeProjectId || '');
   const [repSiteId, setRepSiteId] = useState('');
   const [repFromDate, setRepFromDate] = useState('');
   const [repToDate, setRepToDate] = useState(todayIso);
@@ -121,17 +119,23 @@ export default function DprPage() {
     }
   }, [searchParams, setSearchParams]);
 
+  // Reset site selections and cached report whenever active topbar project changes
   useEffect(() => {
-    if (!repProjectId && activeProjectId) {
-      setRepProjectId(activeProjectId);
-    }
-  }, [activeProjectId, repProjectId]);
+    setFilterSiteId('');
+    setRepSiteId('');
+    setCombinedReport(null);
+  }, [activeProjectId]);
 
   const loadDprs = useCallback(async () => {
+    if (!activeProjectId) {
+      setDprs([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await dprApi.getAll({
-        project_id: filterProjectId || undefined,
+        project_id: activeProjectId,
         site_id: filterSiteId || undefined,
         date: exactDate || undefined,
         start_date: !exactDate ? fromDate || undefined : undefined,
@@ -144,7 +148,7 @@ export default function DprPage() {
     } finally {
       setLoading(false);
     }
-  }, [filterProjectId, filterSiteId, exactDate, fromDate, toDate, filterStatus]);
+  }, [activeProjectId, filterSiteId, exactDate, fromDate, toDate, filterStatus]);
 
   useEffect(() => {
     if (activeTab === 'list') {
@@ -196,10 +200,11 @@ export default function DprPage() {
   }, [filterSiteId, exactDate, user?.role]);
 
   const loadCombinedReport = useCallback(async () => {
+    if (!activeProjectId) return;
     setReportLoading(true);
     try {
       const res = await dprApi.getCombinedReport({
-        project_id: repProjectId || undefined,
+        project_id: activeProjectId,
         site_id: repSiteId || undefined,
         start_date: repFromDate || undefined,
         end_date: repToDate || todayIso(),
@@ -211,7 +216,7 @@ export default function DprPage() {
     } finally {
       setReportLoading(false);
     }
-  }, [repProjectId, repSiteId, repFromDate, repToDate, repStatus]);
+  }, [activeProjectId, repSiteId, repFromDate, repToDate, repStatus]);
 
   useEffect(() => {
     if (activeTab === 'report' && !combinedReport && !reportLoading) {
@@ -282,7 +287,7 @@ export default function DprPage() {
       import('jspdf-autotable'),
     ]);
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    const projName = projects.find((p) => p.id === repProjectId)?.name || 'All Projects';
+    const projName = activeProject?.name || 'Project';
 
     doc.setFontSize(16);
     doc.text('Combined Daily Progress Report', 14, 16);
@@ -348,8 +353,19 @@ export default function DprPage() {
     doc.save(`DPR_Combined_${combinedReport.range.start_date}_to_${combinedReport.range.end_date}.pdf`);
   };
 
+  if (!projectLoading && (!activeProjectId || !activeProject)) {
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-12 text-center">
+        <p className="text-base font-bold text-slate-800">Select a Project</p>
+        <p className="text-xs text-slate-500 mt-1">
+          Choose a project from the top bar to view and manage Daily Progress Reports.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 pb-24 space-y-5">
       {/* Compact Header + Tab Switch */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
@@ -389,7 +405,7 @@ export default function DprPage() {
         <>
           {/* Fast Filter Bar */}
           <Card className="p-3.5 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div className="relative lg:col-span-2">
                 <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -402,34 +418,16 @@ export default function DprPage() {
               </div>
 
               <select
-                value={filterProjectId}
-                onChange={(e) => {
-                  setFilterProjectId(e.target.value);
-                  setFilterSiteId('');
-                }}
-                className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
-              >
-                <option value="">All Projects</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
                 value={filterSiteId}
                 onChange={(e) => setFilterSiteId(e.target.value)}
                 className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
               >
                 <option value="">All Sites</option>
-                {allSites
-                  .filter((s) => !filterProjectId || s.project_id === filterProjectId)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
+                {allSites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
               </select>
 
               <select
@@ -709,36 +707,18 @@ export default function DprPage() {
         /* COMBINED WORK REPORT TAB */
         <div className="space-y-4">
           <Card className="p-4 space-y-3 print:hidden">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              <select
-                value={repProjectId}
-                onChange={(e) => {
-                  setRepProjectId(e.target.value);
-                  setRepSiteId('');
-                }}
-                className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
-              >
-                <option value="">All Projects</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <select
                 value={repSiteId}
                 onChange={(e) => setRepSiteId(e.target.value)}
                 className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
               >
                 <option value="">All Sites</option>
-                {allSites
-                  .filter((s) => !repProjectId || s.project_id === repProjectId)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
+                {allSites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
               </select>
 
               <label className="flex items-center gap-1.5 text-xs text-slate-600 border border-slate-200 rounded-xl px-2.5 py-1.5 bg-white">
@@ -821,7 +801,7 @@ export default function DprPage() {
               <div className="border-b border-slate-100 pb-3 flex flex-wrap justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Combined Work Report · {projects.find((p) => p.id === repProjectId)?.name || 'All Projects'}
+                    Combined Work Report · {activeProject?.name || 'Project'}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {formatShortDate(combinedReport.range.start_date)} – {formatShortDate(combinedReport.range.end_date)}
@@ -992,22 +972,18 @@ export default function DprPage() {
       )}
 
       {/* CREATE SMART DPR MODAL */}
-      {showCreateModal && (() => {
-        const activeProj = filterProjectId || activeProjectId || '';
-        const scopedSites = activeProj ? allSites.filter((s) => s.project_id === activeProj) : allSites;
-        return (
-          <SmartDprModal
-            isOpen={showCreateModal}
-            onClose={() => setShowCreateModal(false)}
-            projectId={activeProj || undefined}
-            sites={scopedSites.length > 0 ? scopedSites : allSites}
-            onSuccess={() => {
-              setShowCreateModal(false);
-              void loadDprs();
-            }}
-          />
-        );
-      })()}
+      {showCreateModal && (
+        <SmartDprModal
+          isOpen={showCreateModal}
+          onClose={() => setShowCreateModal(false)}
+          projectId={activeProjectId || undefined}
+          sites={allSites}
+          onSuccess={() => {
+            setShowCreateModal(false);
+            void loadDprs();
+          }}
+        />
+      )}
 
       {/* DETAIL & PHOTO MODAL */}
       {selectedDpr && (

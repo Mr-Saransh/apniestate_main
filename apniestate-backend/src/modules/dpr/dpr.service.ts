@@ -418,41 +418,57 @@ async function validateAndCommitConsumptions(
     }
   }
 
-  // 1. Strict Validation: Ensure every material exists in site inventory and has sufficient stock
-  const validatedItemsMap = new Map<string, any>();
+  let resolvedProjectId = projectId;
+  if (!resolvedProjectId) {
+    const siteRec = await tx.site.findUnique({
+      where: { id: siteId },
+      select: { project_id: true },
+    });
+    resolvedProjectId = siteRec?.project_id || "";
+  }
+
+  // 1. Strict Validation: Ensure every material exists in project inventory and has sufficient stock
+  const candidateItemsMap = new Map<string, any[]>();
+  const remainingByInvId = new Map<string, number>();
+
   for (const [matId, reqTotal] of Array.from(totalRequestedMap.entries())) {
-    const invItem = await tx.inventoryItem.findUnique({
-      where: {
-        material_id_site_id: {
-          material_id: matId,
-          site_id: siteId,
-        },
-      },
+    const invItems = await tx.inventoryItem.findMany({
+      where: resolvedProjectId
+        ? { material_id: matId, site: { project_id: resolvedProjectId } }
+        : { material_id: matId, site_id: siteId },
       include: {
         material: { select: { id: true, name: true, unit: true, code: true } },
-        transactions: true,
       },
     });
 
-    if (!invItem) {
+    if (invItems.length === 0) {
       const mat = await tx.material.findUnique({ where: { id: matId }, select: { name: true } });
-      throw new Error(`Material "${mat?.name || matId}" is not available in this site's inventory.`);
+      throw new Error(`Material "${mat?.name || matId}" is not available in this project's inventory.`);
     }
 
-    // Calculate actual stock available
-    const stockIn = invItem.transactions.filter((t: any) => STOCK_IN_TYPES.includes(t.type)).reduce((s: number, t: any) => s + t.quantity, 0);
-    const stockOut = invItem.transactions.filter((t: any) => STOCK_OUT_TYPES.includes(t.type)).reduce((s: number, t: any) => s + t.quantity, 0);
-    const adjust = invItem.transactions.filter((t: any) => t.type === "ADJUST").reduce((s: number, t: any) => s + t.quantity, 0);
-    const computedStock = stockIn - stockOut + adjust;
-    const availableStock = stockIn > 0 ? Math.max(0, computedStock) : Math.max(0, invItem.quantity);
+    // Prioritize the DPR's own site first, then highest stocked sibling site within the project
+    invItems.sort((a: any, b: any) => {
+      if (a.site_id === siteId && b.site_id !== siteId) return -1;
+      if (b.site_id === siteId && a.site_id !== siteId) return 1;
+      return (Number(b.quantity) || 0) - (Number(a.quantity) || 0);
+    });
 
+    let availableStock = 0;
+    for (const inv of invItems) {
+      const qtyAvail = Math.max(0, Number(inv.quantity) || 0);
+      remainingByInvId.set(inv.id, qtyAvail);
+      availableStock += qtyAvail;
+    }
+
+    const matUnit = invItems[0]?.material?.unit || "units";
+    const matName = invItems[0]?.material?.name || "Material";
     if (reqTotal > availableStock) {
       throw new Error(
-        `Insufficient stock. Available: ${availableStock} ${invItem.material.unit}, Requested: ${reqTotal} ${invItem.material.unit}`
+        `Insufficient stock for ${matName}. Available: ${availableStock} ${matUnit}, Requested: ${reqTotal} ${matUnit}`
       );
     }
 
-    validatedItemsMap.set(matId, invItem);
+    candidateItemsMap.set(matId, invItems);
   }
 
   // 2. Perform Deductions and Propagate to Modules
@@ -461,25 +477,37 @@ async function validateAndCommitConsumptions(
     const qty = Number(c.quantity);
     if (qty <= 0) continue;
 
-    const invItem = validatedItemsMap.get(c.material_id);
-    if (!invItem) continue;
+    const candidates = candidateItemsMap.get(c.material_id);
+    if (!candidates || candidates.length === 0) continue;
 
-    // 2a. Decrement stock from InventoryItem
-    await tx.inventoryItem.update({
-      where: { id: invItem.id },
-      data: { quantity: { decrement: qty } },
-    });
+    const primaryInv = candidates[0];
+    let remainingToDeduct = qty;
 
-    // 2b. Create InventoryTransaction log
-    await tx.inventoryTransaction.create({
-      data: {
-        item_id: invItem.id,
-        type: "OUT",
-        quantity: qty,
-        notes: `Smart DPR consumption on ${reportDate.toISOString().split("T")[0]}: ${c.notes || dprSummary}`,
-        user_id: userId,
-      },
-    });
+    // 2a & 2b. Decrement stock & create InventoryTransaction across candidate site(s) in this project
+    for (const inv of candidates) {
+      if (remainingToDeduct <= 0) break;
+      const availHere = remainingByInvId.get(inv.id) || 0;
+      const take = Math.min(remainingToDeduct, availHere);
+      if (take <= 0) continue;
+
+      remainingByInvId.set(inv.id, availHere - take);
+      remainingToDeduct -= take;
+
+      await tx.inventoryItem.update({
+        where: { id: inv.id },
+        data: { quantity: { decrement: take } },
+      });
+
+      await tx.inventoryTransaction.create({
+        data: {
+          item_id: inv.id,
+          type: "OUT",
+          quantity: take,
+          notes: `Smart DPR consumption on ${reportDate.toISOString().split("T")[0]}: ${c.notes || dprSummary}`,
+          user_id: userId,
+        },
+      });
+    }
 
     // 2c. Create MaterialConsumption record
     const consumptionRecord = await tx.materialConsumption.create({
@@ -497,16 +525,16 @@ async function validateAndCommitConsumptions(
     committedConsumptions.push(consumptionRecord);
 
     // 2d. Update BOQ used_quantity if item matches project BOQ
-    if (projectId) {
+    if (resolvedProjectId && primaryInv?.material?.name) {
       try {
-        const cleanMatName = invItem.material.name.trim();
+        const cleanMatName = primaryInv.material.name.trim();
         const boqItems = await tx.bOQItem.findMany({
           where: {
-            category: { boq: { project_id: projectId } },
+            category: { boq: { project_id: resolvedProjectId } },
             OR: [
               { material_id: c.material_id },
               { description: { contains: cleanMatName, mode: "insensitive" } },
-              { code: { equals: invItem.material.code || cleanMatName, mode: "insensitive" } },
+              { code: { equals: primaryInv.material.code || cleanMatName, mode: "insensitive" } },
             ],
           },
         });

@@ -5,20 +5,13 @@ import {
   projectIntelligenceApi,
   type ProjectIntelligenceData,
   type IntelligenceSuggestion,
-  type QomVariance,
-  type WorkTableSummary,
-  type MilestoneComparison,
-  type Bottleneck,
-  type Insight,
 } from '@/api/projectIntelligence';
 import {
-  HeartPulse, Brain, Activity, Wallet, ShoppingCart, Calendar, Users,
-  AlertTriangle, CheckCircle2, Clock, TrendingUp, TrendingDown,
-  ArrowUpRight, ChevronRight, Sparkles, ShieldCheck, ShieldAlert,
+  HeartPulse, Brain, Wallet, Calendar, Users,
+  AlertTriangle, CheckCircle2, Clock,
+  ArrowUpRight, Sparkles,
   Package, Zap, Lightbulb, Target, Wrench, BarChart3, PieChart,
-  Edit3, Trash2, Check, CheckCheck, Plus, RefreshCw, Info, X,
-  ArrowDown, ArrowUp, Layers, ChevronDown, ChevronUp, Search,
-  Building2, HardHat, Droplet, Paintbrush
+  Edit3, Trash2, Check, CheckCheck, RefreshCw, Info, X
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -67,17 +60,6 @@ function getScoreTheme(score: number) {
   if (score >= 75) return { text: 'text-blue-700', bg: 'bg-[#2648E7]', soft: 'bg-blue-50', border: 'border-blue-200', label: 'Stable' };
   if (score >= 60) return { text: 'text-amber-700', bg: 'bg-amber-500', soft: 'bg-amber-50', border: 'border-amber-200', label: 'Watch' };
   return { text: 'text-rose-700', bg: 'bg-rose-500', soft: 'bg-rose-50', border: 'border-rose-200', label: 'Critical' };
-}
-
-function getWorkTableIcon(name: string) {
-  const n = (name || '').toLowerCase();
-  if (n.includes('earth') || n.includes('excav')) return <HardHat size={16} className="text-amber-600" />;
-  if (n.includes('concrete') || n.includes('rcc') || n.includes('cement')) return <Building2 size={16} className="text-blue-600" />;
-  if (n.includes('steel') || n.includes('rebar') || n.includes('reinforcement')) return <Layers size={16} className="text-indigo-600" />;
-  if (n.includes('plumb') || n.includes('sanit') || n.includes('drain')) return <Droplet size={16} className="text-cyan-600" />;
-  if (n.includes('electr') || n.includes('power')) return <Zap size={16} className="text-amber-500" />;
-  if (n.includes('paint') || n.includes('finish') || n.includes('plaster')) return <Paintbrush size={16} className="text-purple-600" />;
-  return <Package size={16} className="text-emerald-600" />;
 }
 
 const HealthScoreTooltip = ({ active, payload }: any) => {
@@ -293,18 +275,24 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
   if (!data) return null;
 
   const { health, milestoneComparison, overallScheduleProgress, workforce, procurement } = data;
-  const theme = getScoreTheme(health.compositeScore);
+  const lowStockItems = procurement?.lowStockItems || [];
+  const compositeScore = Math.round(
+    health.factors.finance.score * 0.35 +
+      health.factors.schedule.score * 0.35 +
+      health.factors.operations.score * 0.3
+  );
+  const overallStatus =
+    compositeScore >= 90 ? 'Optimal' : compositeScore >= 75 ? 'Stable' : compositeScore >= 60 ? 'Watch' : 'Critical';
+  const theme = getScoreTheme(compositeScore);
 
   const getFactorLink = (id: string) => {
     if (id === 'finance') return '/finance';
-    if (id === 'procurement') return '/purchase';
     if (id === 'schedule') return '/progress?tab=timeline';
     return '/operations?tab=labour';
   };
 
   const factors = [
     { id: 'finance', title: 'Finance & Budget', icon: <Wallet size={16} className="text-emerald-600" />, factor: health.factors.finance },
-    { id: 'procurement', title: 'Procurement & Materials', icon: <ShoppingCart size={16} className="text-orange-600" />, factor: health.factors.procurement },
     { id: 'schedule', title: 'Schedule & Milestones', icon: <Calendar size={16} className="text-blue-600" />, factor: health.factors.schedule },
     { id: 'operations', title: 'Operations & Workforce', icon: <Users size={16} className="text-purple-600" />, factor: health.factors.operations },
   ];
@@ -318,14 +306,6 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
       status: health.factors.finance.status,
       summary: `Budget utilization at ${health.budgetUtilization}%. ${health.pendingPaymentCount || 0} pending payment liabilities.`,
       color: health.factors.finance.score >= 90 ? '#10b981' : health.factors.finance.score >= 75 ? '#2648E7' : health.factors.finance.score >= 60 ? '#f59e0b' : '#ef4444',
-    },
-    {
-      name: 'Procure',
-      fullName: 'Procurement & Materials',
-      score: health.factors.procurement.score,
-      status: health.factors.procurement.status,
-      summary: `${procurement.lowStockItems.length} low stock alerts, ${procurement.delayedPOs.length} delayed POs.`,
-      color: health.factors.procurement.score >= 90 ? '#10b981' : health.factors.procurement.score >= 75 ? '#2648E7' : health.factors.procurement.score >= 60 ? '#f59e0b' : '#ef4444',
     },
     {
       name: 'Schedule',
@@ -397,11 +377,11 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
               </div>
               <div>
                 <h3 className="text-base font-bold text-foreground">Overall Construction Health</h3>
-                <p className="text-xs text-muted-foreground">Real-time cross-functional health evaluation based on live site ERP data</p>
+                <p className="text-xs text-muted-foreground">Live score across finance, schedule &amp; site workforce</p>
               </div>
             </div>
             <div className="flex items-baseline gap-1 bg-muted/50 border border-border px-4 py-2 rounded-xl">
-              <span className={`text-3xl font-extrabold ${theme.text}`}>{health.compositeScore}</span>
+              <span className={`text-3xl font-extrabold ${theme.text}`}>{compositeScore}</span>
               <span className="text-sm text-muted-foreground font-semibold">/100</span>
             </div>
           </div>
@@ -409,7 +389,7 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
           {/* Health Bar */}
           <div className="mt-4 space-y-1.5">
             <div className="h-3 w-full bg-muted rounded-full overflow-hidden">
-              <div className={`h-full transition-all duration-1000 ease-out rounded-full ${theme.bg}`} style={{ width: `${health.compositeScore}%` }} />
+              <div className={`h-full transition-all duration-1000 ease-out rounded-full ${theme.bg}`} style={{ width: `${compositeScore}%` }} />
             </div>
             <div className="flex items-center justify-between text-[10px] text-muted-foreground font-medium">
               <span className="text-rose-500">Critical (&lt;60)</span>
@@ -422,7 +402,7 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
           <div className={`mt-3 px-3 py-2 rounded-xl text-xs flex items-center gap-2 border ${theme.soft} ${theme.border}`}>
             <Sparkles size={14} className={theme.text} />
             <span className="text-foreground text-[11px] font-medium leading-relaxed">
-              <strong className={theme.text}>{health.overallStatus} Construction Health</strong> — {theme.label === 'Optimal' ? 'All construction departments operating safely within designated project thresholds.' : theme.label === 'Stable' ? 'Construction health is stable with minor areas of attention.' : theme.label === 'Watch' ? 'Active watchpoints detected — prompt site adjustments recommended to avoid slippage.' : 'Critical construction bottlenecks require immediate executive review and action.'}
+              <strong className={theme.text}>{overallStatus} Construction Health</strong> — {theme.label === 'Optimal' ? 'All tracked areas operating within project limits.' : theme.label === 'Stable' ? 'Construction health is stable.' : theme.label === 'Watch' ? 'Some watchpoints need attention.' : 'Critical bottlenecks require immediate review.'}
             </span>
           </div>
         </div>
@@ -469,7 +449,7 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
           </div>
 
           {/* Quick status bar below chart */}
-          <div className="grid grid-cols-4 gap-2 pt-3 border-t border-border/60 mt-2">
+          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border/60 mt-2">
             {barData.map(b => (
               <div key={b.name} className="text-center">
                 <span className="text-[10px] text-muted-foreground block truncate">{b.name}</span>
@@ -717,8 +697,8 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
 
       {/* Construction Health Dimensions */}
       <div>
-        <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest mb-3">Construction Health Dimensions</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest mb-3">Health Dimensions</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {factors.map((f) => {
             const st = getScoreTheme(f.factor.score);
             return (
@@ -873,26 +853,29 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
         </div>
       </Card>
 
-      {/* Procurement Status */}
-      {(procurement.lowStockItems.length > 0 || procurement.delayedPOs.length > 0) && (
-        <Card className="p-4">
-          <h4 className="text-sm font-bold text-foreground flex items-center gap-2 mb-3">
-            <ShoppingCart size={16} className="text-orange-600" />
-            Procurement Warnings
-          </h4>
+      {/* Low Stock Alerts (Material Inventory) */}
+      {lowStockItems.length > 0 && (
+        <Card
+          onClick={() => navigate('/purchase?tab=materials')}
+          className="p-4 border-amber-200 bg-amber-50/20"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="text-sm font-bold text-amber-900 flex items-center gap-2">
+              <AlertTriangle size={16} className="text-amber-600" />
+              Low Stock Alerts ({lowStockItems.length})
+            </h4>
+            <span className="text-[11px] font-bold text-[#2648E7] flex items-center gap-1">
+              Materials <ArrowUpRight size={12} />
+            </span>
+          </div>
           <div className="space-y-2">
-            {procurement.delayedPOs.map((po) => (
-              <div key={po.id} className="flex items-center gap-2 p-2 rounded-lg bg-rose-50/60 border border-rose-200 text-xs">
-                <Clock size={14} className="text-rose-500 shrink-0" />
-                <span className="flex-1 text-rose-800 font-medium truncate">PO {po.poNumber} from {po.vendor} — overdue</span>
-                <span className="text-rose-600 font-bold shrink-0">{fmt(po.amount)}</span>
-              </div>
-            ))}
-            {procurement.lowStockItems.map((item, i) => (
-              <div key={i} className="flex items-center gap-2 p-2 rounded-lg bg-amber-50/60 border border-amber-200 text-xs">
+            {lowStockItems.map((item, i) => (
+              <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-amber-200 text-xs">
                 <Package size={14} className="text-amber-500 shrink-0" />
-                <span className="flex-1 text-amber-800 font-medium truncate">{item.material} — {item.current} {item.unit} (min: {item.minimum})</span>
-                <span className="text-amber-600 font-bold shrink-0">{item.site}</span>
+                <span className="flex-1 text-amber-900 font-medium truncate">
+                  {item.material} — {item.current} {item.unit} left (min: {item.minimum})
+                </span>
+                <span className="text-amber-700 font-bold shrink-0">{item.site}</span>
               </div>
             ))}
           </div>
@@ -902,346 +885,12 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
   );
 }
 
-// ─── Work Tables Component (Compact Scope View) ─────────────
-
-function WorkTablesSection({ data }: { data: ProjectIntelligenceData }) {
-  const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
-  const [filter, setFilter] = useState<'ALL' | 'CRITICAL' | 'WATCH' | 'OPTIMAL'>('ALL');
-  const [search, setSearch] = useState('');
-
-  const tables: WorkTableSummary[] = useMemo(() => {
-    if (data.workTables && data.workTables.length > 0) {
-      return data.workTables;
-    }
-    if (!data.qomVariances || data.qomVariances.length === 0) {
-      return [];
-    }
-    // Fallback: group items into a default table if workTables is empty
-    const items = data.qomVariances;
-    const overusedCount = items.filter(i => i.percentUsed > 100).length;
-    const avgPct = items.length > 0 ? Math.round(items.reduce((s, i) => s + i.percentUsed, 0) / items.length) : 0;
-    return [{
-      id: 'general-construction',
-      name: 'General Construction Works',
-      itemsCount: items.length,
-      totalPlannedCost: 0,
-      totalUsedCost: 0,
-      totalVarianceCost: 0,
-      percentUsed: avgPct,
-      status: overusedCount > 0 ? 'critical' : avgPct > 85 ? 'watch' : 'optimal',
-      statusLabel: overusedCount > 0 ? 'Over-consumption' : avgPct > 85 ? 'Near Limit' : 'On Track',
-      overusedCount,
-      lowRemainingCount: items.filter(i => i.status === 'low_remaining').length,
-      items: items.map(v => ({
-        id: v.id,
-        name: v.name,
-        materialName: v.materialName,
-        unit: v.unit,
-        planned: v.planned,
-        used: v.used,
-        remaining: v.remaining,
-        percentUsed: v.percentUsed,
-        variance: v.variance,
-        status: v.status,
-      }))
-    }];
-  }, [data.workTables, data.qomVariances]);
-
-  const filteredTables = useMemo(() => {
-    return tables.filter((t) => {
-      if (filter === 'CRITICAL' && t.status !== 'critical') return false;
-      if (filter === 'WATCH' && t.status !== 'watch') return false;
-      if (filter === 'OPTIMAL' && t.status !== 'optimal') return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const matchName = t.name.toLowerCase().includes(q);
-        const matchItem = t.items.some((it: any) => (it.materialName || it.name || '').toLowerCase().includes(q));
-        if (!matchName && !matchItem) return false;
-      }
-      return true;
-    });
-  }, [tables, filter, search]);
-
-  const toggleTable = (id: string) => {
-    setExpandedTables(prev => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const toggleAll = (expand: boolean) => {
-    const next: Record<string, boolean> = {};
-    tables.forEach(t => { next[t.id] = expand; });
-    setExpandedTables(next);
-  };
-
-  const allExpanded = tables.length > 0 && tables.every(t => expandedTables[t.id]);
-
-  if (tables.length === 0) {
-    return (
-      <Card className="p-6 text-center">
-        <Package size={24} className="mx-auto text-muted-foreground/30 mb-2" />
-        <p className="text-sm font-bold text-foreground">No QOM Work Tables Available</p>
-        <p className="text-xs text-muted-foreground mt-1">Add BOQ / QOM items to view work table intelligence</p>
-      </Card>
-    );
-  }
-
-  const criticalCount = tables.filter(t => t.status === 'critical').length;
-  const watchCount = tables.filter(t => t.status === 'watch').length;
-  const optimalCount = tables.filter(t => t.status === 'optimal').length;
-
-  return (
-    <Card className="p-4 sm:p-5">
-      {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3.5">
-        <div>
-          <div className="flex items-center gap-2">
-            <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <Layers size={16} className="text-[#2648E7]" />
-              QOM — By Work Table
-            </h4>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-              {tables.length} {tables.length === 1 ? 'Scope' : 'Scopes'}
-            </span>
-          </div>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            Aggregated by construction scope for compact tracking and deviation detection
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => toggleAll(!allExpanded)}
-            className="text-[11px] font-semibold text-[#2648E7] hover:underline px-2.5 py-1 rounded-lg bg-[#2648E7]/5 hover:bg-[#2648E7]/10 transition-colors"
-          >
-            {allExpanded ? 'Collapse All' : 'Expand All'}
-          </button>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 mb-3.5">
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-          <button
-            type="button"
-            onClick={() => setFilter('ALL')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
-              filter === 'ALL'
-                ? 'bg-foreground text-background'
-                : 'bg-muted/60 text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            All ({tables.length})
-          </button>
-          {criticalCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setFilter('CRITICAL')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors flex items-center gap-1 ${
-                filter === 'CRITICAL'
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-              }`}
-            >
-              <AlertTriangle size={11} /> Overrun ({criticalCount})
-            </button>
-          )}
-          {watchCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setFilter('WATCH')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
-                filter === 'WATCH'
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100'
-              }`}
-            >
-              Near Limit ({watchCount})
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setFilter('OPTIMAL')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
-              filter === 'OPTIMAL'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
-            }`}
-          >
-            On Track ({optimalCount})
-          </button>
-        </div>
-
-        {/* Search Input */}
-        <div className="relative min-w-[190px]">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search work tables..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-8 pr-3 py-1 bg-muted/40 border border-border rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-[#2648E7]"
-          />
-        </div>
-      </div>
-
-      {/* Work Tables List */}
-      <div className="space-y-2">
-        {filteredTables.map((table) => {
-          const isExpanded = !!expandedTables[table.id];
-          const hasCost = table.totalPlannedCost > 0;
-
-          return (
-            <div
-              key={table.id}
-              className={`rounded-xl border transition-all duration-200 overflow-hidden ${
-                table.status === 'critical'
-                  ? 'border-rose-200/90 bg-rose-50/20'
-                  : table.status === 'watch'
-                  ? 'border-amber-200/90 bg-amber-50/20'
-                  : 'border-border bg-white hover:border-[#2648E7]/30'
-              }`}
-            >
-              {/* Compact Work Table Header Row */}
-              <div
-                onClick={() => toggleTable(table.id)}
-                className="p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none"
-              >
-                {/* Left: Icon & Title */}
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
-                    {getWorkTableIcon(table.name)}
-                  </div>
-                  <div className="truncate">
-                    <div className="flex items-center gap-2">
-                      <p className="text-xs sm:text-sm font-bold text-foreground truncate">
-                        {table.name}
-                      </p>
-                      <span className="text-[10px] text-muted-foreground font-semibold px-2 py-0.5 rounded-md bg-muted/50 shrink-0">
-                        {table.itemsCount} {table.itemsCount === 1 ? 'material' : 'materials'}
-                      </span>
-                    </div>
-                    {hasCost ? (
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Budgeted: {fmt(table.totalPlannedCost)} · Spent: {fmt(table.totalUsedCost)}
-                      </p>
-                    ) : (
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Tracking {table.itemsCount} material quantities
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Right: Metrics, Progress Bar, Status Badge & Toggle */}
-                <div className="flex items-center gap-3 sm:gap-4 shrink-0 justify-between sm:justify-end">
-                  {/* Progress & Variance */}
-                  <div className="text-right min-w-[110px]">
-                    <div className="flex items-baseline justify-end gap-1.5">
-                      <span className={`text-xs font-bold ${
-                        table.status === 'critical' ? 'text-rose-600' :
-                        table.status === 'watch' ? 'text-amber-600' : 'text-emerald-600'
-                      }`}>
-                        {table.percentUsed}%
-                      </span>
-                      <span className="text-[10px] text-muted-foreground">used</span>
-                    </div>
-                    <div className="h-1.5 w-24 bg-muted rounded-full overflow-hidden mt-1 ml-auto">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          table.status === 'critical' ? 'bg-rose-500' :
-                          table.status === 'watch' ? 'bg-amber-500' : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${Math.min(100, table.percentUsed)}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Status Badge */}
-                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full border whitespace-nowrap ${
-                    table.status === 'critical'
-                      ? 'bg-rose-100 text-rose-800 border-rose-200'
-                      : table.status === 'watch'
-                      ? 'bg-amber-100 text-amber-800 border-amber-200'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  }`}>
-                    {table.statusLabel}
-                  </span>
-
-                  {/* Expand Chevron */}
-                  <button
-                    type="button"
-                    className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-                    aria-label="Toggle items"
-                  >
-                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Collapsible Nested Item Details Table */}
-              {isExpanded && (
-                <div className="border-t border-border/80 bg-muted/20 px-3 sm:px-4 py-3">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-border/60 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                          <th className="pb-2 font-bold">Item / Material</th>
-                          <th className="pb-2 font-bold text-right">Planned</th>
-                          <th className="pb-2 font-bold text-right">Used</th>
-                          <th className="pb-2 font-bold text-right">Remaining</th>
-                          <th className="pb-2 font-bold text-right">Variance</th>
-                          <th className="pb-2 font-bold text-right">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/40">
-                        {table.items.map((item: any) => (
-                          <tr key={item.id} className="hover:bg-muted/40 transition-colors">
-                            <td className="py-2 pr-2 font-medium text-foreground max-w-[200px] truncate" title={item.materialName || item.name}>
-                              {item.materialName || item.name}
-                            </td>
-                            <td className="py-2 px-2 text-right text-muted-foreground whitespace-nowrap">
-                              {Number(item.planned).toLocaleString()} {item.unit}
-                            </td>
-                            <td className="py-2 px-2 text-right font-bold text-foreground whitespace-nowrap">
-                              {Number(item.used).toLocaleString()} {item.unit}
-                            </td>
-                            <td className={`py-2 px-2 text-right whitespace-nowrap font-medium ${item.remaining === 0 ? 'text-rose-600' : 'text-muted-foreground'}`}>
-                              {Number(item.remaining).toLocaleString()} {item.unit}
-                            </td>
-                            <td className={`py-2 px-2 text-right whitespace-nowrap font-bold ${item.variance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                              {item.variance > 0 ? `+${Number(item.variance).toFixed(2)}` : Number(item.variance).toFixed(2)} {item.unit}
-                            </td>
-                            <td className="py-2 pl-2 text-right whitespace-nowrap">
-                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
-                                item.status === 'excess' ? 'bg-rose-50 text-rose-700 border-rose-200' :
-                                item.status === 'high' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                                item.status === 'low_remaining' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                                'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              }`}>
-                                {item.percentUsed}% ({item.status === 'excess' ? 'Excess' : item.status === 'high' ? 'High' : item.status === 'low_remaining' ? 'Low Stock' : 'Normal'})
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </Card>
-  );
-}
-
 // ═══════════════════════════════════════════════════════════
 // TAB 2: PROJECT INTELLIGENCE
 // ═══════════════════════════════════════════════════════════
 
 function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligenceData | null; onRefresh: () => void }) {
+  const navigate = useNavigate();
   const { activeProjectId } = useProject();
   const [suggestions, setSuggestions] = useState<IntelligenceSuggestion[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1405,6 +1054,17 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
 
   if (!data) return null;
 
+  const lowStockItems = data.procurement?.lowStockItems || [];
+  const filteredLeakageItems = (data.moneyLeakage?.items || []).filter(
+    (item) => item.type !== 'MATERIAL_WASTAGE'
+  );
+  const filteredBottlenecks = (data.bottlenecks || []).filter(
+    (b) => !['PROCUREMENT', 'COST_MATERIAL'].includes(b.type)
+  );
+  const filteredInsights = (data.insights || []).filter(
+    (ins) => !['PROCUREMENT_DELAY', 'MATERIAL_EXCESS', 'MATERIAL_WASTAGE'].includes(ins.type)
+  );
+
   return (
     <div className="space-y-5 animate-in fade-in slide-in-from-bottom-2 duration-300">
       {/* Toast */}
@@ -1414,29 +1074,29 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
         </div>
       )}
 
-      {/* Planned vs Actual Header */}
+      {/* Simple Project Overview */}
       <Card className="p-4">
         <div className="flex items-center gap-3 mb-2">
           <div className="size-10 rounded-xl bg-[#2648E7]/10 flex items-center justify-center">
             <Target size={20} className="text-[#2648E7]" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground">Planned vs Actual Analysis</h3>
-            <p className="text-[11px] text-muted-foreground">Comparing planned project state with actual execution data</p>
+            <h3 className="text-sm font-bold text-foreground">Project Execution Summary</h3>
+            <p className="text-[11px] text-muted-foreground">Schedule progress, budget utilization &amp; stock alerts</p>
           </div>
         </div>
         <div className="grid grid-cols-3 gap-3 mt-3">
           <div className="bg-muted/40 rounded-xl p-3 text-center">
             <p className="text-[9px] uppercase text-muted-foreground">Schedule Progress</p>
             <p className="text-lg font-bold text-foreground">{data.overallScheduleProgress}%</p>
-            <p className="text-[10px] text-muted-foreground">{data.milestonesExist ? 'Based on milestones' : 'No baseline'}</p>
+            <p className="text-[10px] text-muted-foreground">{data.milestonesExist ? 'Milestones' : 'No baseline'}</p>
           </div>
           <div className="bg-muted/40 rounded-xl p-3 text-center">
             <p className="text-[9px] uppercase text-muted-foreground">Budget Used</p>
             <p className="text-lg font-bold text-foreground">{data.health.budgetUtilization}%</p>
             <p className="text-[10px] text-muted-foreground">
-              {data.moneyLeakage && data.moneyLeakage.leakageCount > 0 ? (
-                <span className="text-rose-600 font-bold">{data.moneyLeakage.leakageCount} money risk(s)</span>
+              {filteredLeakageItems.length > 0 ? (
+                <span className="text-rose-600 font-bold">{filteredLeakageItems.length} cost risk(s)</span>
               ) : data.hasBudget ? (
                 fmt(data.health.actualSpend)
               ) : (
@@ -1444,26 +1104,59 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
               )}
             </p>
           </div>
-          <div className="bg-muted/40 rounded-xl p-3 text-center">
-            <p className="text-[9px] uppercase text-muted-foreground">Work Tables</p>
-            <p className="text-lg font-bold text-foreground">
-              {data.workTableStats?.totalTables ?? (data.workTables?.length || (data.qomVariances.length > 0 ? 1 : 0))}
+          <div
+            onClick={() => navigate('/purchase?tab=materials')}
+            className="bg-muted/40 hover:bg-muted/70 transition-colors rounded-xl p-3 text-center cursor-pointer"
+          >
+            <p className="text-[9px] uppercase text-muted-foreground">Low Stock Alerts</p>
+            <p className={`text-lg font-bold ${lowStockItems.length > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+              {lowStockItems.length}
             </p>
             <p className="text-[10px] text-muted-foreground">
-              {data.workTableStats?.criticalTables ? (
-                <span className="text-rose-600 font-bold">{data.workTableStats.criticalTables} in overrun</span>
-              ) : data.workTableStats?.watchTables ? (
-                <span className="text-amber-600 font-bold">{data.workTableStats.watchTables} near limit</span>
+              {lowStockItems.length > 0 ? (
+                <span className="text-amber-700 font-bold">Reorder needed</span>
               ) : (
-                <span className="text-emerald-600 font-medium">All on track</span>
+                <span className="text-emerald-600 font-medium">Stock healthy</span>
               )}
             </p>
           </div>
         </div>
       </Card>
 
+      {/* Low Stock Alerts */}
+      {lowStockItems.length > 0 && (
+        <Card
+          onClick={() => navigate('/purchase?tab=materials')}
+          className="p-4 border-amber-200 bg-amber-50/20"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="text-sm font-bold text-amber-900 flex items-center gap-2">
+              <AlertTriangle size={16} className="text-amber-600" />
+              Low Stock Alerts ({lowStockItems.length})
+            </h4>
+            <span className="text-[11px] font-bold text-[#2648E7] flex items-center gap-1">
+              Record Materials <ArrowUpRight size={12} />
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {lowStockItems.map((item, i) => (
+              <div key={i} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-amber-200 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Package size={14} className="text-amber-500 shrink-0" />
+                  <span className="font-bold text-foreground truncate">{item.material}</span>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="font-bold text-amber-700">{item.current} {item.unit}</span>
+                  <span className="text-[10px] text-muted-foreground ml-1">({item.site})</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {/* ─── MONEY LEAKAGE INTELLIGENCE ─── */}
-      {data.moneyLeakage && data.moneyLeakage.items && data.moneyLeakage.items.length > 0 && (
+      {filteredLeakageItems.length > 0 && (
         <Card className="p-4 sm:p-5 border-rose-200 bg-rose-50/20">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3.5 pb-3 border-b border-rose-100">
             <div className="flex items-center gap-2.5">
@@ -1472,13 +1165,13 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
               </div>
               <div>
                 <h4 className="text-sm font-bold text-rose-900 flex items-center gap-2">
-                  Money Leakage Detection
+                  Money Leakage Warnings
                   <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-600 text-white">
-                    {data.moneyLeakage.leakageCount} Active Warnings
+                    {filteredLeakageItems.length} Active
                   </span>
                 </h4>
                 <p className="text-[11px] text-rose-700 mt-0.5">
-                  Overrun costs and premature spending detected against configured project budgets
+                  Overruns and premature spending detected against budgets
                 </p>
               </div>
             </div>
@@ -1486,13 +1179,13 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
             <div className="text-left sm:text-right">
               <span className="text-[10px] font-bold uppercase text-rose-500">Estimated Money at Risk</span>
               <p className="text-base sm:text-lg font-black text-rose-700">
-                {fmt(data.moneyLeakage.totalLeakageAmount)}
+                {fmt(filteredLeakageItems.reduce((sum, l) => sum + (l.amount || 0), 0))}
               </p>
             </div>
           </div>
 
           <div className="space-y-2">
-            {data.moneyLeakage.items.map((leak, idx) => (
+            {filteredLeakageItems.map((leak, idx) => (
               <div
                 key={leak.id || idx}
                 className="p-3 rounded-xl bg-white border border-rose-200/90 shadow-2xs space-y-1.5"
@@ -1515,7 +1208,7 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
                 <p className="text-[11px] text-muted-foreground leading-relaxed">{leak.reason}</p>
                 <div className="pt-1.5 border-t border-gray-100 flex items-center gap-1.5 text-[11px] font-bold text-[#2648E7]">
                   <Wrench size={12} className="shrink-0" />
-                  <span>Recommended Action: {leak.action}</span>
+                  <span>{leak.action}</span>
                 </div>
               </div>
             ))}
@@ -1523,15 +1216,12 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
         </Card>
       )}
 
-      {/* QOM By Work Table */}
-      <WorkTablesSection data={data} />
-
-      {/* Milestone Planned vs Actual */}
+      {/* Milestone Progress */}
       {data.milestoneComparison.length > 0 ? (
         <Card className="p-4">
           <h4 className="text-sm font-bold text-foreground flex items-center gap-2 mb-3">
             <Calendar size={16} className="text-blue-600" />
-            Planned vs Actual Schedule
+            Milestone Progress
           </h4>
           <div className="space-y-2">
             {data.milestoneComparison.map((m) => (
@@ -1572,14 +1262,14 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
       )}
 
       {/* Bottleneck Detection */}
-      {data.bottlenecks.length > 0 && (
+      {filteredBottlenecks.length > 0 && (
         <Card className="p-4">
           <h4 className="text-sm font-bold text-foreground flex items-center gap-2 mb-3">
             <Zap size={16} className="text-rose-500" />
             Potential Bottlenecks Detected
           </h4>
           <div className="space-y-2.5">
-            {data.bottlenecks.map((b, i) => (
+            {filteredBottlenecks.map((b, i) => (
               <div key={i} className={`p-3 rounded-xl border ${b.severity === 'high' ? 'border-rose-200 bg-rose-50/50' : 'border-amber-200 bg-amber-50/50'}`}>
                 <div className="flex items-start gap-2">
                   <AlertTriangle size={14} className={`shrink-0 mt-0.5 ${b.severity === 'high' ? 'text-rose-500' : 'text-amber-500'}`} />
@@ -1602,14 +1292,14 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
       )}
 
       {/* Insights & Recommended Actions */}
-      {data.insights.length > 0 && (
+      {filteredInsights.length > 0 && (
         <Card className="p-4">
           <h4 className="text-sm font-bold text-foreground flex items-center gap-2 mb-3">
             <Lightbulb size={16} className="text-amber-500" />
             Insights & Recommended Actions
           </h4>
           <div className="space-y-2">
-            {data.insights.map((insight, i) => (
+            {filteredInsights.map((insight, i) => (
               <div key={i} className={`p-2.5 rounded-xl border ${
                 insight.severity === 'critical' ? 'border-rose-200 bg-rose-50/30' :
                 insight.severity === 'warning' ? 'border-amber-200 bg-amber-50/30' :
@@ -2018,11 +1708,10 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
       <div className="px-3 py-2 rounded-xl bg-muted/40 border border-border text-[10px] text-muted-foreground flex items-center gap-2">
         <Info size={12} className="shrink-0 text-blue-400" />
         Intelligence is generated from existing project data using deterministic rules. No external AI API is used.
-        {(!data.milestonesExist || !data.hasBudget || !data.hasBoq) && (
+        {(!data.milestonesExist || !data.hasBudget) && (
           <span className="text-amber-600 font-medium ml-1">
             {!data.milestonesExist && 'No milestones. '}
             {!data.hasBudget && 'No budget. '}
-            {!data.hasBoq && 'No QOM data. '}
             Some analyses show limited results.
           </span>
         )}

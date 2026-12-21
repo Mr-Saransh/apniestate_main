@@ -1,23 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Activity,
   HeartPulse,
-  TrendingUp,
-  ShoppingCart,
   Wallet,
   Calendar,
   Users,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
   Sparkles,
-  ShieldCheck,
-  ShieldAlert,
-  Info
 } from 'lucide-react';
 
 export interface ProjectHealthData {
@@ -168,53 +159,7 @@ export default function SmartProjectHealth({
   };
 
   // =========================================================================
-  // 2. FACTOR: PROCUREMENT & MATERIALS (/purchase)
-  // =========================================================================
-  const lowStockCount = intel?.lowStockCount || 0;
-  const delayedPoCount = intel?.procurementDelayCount || 0;
-  const pendingRequests = summary?.pendingMaterialRequests || 0;
-  const overusedVariances = (intel?.materialVariances || []).filter(v => v.percentUsed > 100);
-
-  let procurementScore = 100;
-  let procurementStatus: 'OPTIMAL' | 'WATCH' | 'CRITICAL' = 'OPTIMAL';
-  let procurementStatusLabel = 'Supply Chain Stable';
-  let procurementSummary = 'Inventory levels and purchase orders in equilibrium.';
-
-  if (delayedPoCount > 0 || lowStockCount > 0 || overusedVariances.length > 0) {
-    const penalty = (delayedPoCount * 18) + (lowStockCount * 12) + (overusedVariances.length * 10) + (pendingRequests > 3 ? 10 : 0);
-    procurementScore = Math.max(35, 100 - penalty);
-
-    if (delayedPoCount > 2 || lowStockCount > 3 || overusedVariances.length > 2) {
-      procurementStatus = 'CRITICAL';
-      procurementStatusLabel = 'Supply Risk';
-      procurementSummary = `${delayedPoCount > 0 ? `${delayedPoCount} POs delayed. ` : ''}${lowStockCount > 0 ? `${lowStockCount} items below threshold.` : ''}`;
-    } else {
-      procurementStatus = 'WATCH';
-      procurementStatusLabel = 'Attention Needed';
-      procurementSummary = `${delayedPoCount > 0 ? `${delayedPoCount} order(s) past ETA. ` : ''}${lowStockCount > 0 ? `${lowStockCount} low stock alert(s).` : 'Review pending requirements.'}`;
-    }
-  }
-
-  const procurementFactor: FactorHealth = {
-    id: 'procurement',
-    title: 'Procurement & Materials',
-    pageName: 'Purchase Workspace',
-    link: '/purchase',
-    icon: <ShoppingCart size={16} className="text-orange-600" />,
-    score: procurementScore,
-    status: procurementStatus,
-    statusLabel: procurementStatusLabel,
-    summary: procurementSummary,
-    badgeColor: procurementStatus === 'OPTIMAL' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : procurementStatus === 'WATCH' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-rose-50 text-rose-700 border-rose-200',
-    metrics: [
-      { label: 'Low Stock', value: `${lowStockCount} items`, isWarning: lowStockCount > 0 },
-      { label: 'Delayed POs', value: `${delayedPoCount} orders`, isWarning: delayedPoCount > 0 },
-      { label: 'Pending Req', value: `${pendingRequests} requests`, isWarning: pendingRequests > 3 }
-    ]
-  };
-
-  // =========================================================================
-  // 3. FACTOR: SCHEDULE & PROGRESS (/progress)
+  // 2. FACTOR: SCHEDULE & PROGRESS (/progress)
   // =========================================================================
   const overdueMilestoneCount = intel?.overdueMilestoneCount || 0;
   const completedMilestones = progress?.completedMilestones || 0;
@@ -305,14 +250,13 @@ export default function SmartProjectHealth({
   };
 
   // =========================================================================
-  // 5. COMPOSITE OVERALL HEALTH SCORE (Weighted Average)
+  // 4. COMPOSITE OVERALL HEALTH SCORE (Weighted Average)
   // =========================================================================
-  const factors = [financeFactor, procurementFactor, scheduleFactor, opsFactor];
+  const factors = [financeFactor, scheduleFactor, opsFactor];
   const compositeScore = Math.round(
-    (financeScore * 0.28) + 
-    (procurementScore * 0.28) + 
-    (scheduleScore * 0.24) + 
-    (opsScore * 0.20)
+    (financeScore * 0.35) +
+    (scheduleScore * 0.35) +
+    (opsScore * 0.30)
   );
 
   let overallRating: 'EXCELLENT' | 'STABLE' | 'NEEDS_ATTENTION' | 'CRITICAL' = 'STABLE';
@@ -402,7 +346,7 @@ export default function SmartProjectHealth({
                 </span>
               </div>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Cross-domain indicators across budget, procurement, schedule & site
+                Budget, schedule &amp; site workforce indicators
               </p>
             </div>
           </div>
@@ -455,10 +399,10 @@ export default function SmartProjectHealth({
           </div>
         </div>
 
-        {/* Interactive 4-Pillar Glanceable Shortcut Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+        {/* Interactive 3-Pillar Glanceable Shortcut Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
           {factors.map((factor) => {
-            const shortTitle = factor.id === 'finance' ? 'Finance' : factor.id === 'procurement' ? 'Procurement' : factor.id === 'schedule' ? 'Schedule' : 'Operations';
+            const shortTitle = factor.id === 'finance' ? 'Finance' : factor.id === 'schedule' ? 'Schedule' : 'Operations';
             return (
               <button
                 key={factor.id}

@@ -9,7 +9,8 @@ export const GET = withAuth(async (req, user) => {
   const url = new URL(req.url);
   const projectId = url.searchParams.get("project_id") || undefined;
   const siteId = url.searchParams.get("site_id") || undefined;
-  const items = await getInventoryItems(user.sub, user.role, projectId, siteId);
+  const includeProject = url.searchParams.get("include_project") === "true";
+  const items = await getInventoryItems(user.sub, user.role, projectId, siteId, includeProject);
   return ok(items);
 });
 

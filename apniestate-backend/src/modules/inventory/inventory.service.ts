@@ -32,15 +32,32 @@ function getDefaultRate(materialName: string): number | null {
 const STOCK_IN_TYPES = ["IN", "GRN_RECEIPT", "RETURN", "TRANSFER_IN"];
 const STOCK_OUT_TYPES = ["OUT", "MATERIAL_ISSUE", "DAMAGE", "TRANSFER_OUT"];
 
-export async function getInventoryItems(userId: string, role?: string, projectId?: string, siteId?: string) {
+export async function getInventoryItems(
+  userId: string,
+  role?: string,
+  projectId?: string,
+  siteId?: string,
+  includeProjectPool = false
+) {
+  let effectiveProjectId = projectId;
+  if (!effectiveProjectId && includeProjectPool && siteId) {
+    const siteRec = await prisma.site.findUnique({
+      where: { id: siteId },
+      select: { project_id: true },
+    });
+    effectiveProjectId = siteRec?.project_id || undefined;
+  }
+
   const where: any = {};
 
-  // Site scoping takes highest priority if specified
-  if (siteId) {
+  // When DPR/consumers ask for include_project=true, show inventory pooled across all sites in the project
+  // because material entries may be logged at the project's primary site rather than the active sub-site.
+  if (includeProjectPool && effectiveProjectId) {
+    where.site = { project_id: effectiveProjectId };
+  } else if (siteId) {
     where.site_id = siteId;
-  } else if (projectId) {
-    // Project scoping — filter by project if provided
-    where.site = { project_id: projectId };
+  } else if (effectiveProjectId) {
+    where.site = { project_id: effectiveProjectId };
   } else if (role === "BUILDER" || role === "ADMIN") {
     // see all across company (only on company dashboard)
   } else {
@@ -61,12 +78,11 @@ export async function getInventoryItems(userId: string, role?: string, projectId
     orderBy: { updated_at: "desc" }
   });
 
-  return items.map(item => {
+  const mapped = items.map(item => {
     const stockIn = item.transactions.filter(t => STOCK_IN_TYPES.includes(t.type)).reduce((s, t) => s + t.quantity, 0);
     const stockOut = item.transactions.filter(t => STOCK_OUT_TYPES.includes(t.type)).reduce((s, t) => s + t.quantity, 0);
-    const adjust = item.transactions.filter(t => t.type === "ADJUST").reduce((s, t) => s + t.quantity, 0);
-    const computedStock = stockIn - stockOut + adjust;
-    const availableStock = stockIn > 0 ? Math.max(0, computedStock) : Math.max(0, item.quantity);
+    // InventoryItem.quantity is the canonical live stock maintained atomically across all modules
+    const availableStock = Math.max(0, Number(item.quantity) || 0);
 
     // Average daily usage: total OUT in last 30 days divided by 30
     const thirtyDaysAgo = new Date();
@@ -117,6 +133,42 @@ export async function getInventoryItems(userId: string, role?: string, projectId
       is_estimated: isEstimated
     };
   });
+
+  if (!includeProjectPool) {
+    return mapped;
+  }
+
+  // Merge duplicate materials across sites within the same project so DPR lists total available stock once per material
+  const byMaterial = new Map<string, typeof mapped[number]>();
+  for (const entry of mapped) {
+    const existing = byMaterial.get(entry.material_id);
+    if (!existing) {
+      byMaterial.set(entry.material_id, { ...entry });
+      continue;
+    }
+    const preferCurrent = entry.site_id === siteId && existing.site_id !== siteId;
+    const base = preferCurrent ? entry : existing;
+    const other = preferCurrent ? existing : entry;
+    const totalQty = (Number(existing.quantity) || 0) + (Number(entry.quantity) || 0);
+    const stockSiteLabel =
+      entry.site_id === siteId && entry.quantity > 0
+        ? entry.site.name
+        : existing.site_id === siteId && existing.quantity > 0
+        ? existing.site.name
+        : entry.quantity > existing.quantity
+        ? entry.site.name
+        : existing.site.name;
+    byMaterial.set(entry.material_id, {
+      ...base,
+      quantity: totalQty,
+      stock_in: (existing.stock_in || 0) + (entry.stock_in || 0),
+      stock_out: (existing.stock_out || 0) + (entry.stock_out || 0),
+      site: { name: stockSiteLabel || other.site.name },
+      is_low_stock: totalQty <= Math.max(existing.minQuantity, entry.minQuantity),
+    });
+  }
+
+  return Array.from(byMaterial.values());
 }
 
 export async function getInventoryById(id: string) {
@@ -130,11 +182,7 @@ export async function getInventoryById(id: string) {
   });
   if (!item) return null;
 
-  const stockIn = item.transactions.filter(t => STOCK_IN_TYPES.includes(t.type)).reduce((s, t) => s + t.quantity, 0);
-  const stockOut = item.transactions.filter(t => STOCK_OUT_TYPES.includes(t.type)).reduce((s, t) => s + t.quantity, 0);
-  const adjust = item.transactions.filter(t => t.type === "ADJUST").reduce((s, t) => s + t.quantity, 0);
-  const computedStock = stockIn - stockOut + adjust;
-  const availableStock = stockIn > 0 ? Math.max(0, computedStock) : Math.max(0, item.quantity);
+  const availableStock = Math.max(0, Number(item.quantity) || 0);
 
   return {
     ...item,

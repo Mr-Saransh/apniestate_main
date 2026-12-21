@@ -10,83 +10,11 @@ import { calculateScheduleStatus } from "@/lib/schedule";
  * GET /api/project-intelligence?project_id=xxx
  * 
  * Returns comprehensive project intelligence data including:
- * - Health scores (deterministic, rule-based)
- * - QOM planned vs used
- * - Milestone planned vs actual
- * - Bottleneck detection
-/**
- * Detects the construction work package / table based on item description and category name.
+ * - Health scores (deterministic, rule-based across finance, schedule & operations)
+ * - Low stock alerts
+ * - Milestone progress
+ * - Bottleneck & money leakage detection
  */
-function detectWorkTable(description: string, categoryName?: string): string {
-  if (categoryName && categoryName.trim() && categoryName !== "General" && categoryName !== "Uncategorized") {
-    return categoryName.trim();
-  }
-
-  const d = (description || "").toLowerCase();
-
-  // 1. Excavation & Earthwork
-  if (d.includes("excav") || d.includes("earth") || d.includes("soil") || d.includes("trench") || d.includes("plinth filling") || d.includes("filling available")) {
-    return "Earthwork & Excavation";
-  }
-
-  // 2. Concrete & Structural RCC
-  if (d.includes("concrete") || d.includes("rcc") || d.includes("pcc") || d.includes("cement") || d.includes("aggregate") || d.includes("m20") || d.includes("m25") || d.includes("m30") || d.includes("slump") || d.includes("ready mix")) {
-    return "Concrete & Structural RCC";
-  }
-
-  // 3. Reinforcement & Steel
-  if (d.includes("rebar") || d.includes("tmt") || d.includes("steel") || d.includes("reinforcement") || d.includes("fe500") || d.includes("fe550") || d.includes("binding wire") || d.includes("stirrup") || d.includes("8mm") || d.includes("10mm") || d.includes("12mm") || d.includes("16mm") || d.includes("20mm") || d.includes("25mm")) {
-    return "Reinforcement & Steel Schedule";
-  }
-
-  // 4. Formwork & Shuttering
-  if (d.includes("shuttering") || d.includes("formwork") || d.includes("centering") || d.includes("scaffolding") || d.includes("plywood") || d.includes("prop")) {
-    return "Formwork & Scaffolding";
-  }
-
-  // 5. Masonry & Brickwork
-  if (d.includes("brick") || d.includes("block") || d.includes("aac") || d.includes("flyash") || d.includes("masonry") || d.includes("mortar") || d.includes("sand")) {
-    return "Masonry & Brickwork";
-  }
-
-  // 6. Plastering & Surface Prep
-  if (d.includes("plaster") || d.includes("pointing") || d.includes("gypsum") || d.includes("pop") || d.includes("putty")) {
-    return "Plastering & Surface Prep";
-  }
-
-  // 7. Flooring & Tiling
-  if (d.includes("tile") || d.includes("granite") || d.includes("marble") || d.includes("vitrified") || d.includes("flooring") || d.includes("skirting") || d.includes("kota stone") || d.includes("paver")) {
-    return "Flooring, Tiling & Cladding";
-  }
-
-  // 8. Plumbing & Sanitary
-  if (d.includes("pipe") || d.includes("cpvc") || d.includes("upvc") || d.includes("plumbing") || d.includes("sanitary") || d.includes("drain") || d.includes("toilet") || d.includes("valve") || d.includes("faucet") || d.includes("tank")) {
-    return "Plumbing & Sanitary Works";
-  }
-
-  // 9. Electrical & Power
-  if (d.includes("wire") || d.includes("cable") || d.includes("conduit") || d.includes("switch") || d.includes("socket") || d.includes("electrical") || d.includes("light") || d.includes("panel") || d.includes("mcb")) {
-    return "Electrical & Power Systems";
-  }
-
-  // 10. Painting & Protective Coating
-  if (d.includes("paint") || d.includes("primer") || d.includes("distemper") || d.includes("enamel") || d.includes("emulsion") || d.includes("weathercoat")) {
-    return "Painting & Protective Coating";
-  }
-
-  // 11. Doors, Windows & Glazing
-  if (d.includes("door") || d.includes("window") || d.includes("shutter") || d.includes("frame") || d.includes("glass") || d.includes("choukhat")) {
-    return "Doors, Windows & Glazing";
-  }
-
-  // 12. Waterproofing & Damp Proofing
-  if (d.includes("waterproof") || d.includes("dpc") || d.includes("damp") || d.includes("membrane") || d.includes("bitumen") || d.includes("sealant")) {
-    return "Waterproofing & Protection";
-  }
-
-  return categoryName || "General Construction Works";
-}
-
 export const GET = withAuth(async (req: NextRequest, user) => {
   try {
     const url = new URL(req.url);
@@ -204,119 +132,18 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     const pendingPaymentExposure = unpaidInvoices.reduce((sum, inv) => sum + (inv.total || inv.amount || 0), 0);
 
     // ═══════════════════════════════════════════════════════════
-    // 2. QOM (BOQ) — PLANNED VS USED (Grouped by Work Tables)
+    // 2. PLANNED MATERIAL / BOQ TRACKING DISABLED (Materials are entry-based)
     // ═══════════════════════════════════════════════════════════
-    const boqItems = await prisma.bOQItem.findMany({
-      where: { category: { boq: { project_id: projectId } } },
-      include: {
-        category: { select: { id: true, name: true } },
-        material: { select: { name: true, unit: true } },
-      },
-    });
-
-    const tableMap = new Map<string, any>();
-
-    const qomVariances = boqItems.map((item) => {
-      const planned = item.quantity;
-      const used = item.used_quantity;
-      const remaining = Math.max(0, planned - used);
-      const percentUsed = planned > 0 ? Math.round((used / planned) * 100) : 0;
-      const variance = used - planned;
-      const rate = item.total_rate || (item.material_rate || 0) + (item.labour_rate || 0);
-      const plannedCost = planned * rate;
-      const usedCost = used * rate;
-
-      let status: "normal" | "high" | "excess" | "low_remaining" = "normal";
-      if (percentUsed > 100) status = "excess";
-      else if (percentUsed > 85) status = "high";
-      else if (remaining < planned * 0.15 && remaining > 0) status = "low_remaining";
-
-      const itemData = {
-        id: item.id,
-        name: item.description,
-        materialName: item.material?.name || item.description,
-        unit: item.unit,
-        planned,
-        used,
-        remaining,
-        percentUsed,
-        variance,
-        status,
-        rate,
-        plannedCost,
-        usedCost,
-      };
-
-      // Assign to Work Table (Discipline / Category)
-      const tableName = detectWorkTable(item.description, item.category?.name);
-      if (!tableMap.has(tableName)) {
-        tableMap.set(tableName, {
-          id: tableName.toLowerCase().replace(/[^a-z0-9]/g, "-"),
-          name: tableName,
-          itemsCount: 0,
-          totalPlannedCost: 0,
-          totalUsedCost: 0,
-          totalVarianceCost: 0,
-          overusedCount: 0,
-          lowRemainingCount: 0,
-          items: [],
-        });
-      }
-
-      const table = tableMap.get(tableName);
-      table.itemsCount++;
-      table.totalPlannedCost += plannedCost;
-      table.totalUsedCost += usedCost;
-      table.totalVarianceCost += (usedCost - plannedCost);
-      if (status === "excess") table.overusedCount++;
-      if (status === "low_remaining") table.lowRemainingCount++;
-      table.items.push(itemData);
-
-      return itemData;
-    });
-
-    const workTables = Array.from(tableMap.values()).map((t) => {
-      let percentUsed = 0;
-      if (t.totalPlannedCost > 0) {
-        percentUsed = Math.round((t.totalUsedCost / t.totalPlannedCost) * 100);
-      } else if (t.items.length > 0) {
-        const sumPct = t.items.reduce((s: number, it: any) => s + it.percentUsed, 0);
-        percentUsed = Math.round(sumPct / t.items.length);
-      }
-
-      let status: "optimal" | "watch" | "critical" = "optimal";
-      let statusLabel = "On Track";
-      if (percentUsed > 100 || t.overusedCount > 0) {
-        status = "critical";
-        statusLabel = percentUsed > 100 ? "Budget Overrun" : "Excess Consumption";
-      } else if (percentUsed > 85 || t.lowRemainingCount > 0) {
-        status = "watch";
-        statusLabel = "Near Limit";
-      }
-
-      return {
-        ...t,
-        percentUsed,
-        status,
-        statusLabel,
-      };
-    });
-
+    const qomVariances: any[] = [];
+    const workTables: any[] = [];
     const workTableStats = {
-      totalTables: workTables.length,
-      optimalTables: workTables.filter((t) => t.status === "optimal").length,
-      watchTables: workTables.filter((t) => t.status === "watch").length,
-      criticalTables: workTables.filter((t) => t.status === "critical").length,
-      totalPlannedCost: workTables.reduce((s, t) => s + t.totalPlannedCost, 0),
-      totalUsedCost: workTables.reduce((s, t) => s + t.totalUsedCost, 0),
-      overallPercentUsed:
-        workTables.reduce((s, t) => s + t.totalPlannedCost, 0) > 0
-          ? Math.round(
-              (workTables.reduce((s, t) => s + t.totalUsedCost, 0) /
-                workTables.reduce((s, t) => s + t.totalPlannedCost, 0)) *
-                100
-            )
-          : 0,
+      totalTables: 0,
+      optimalTables: 0,
+      watchTables: 0,
+      criticalTables: 0,
+      totalPlannedCost: 0,
+      totalUsedCost: 0,
+      overallPercentUsed: 0,
     };
 
     // ═══════════════════════════════════════════════════════════
@@ -376,17 +203,8 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     const overdueMilestones = milestoneComparison.filter((m) => m.isOverdue);
 
     // ═══════════════════════════════════════════════════════════
-    // 4. PROCUREMENT STATUS
+    // 4. INVENTORY LOW STOCK ALERTS (Procurement tracking removed)
     // ═══════════════════════════════════════════════════════════
-    const delayedPOs = await prisma.purchaseOrder.findMany({
-      where: {
-        project_id: projectId,
-        status: { in: ["APPROVED", "SENT", "PENDING"] },
-        delivery_date: { lt: today },
-      },
-      include: { vendor: { select: { name: true } } },
-    });
-
     const allInventory = await prisma.inventoryItem.findMany({
       where: { site_id: { in: siteIds } },
       include: {
@@ -395,10 +213,6 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       },
     });
     const lowStockItems = allInventory.filter((item) => item.quantity <= item.min_quantity);
-
-    const pendingMaterialRequests = await prisma.materialRequest.count({
-      where: { site_id: { in: siteIds }, status: "SUBMITTED" },
-    });
 
     // ═══════════════════════════════════════════════════════════
     // 5. WORKFORCE / OPERATIONS
@@ -443,33 +257,8 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       financeScore = Math.max(30, financeScore - 15);
     }
 
-    // Procurement Score
-    let procurementScore = 100;
-    const overusedQom = qomVariances.filter((v) => v.percentUsed > 100);
-    if (delayedPOs.length > 0 || lowStockItems.length > 0 || overusedQom.length > 0) {
-      const penalty = delayedPOs.length * 18 + lowStockItems.length * 12 + overusedQom.length * 10 + (pendingMaterialRequests > 3 ? 10 : 0);
-      procurementScore = Math.max(35, 100 - penalty);
-    }
-
-    // Schedule Score
-    let scheduleScore = 100;
-    if (overdueMilestones.length > 0) {
-      scheduleScore = Math.max(30, 80 - overdueMilestones.length * 20);
-    } else {
-      const nextMilestone = milestones.find((m) => m.status !== "COMPLETED");
-      if (nextMilestone) {
-        const daysToNext = Math.ceil((new Date(nextMilestone.target_date).getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-        if (daysToNext <= 3 && daysToNext >= 0) scheduleScore = 78;
-      }
-    }
-
-    // Operations Score
-    let opsScore = 100;
-    if (todayLabourCount === 0) opsScore = 65;
-    else if (todayDprCount < activeSites.length && activeSites.length > 0) opsScore = 80;
-
     const compositeScore = Math.round(
-      financeScore * 0.28 + procurementScore * 0.28 + scheduleScore * 0.24 + opsScore * 0.2
+      financeScore * 0.35 + scheduleScore * 0.35 + opsScore * 0.3
     );
 
     let overallStatus = "Optimal";
@@ -499,34 +288,10 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       bottlenecks.push({
         type: "MATERIAL",
         title: "Potential Material Bottleneck",
-        reason: `Schedule delayed with ${lowStockItems.length} material(s) below threshold`,
-        affectedArea: "Schedule & Procurement",
+        reason: `Schedule delayed with ${lowStockItems.length} material(s) below minimum stock threshold`,
+        affectedArea: "Schedule & Materials",
         severity: "high",
-        action: "Review material availability and expedite procurement for critical items",
-      });
-    }
-
-    // PO overdue + Material not received
-    if (delayedPOs.length > 0 && lowStockItems.length > 0) {
-      bottlenecks.push({
-        type: "PROCUREMENT",
-        title: "Procurement Bottleneck",
-        reason: `${delayedPOs.length} purchase order(s) past delivery date with low stock`,
-        affectedArea: "Procurement",
-        severity: "high",
-        action: "Contact vendor(s) for delivery status or review alternate procurement options",
-      });
-    }
-
-    // QOM excess usage + Budget increasing
-    if (overusedQom.length > 0 && budgetUtilization > 75) {
-      bottlenecks.push({
-        type: "COST_MATERIAL",
-        title: "Cost/Material Risk",
-        reason: `${overusedQom.length} material(s) exceeding planned quantities with high budget utilization (${budgetUtilization}%)`,
-        affectedArea: "Finance & Materials",
-        severity: "medium",
-        action: "Review material consumption patterns and adjust budget allocation if needed",
+        action: "Record fresh material stock in Materials tab",
       });
     }
 
@@ -598,23 +363,6 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       }
     }
 
-    // 4. Physical Material Wastage Leakage (from BOQ excess)
-    for (const v of qomVariances.filter((v) => v.percentUsed > 100)) {
-      const wastageCost = Math.round(Math.abs(v.variance) * (v.rate || 0));
-      if (wastageCost > 0) {
-        moneyLeakageItems.push({
-          id: `wastage-${v.id}`,
-          type: "MATERIAL_WASTAGE",
-          severity: "CRITICAL",
-          category: "Materials",
-          title: `Material leakage: ${v.materialName} consumption exceeded BOQ estimate`,
-          amount: wastageCost,
-          reason: `${v.used} ${v.unit} used vs ${v.planned} ${v.unit} planned (+${Math.abs(v.variance).toFixed(1)} ${v.unit} excess). Estimated loss: ₹${wastageCost.toLocaleString("en-IN")}.`,
-          action: `Check concrete/mortar mixing ratios on site and inspect storage area for theft or weather damage.`,
-        });
-      }
-    }
-
     const totalMoneyLeakage = moneyLeakageItems.reduce((sum, item) => sum + (item.amount || 0), 0);
     const moneyLeakageData = {
       totalLeakageAmount: totalMoneyLeakage,
@@ -640,17 +388,6 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       });
     }
 
-    // Material insights
-    for (const v of qomVariances.filter((v) => v.percentUsed > 100)) {
-      insights.push({
-        type: "MATERIAL_EXCESS",
-        severity: "warning",
-        title: `${v.materialName} usage is ${v.percentUsed}% of planned quantity`,
-        detail: `Planned: ${v.planned} ${v.unit}, Used: ${v.used} ${v.unit}, Variance: +${Math.abs(v.variance).toFixed(2)} ${v.unit}`,
-        action: "Review material consumption and check for wastage or scope change",
-      });
-    }
-
     // Schedule insights
     for (const m of overdueMilestones) {
       insights.push({
@@ -662,25 +399,14 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       });
     }
 
-    // Procurement insights
-    for (const po of delayedPOs) {
-      insights.push({
-        type: "PROCUREMENT_DELAY",
-        severity: "warning",
-        title: `Purchase order from ${po.vendor?.name || "Vendor"} is past delivery date`,
-        detail: `Expected: ${po.delivery_date ? new Date(po.delivery_date).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "N/A"}, Amount: ₹${po.total_amount.toLocaleString("en-IN")}`,
-        action: "Contact vendor for delivery status or review alternate procurement",
-      });
-    }
-
     // Low stock insights
     for (const item of lowStockItems.slice(0, 5)) {
       insights.push({
         type: "LOW_STOCK",
         severity: "warning",
-        title: `${item.material.name} approaching reorder level at ${item.site.name}`,
+        title: `${item.material.name} low stock at ${item.site.name}`,
         detail: `Current: ${item.quantity} ${item.material.unit}, Min: ${item.min_quantity} ${item.material.unit}`,
-        action: "Review procurement schedule and consider reordering",
+        action: "Add stock entry in Materials",
       });
     }
 
@@ -736,7 +462,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
         overallStatus,
         factors: {
           finance: { score: financeScore, status: financeScore >= 90 ? "OPTIMAL" : financeScore >= 75 ? "WATCH" : "CRITICAL" },
-          procurement: { score: procurementScore, status: procurementScore >= 90 ? "OPTIMAL" : procurementScore >= 75 ? "WATCH" : "CRITICAL" },
+          procurement: { score: 100, status: "OPTIMAL" },
           schedule: { score: scheduleScore, status: scheduleScore >= 90 ? "OPTIMAL" : scheduleScore >= 75 ? "WATCH" : "CRITICAL" },
           operations: { score: opsScore, status: opsScore >= 90 ? "OPTIMAL" : opsScore >= 75 ? "WATCH" : "CRITICAL" },
         },
@@ -754,14 +480,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       milestoneComparison,
       overallScheduleProgress,
       procurement: {
-        delayedPOs: delayedPOs.map((po) => ({
-          id: po.id,
-          poNumber: po.po_number,
-          vendor: po.vendor?.name,
-          deliveryDate: po.delivery_date,
-          amount: po.total_amount,
-          status: po.status,
-        })),
+        delayedPOs: [],
         lowStockItems: lowStockItems.slice(0, 10).map((item) => ({
           material: item.material.name,
           unit: item.material.unit,
@@ -769,7 +488,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
           minimum: item.min_quantity,
           site: item.site.name,
         })),
-        pendingRequests: pendingMaterialRequests,
+        pendingRequests: 0,
       },
       workforce: {
         todayCount: todayLabourCount,
@@ -783,7 +502,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       suggestions,
       milestonesExist: milestones.length > 0,
       hasBudget: totalBudget > 0,
-      hasBoq: boqItems.length > 0,
+      hasBoq: false,
     });
   } catch (error: any) {
     console.error("Project intelligence error:", error);

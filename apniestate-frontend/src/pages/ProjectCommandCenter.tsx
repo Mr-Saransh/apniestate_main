@@ -6,8 +6,8 @@ import SmartProjectHealth from '@/components/dashboard/SmartProjectHealth';
 import QuickQuotationEstimator from '@/components/dashboard/QuickQuotationEstimator';
 import {
   Users, IndianRupee, Package, CloudSun,
-  ChevronRight, Calendar, TrendingUp, ShoppingCart, Wallet, HardHat,
-  AlertTriangle, Clock, CheckCircle2, ArrowUpRight, ChevronDown, ChevronUp
+  ChevronRight, Calendar, Wallet, HardHat,
+  AlertTriangle, CheckCircle2, FileText, BookOpen
 } from 'lucide-react';
 
 interface ProjectIntelligence {
@@ -92,7 +92,6 @@ export default function ProjectCommandCenter() {
   const navigate = useNavigate();
   const [data, setData] = useState<ProjectSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showVariance, setShowVariance] = useState(false);
 
   useEffect(() => {
     if (!activeProjectId) {
@@ -211,10 +210,10 @@ export default function ProjectCommandCenter() {
             link: "/finance",
           },
           {
-            icon: <Package size={18} className="text-amber-600" />,
-            val: `${summary?.pendingMaterialRequests || 0}`,
-            label: "Pending Materials",
-            bg: "bg-amber-50",
+            icon: <Package size={18} className={(intel?.lowStockCount || 0) > 0 ? "text-amber-600" : "text-emerald-600"} />,
+            val: `${intel?.lowStockCount || 0}`,
+            label: "Low Stock Alerts",
+            bg: (intel?.lowStockCount || 0) > 0 ? "bg-amber-50" : "bg-emerald-50",
             shortcut: "Materials",
             link: "/purchase?tab=materials",
           },
@@ -303,8 +302,8 @@ export default function ProjectCommandCenter() {
           </Card>
         </div>
 
-        {/* Real Warnings: Low stock / Delay */}
-        {((Number(intel?.lowStockCount) > 0) || (Number(intel?.procurementDelayCount) > 0) || (Number(intel?.overdueMilestoneCount) > 0)) ? (
+        {/* Real Warnings: Low stock / Milestone Delay */}
+        {((Number(intel?.lowStockCount) > 0) || (Number(intel?.overdueMilestoneCount) > 0)) ? (
           <div className="mt-2.5 space-y-2">
             {(Number(intel?.lowStockCount) > 0) && (
               <div 
@@ -317,33 +316,12 @@ export default function ProjectCommandCenter() {
                   </span>
                   <div className="truncate">
                     <p className="text-xs font-bold text-amber-900 truncate">
-                      Low Stock: {intel?.lowStockItems?.[0]?.name ? `${intel.lowStockItems[0].name} (${intel.lowStockItems[0].quantity} ${intel.lowStockItems[0].unit} left)` : `${intel?.lowStockCount} items below threshold`}
+                      Low Stock Alert: {intel?.lowStockItems?.[0]?.name ? `${intel.lowStockItems[0].name} (${intel.lowStockItems[0].quantity} ${intel.lowStockItems[0].unit} left)` : `${intel?.lowStockCount} items below threshold`}
                     </p>
                   </div>
                 </div>
                 <span className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
-                  Inventory <ChevronRight size={12} />
-                </span>
-              </div>
-            )}
-
-            {(Number(intel?.procurementDelayCount) > 0) && (
-              <div 
-                onClick={() => navigate('/purchase?tab=materials')}
-                className="cursor-pointer bg-red-50/90 hover:bg-red-100 border border-red-200 rounded-xl p-2.5 sm:p-3 flex items-center justify-between transition-colors"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="size-7 rounded-lg bg-red-100 text-red-700 flex items-center justify-center shrink-0">
-                    <Clock size={14} />
-                  </span>
-                  <div className="truncate">
-                    <p className="text-xs font-bold text-red-900 truncate">
-                      Procurement Delay ({intel?.procurementDelayCount} orders past due)
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold text-red-800 bg-red-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
-                  Orders <ChevronRight size={12} />
+                  Materials <ChevronRight size={12} />
                 </span>
               </div>
             )}
@@ -370,49 +348,6 @@ export default function ProjectCommandCenter() {
             )}
           </div>
         ) : null}
-
-        {/* Material Usage Variance (Collapsible for Clean Compact View) */}
-        {intel?.materialVariances && intel.materialVariances.length > 0 && (
-          <Card className="mt-2.5 p-3.5">
-            <div className="flex items-center justify-between">
-              <div
-                onClick={() => setShowVariance(!showVariance)}
-                className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-foreground hover:text-[#2648E7] transition-colors"
-              >
-                <span>Material Planned vs Actual</span>
-                <span className="text-[10px] text-muted-foreground font-semibold">({intel.materialVariances.length})</span>
-                {showVariance ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              </div>
-              <button 
-                onClick={() => navigate('/purchase?tab=materials')}
-                className="text-[11px] font-bold text-[#2648E7] hover:underline flex items-center gap-0.5"
-              >
-                <span>Materials</span>
-                <ChevronRight size={12} />
-              </button>
-            </div>
-            {showVariance && (
-              <div className="space-y-2 mt-3 pt-2.5 border-t border-border/60">
-                {intel.materialVariances.slice(0, 4).map((item) => (
-                  <div key={item.id} className="text-xs">
-                    <div className="flex justify-between font-medium text-foreground mb-0.5">
-                      <span className="truncate pr-2">{item.name}</span>
-                      <span className="shrink-0 text-muted-foreground text-[11px]">
-                        {item.used} / {item.planned} {item.unit} ({item.percentUsed}%)
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all ${item.percentUsed > 90 ? 'bg-red-500' : item.percentUsed > 70 ? 'bg-amber-500' : 'bg-[#2648E7]'}`}
-                        style={{ width: `${Math.min(100, item.percentUsed)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-        )}
       </div>
 
       {/* Smart Cross-Functional Project Health Index */}
@@ -423,7 +358,9 @@ export default function ProjectCommandCenter() {
         <SectionLabel>Needs Attention</SectionLabel>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
           {[
-            { color: "#f59e0b", icon: <Package size={16} className="text-amber-500" />, title: `${summary?.pendingMaterialRequests || 0} Material Entries`, action: "Review", link: "/purchase?tab=materials" },
+            (intel?.lowStockCount || 0) > 0
+              ? { color: "#f59e0b", icon: <AlertTriangle size={16} className="text-amber-500" />, title: `${intel?.lowStockCount} Low Stock Alert${intel?.lowStockCount === 1 ? '' : 's'}`, action: "Materials", link: "/purchase?tab=materials" }
+              : { color: "#2648E7", icon: <BookOpen size={16} className="text-[#2648E7]" />, title: progress?.recentDpr ? "View Daily Progress" : "Daily DPR Pending", action: "DPR", link: "/dpr" },
             { color: "#ef4444", icon: <IndianRupee size={16} className="text-red-500" />, title: `${summary?.pendingVendorPayments || 0} Vendor Payments Due`, action: "Pay", link: "/finance?tab=invoices" },
             { color: "#6366f1", icon: <Users size={16} className="text-indigo-500" />, title: "Attendance Pending", action: "Log", link: "/operations?tab=labour" },
           ].map((a) => (
@@ -453,8 +390,8 @@ export default function ProjectCommandCenter() {
             { icon: <IndianRupee size={18} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
             { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
             { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
-            { icon: <TrendingUp size={18} />, label: "Daily Progress", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/progress?tab=timeline" },
-            { icon: <ShoppingCart size={18} />, label: "Quotations", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=quotations" },
+            { icon: <BookOpen size={18} />, label: "Daily DPRs", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/dpr" },
+            { icon: <FileText size={18} />, label: "Quotations", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=quotations" },
             { icon: <Wallet size={18} />, label: "Finance", bg: "bg-rose-50", textClass: "text-rose-700", link: "/finance" },
           ].map(({ icon, label, style, bg, textClass, link }) => (
             <button

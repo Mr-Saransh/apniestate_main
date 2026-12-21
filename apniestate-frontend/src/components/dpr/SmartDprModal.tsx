@@ -34,6 +34,7 @@ interface SiteInventoryItem {
   category?: string;
   unit: string;
   quantity: number;
+  siteName?: string;
 }
 
 interface ConsumedMaterialItem {
@@ -365,9 +366,9 @@ export default function SmartDprModal({
 
   const effectiveMilestones = (milestones && milestones.length > 0) ? milestones : internalMilestones;
 
-  // Initialize site and milestone
+  // Initialize site and milestone cleanly (even when switching projects while mounted)
   useEffect(() => {
-    if (sites.length > 0 && !formSiteId) {
+    if (sites.length > 0 && (!formSiteId || !sites.some((s) => s.id === formSiteId))) {
       setFormSiteId(sites[0].id);
     }
   }, [sites, formSiteId]);
@@ -378,9 +379,12 @@ export default function SmartDprModal({
     }
   }, [initialMilestone]);
 
-  // Load site-specific inventory whenever formSiteId changes
+  // Load fresh site & project stock whenever modal opens or site/project changes
   useEffect(() => {
-    if (!formSiteId) {
+    if (!isOpen) return;
+    const currentSite = sites.find((s) => s.id === formSiteId);
+    const effectiveProjId = projectId || currentSite?.project_id;
+    if (!formSiteId && !effectiveProjId) {
       setSiteInventory([]);
       return;
     }
@@ -391,7 +395,7 @@ export default function SmartDprModal({
       setLoadingInventory(true);
       setInventoryError(null);
       try {
-        const res = await dprApi.getSiteInventory(formSiteId);
+        const res = await dprApi.getSiteInventory(formSiteId, effectiveProjId);
         if (cancelled) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         const items: SiteInventoryItem[] = rows.map((inv: any) => ({
@@ -401,6 +405,7 @@ export default function SmartDprModal({
           category: inv.category || inv.material?.category || '',
           unit: inv.unit || inv.material?.unit || 'units',
           quantity: Number(inv.quantity ?? inv.availableStock ?? 0),
+          siteName: inv.site?.name || '',
         }));
         setSiteInventory(items);
       } catch (err: any) {
@@ -419,7 +424,7 @@ export default function SmartDprModal({
     return () => {
       cancelled = true;
     };
-  }, [formSiteId]);
+  }, [isOpen, formSiteId, projectId, sites]);
 
   // Initialize SpeechRecognition on mount
   useEffect(() => {
@@ -635,7 +640,7 @@ export default function SmartDprModal({
         name: item.name,
         unit: item.unit,
         available_quantity: item.quantity,
-        quantity: 1,
+        quantity: item.quantity > 0 && item.quantity < 1 ? item.quantity : 1,
         is_approved: true,
         source: 'manual',
       };
@@ -757,6 +762,9 @@ export default function SmartDprModal({
       };
 
       await dprApi.create(payload);
+      apiClient.clearCache('/inventory');
+      apiClient.clearCache('/purchase');
+      apiClient.clearCache('/project-summary');
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -1377,6 +1385,7 @@ export default function SmartDprModal({
                                 </span>
                               </span>
                               {item.category && <span className="text-gray-400">· {item.category}</span>}
+                              {item.siteName && <span className="text-gray-400">· {item.siteName}</span>}
                             </p>
                           </div>
 
