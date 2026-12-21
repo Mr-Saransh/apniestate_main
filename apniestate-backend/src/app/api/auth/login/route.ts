@@ -1,9 +1,9 @@
+import { NextResponse, NextRequest } from "next/server";
 import { allowAttempt } from "@/modules/auth/token.util";
-import { NextRequest } from "next/server";
 import { LoginSchema } from "@/modules/auth/auth.schema";
 import { loginUser } from "@/modules/auth/auth.service";
 import { validateBody } from "@/middleware/validate.middleware";
-import { ok, unauthorized } from "@/lib/response";
+import { ok, serverError, unauthorized } from "@/lib/response";
 import { serialize } from "cookie";
 
 export async function POST(req: NextRequest) {
@@ -12,10 +12,21 @@ export async function POST(req: NextRequest) {
 
   let result;
   try {
-    if (!await allowAttempt("login", parsed.data.identifier, 20)) return unauthorized();
+    if (!await allowAttempt("login", parsed.data.identifier, 20)) {
+      return NextResponse.json(
+        { success: false, message: "Too many login attempts. Please wait a few minutes and try again." },
+        { status: 429 }
+      );
+    }
     result = await loginUser(parsed.data);
   } catch (error: any) {
-    return unauthorized();
+    console.error("[auth/login] Error:", error?.code || error?.name || "UNKNOWN", error?.message);
+    if (error?.message === "Invalid signing configuration") {
+      return serverError(
+        "Server JWT configuration error: ensure JWT_SECRET and JWT_REFRESH_SECRET are distinct secrets of at least 32 characters."
+      );
+    }
+    return serverError("Authentication service error. Please verify database and server configuration.");
   }
   
   if (!result) return unauthorized("Invalid ID or password");
