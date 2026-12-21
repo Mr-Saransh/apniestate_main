@@ -91,15 +91,28 @@ export interface AdminUser {
   state: string | null;
   subscription_status: string;
   profile_completed: boolean;
+  company_id?: string | null;
+  company_name?: string | null;
   created_at: string;
   latest_subscription: {
-    type: string;
+    id?: string;
+    type: string | null;
     status: string;
     amount: number | null;
+    is_demo?: boolean;
     starts_at: string;
     expires_at: string;
+    days_remaining?: number;
     payment_id: string | null;
   } | null;
+}
+
+export interface ManageUserTrialPayload {
+  action: 'EXTEND' | 'GRANT' | 'SET_EXPIRY' | 'TERMINATE';
+  reason: string;
+  request_id: string;
+  days?: number;
+  date?: string;
 }
 
 export const adminPanelApi = {
@@ -109,11 +122,20 @@ export const adminPanelApi = {
   getUsers: () =>
     adminClient.get<AdminUser[]>('/admin-panel/users'),
 
-  approveTrial: (userId:string,reason:string) =>
-    adminClient.post<any>('/admin-panel/approve-trial', { user_id: userId,reason }),
+  approveTrial: (userId: string, reason: string) =>
+    adminClient.post<any>('/admin-panel/approve-trial', { user_id: userId, reason }),
 
-  rejectTrial: (userId:string,reason:string) =>
-    adminClient.post<any>('/admin-panel/reject-trial', { user_id: userId,reason }),
+  rejectTrial: (userId: string, reason: string) =>
+    adminClient.post<any>('/admin-panel/reject-trial', { user_id: userId, reason }),
+
+  manageUserTrial: (userId: string, payload: ManageUserTrialPayload) =>
+    adminClient.post<{
+      company_id: string;
+      subscription_id: string;
+      status: string;
+      expiry: string;
+      remaining: number;
+    }>(`/admin-panel/users/${encodeURIComponent(userId)}/trial`, payload),
 
   exportCsv: () =>
     adminClient.get<any>('/admin-panel/export-csv'),

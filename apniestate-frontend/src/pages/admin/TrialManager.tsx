@@ -64,6 +64,7 @@ function Details({company:c,done}:{company:Company;done:()=>void}){
   const [more,next]=useState(false);
   const [error,warn]=useState("");
   const [reason,note]=useState("");
+  const [customDays,setCustomDays]=useState("");
   const [custom,choose]=useState("");
   const [busy,wait]=useState(false);
   const endpoint=path+"/"+encodeURIComponent(c.id);
@@ -86,18 +87,23 @@ function Details({company:c,done}:{company:Company;done:()=>void}){
     }catch(e){warn(e instanceof Error?e.message:"Unable to save.");}finally{wait(false);}
   }
   const active=c.status==="TRIAL_ACTIVE"||c.status==="ACTIVE"||c.status==="EXPIRING_SOON";
+  const parsedDays=Number.parseInt(customDays,10);
+  const validDays=Number.isInteger(parsedDays)&&parsedDays>=1&&parsedDays<=365;
   return <div className="border-t border-white/10 p-4 space-y-4">
     {(c.trial||c.controlled.length>0)&&<fieldset disabled={busy} className="space-y-3 min-w-0">
       <label className="block">Reason for change
         <input className={field+" block w-full mt-1"} maxLength={400} value={reason} onChange={e=>note(e.target.value)}/>
       </label>
-      {c.trial&&<div className="flex gap-2 flex-wrap">
+      {c.trial&&<div className="flex gap-2 flex-wrap items-center">
         {c.status==="PENDING_TRIAL"?<>
           <button className="admin-btn" onClick={()=>save("APPROVE")}>Approve 15 days</button>
           <button className="admin-btn danger" onClick={()=>save("REJECT")}>Reject</button>
         </>:<>
           {[7,15,30].map(days=><button className="admin-btn" key={days} onClick={()=>save(active?"EXTEND":"REACTIVATE",{days})}>
             {active?"Extend":"Reactivate"} {days} days</button>)}
+          <input type="number" min={1} max={365} placeholder="Custom days" aria-label="Custom trial days" className={field+" w-32"} value={customDays} onChange={e=>setCustomDays(e.target.value)}/>
+          <button className="admin-btn" disabled={!validDays} onClick={()=>save(active?"EXTEND":"REACTIVATE",{days:parsedDays})}>
+            {active?"Extend":"Reactivate"} custom</button>
           <input type="date" aria-label="Custom trial expiry" className={field} value={custom} onChange={e=>choose(e.target.value)}/>
           <button className="admin-btn" disabled={!custom} onClick={()=>save("SET_EXPIRY",{date:custom})}>Set expiry</button>
           {active&&<button className="admin-btn danger" onClick={()=>save("TERMINATE")}>Terminate trial</button>}

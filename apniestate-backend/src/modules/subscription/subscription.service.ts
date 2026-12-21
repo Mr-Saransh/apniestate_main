@@ -323,7 +323,12 @@ export const rejectTrial=(id:string,actor:string,reason:string)=>pendingTrial(id
 
 export async function getAllUsersForAdmin() {
   const users = await prisma.user.findMany({
-    where: { role: "BUILDER" },
+    where: {
+      OR: [
+        { role: "BUILDER" },
+        { memberships: { some: { status: "ACTIVE", roles: { has: "BUILDER" } } } },
+      ],
+    },
     select: {
       id: true,
       name: true,
@@ -335,15 +340,41 @@ export async function getAllUsersForAdmin() {
       profile_completed: true,
       company_id: true,
       created_at: true,
-      company:{select:{subscriptions:{orderBy:[{created_at:"desc"},{id:"desc"}],take:1}}},
+      company: {
+        select: {
+          id: true,
+          name: true,
+          subscriptions: { orderBy: [{ created_at: "desc" }, { id: "desc" }], take: 1 },
+        },
+      },
     },
     orderBy: { created_at: "desc" },
   });
-  return users.map(({company,...u})=>{
-    const current=company?.subscriptions[0];
-    const sub=current&&effectivePlan(current);
-    return {...u,subscription_status:sub?.status||"NONE",
-      latest_subscription:sub?{type:sub.type,status:sub.status,amount:sub.price,
-        starts_at:sub.start_date,expires_at:sub.end_date,payment_id:sub.payment_id}:null};
+  return users.map(({ company, ...u }) => {
+    const current = company?.subscriptions[0];
+    const sub = current && effectivePlan(current);
+    const daysRemaining = sub?.is_demo
+      ? 9999
+      : sub?.is_active
+        ? Math.max(0, Math.ceil((+sub.end_date - Date.now()) / 86400000))
+        : 0;
+    return {
+      ...u,
+      company_name: company?.name || null,
+      subscription_status: sub?.status || "NONE",
+      latest_subscription: sub
+        ? {
+            id: sub.id,
+            type: sub.type,
+            status: sub.status,
+            amount: sub.price,
+            is_demo: sub.is_demo,
+            starts_at: sub.start_date,
+            expires_at: sub.end_date,
+            days_remaining: daysRemaining,
+            payment_id: sub.payment_id,
+          }
+        : null,
+    };
   });
 }
