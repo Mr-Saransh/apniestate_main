@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Logo from '@/components/shared/Logo';
 
-export default function LandingNav() {
+export default function LandingNav({ onOpenDemo }: { onOpenDemo?: () => void }) {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -18,6 +18,7 @@ export default function LandingNav() {
     { label: 'Features', href: '#features' },
     { label: 'Solutions', href: '#solutions' },
     { label: 'Platform', href: '#platform' },
+    { label: 'Pricing', href: '#pricing' },
   ];
 
   return (
@@ -67,11 +68,27 @@ export default function LandingNav() {
           }}>
             {token?"Open workspace":"Log In"}
           </Link>
-          <Link to="/signup" className="ae-btn ae-btn-gold" style={{
-            padding: '10px 24px', fontSize: 14,
-          }}>
-            Book a Demo
-          </Link>
+          {onOpenDemo ? (
+            <button
+              type="button"
+              onClick={onOpenDemo}
+              className="ae-btn ae-btn-gold"
+              style={{
+                padding: '10px 24px',
+                fontSize: 14,
+                border: 'none',
+                cursor: 'pointer',
+              }}
+            >
+              Book a Demo
+            </button>
+          ) : (
+            <Link to="/signup" className="ae-btn ae-btn-gold" style={{
+              padding: '10px 24px', fontSize: 14,
+            }}>
+              Book a Demo
+            </Link>
+          )}
         </div>
 
         {/* Mobile Menu Button */}
@@ -122,9 +139,23 @@ export default function LandingNav() {
             <Link to={token?"/app":"/login"} onClick={() => setMenuOpen(false)} style={{ fontSize: 16, fontWeight: 700, color: '#0F172A', fontFamily: 'var(--ae-font-display)' }}>
               {token?"Open workspace":"Log In"}
             </Link>
-            <Link to="/signup" onClick={() => setMenuOpen(false)} className="ae-btn ae-btn-gold" style={{ textAlign: 'center' }}>
-              Book a Demo
-            </Link>
+            {onOpenDemo ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenDemo();
+                }}
+                className="ae-btn ae-btn-gold"
+                style={{ textAlign: 'center', border: 'none', cursor: 'pointer' }}
+              >
+                Book a Demo
+              </button>
+            ) : (
+              <Link to="/signup" onClick={() => setMenuOpen(false)} className="ae-btn ae-btn-gold" style={{ textAlign: 'center' }}>
+                Book a Demo
+              </Link>
+            )}
           </div>
         </div>
       )}

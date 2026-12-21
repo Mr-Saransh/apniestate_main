@@ -14,7 +14,7 @@ import {
 
 const ERP_MODULES = [
   { icon: BarChart3, label: 'Dashboard', desc: 'Project intelligence, progress tracking, budget overview, weather, and alerts — all in one view.', color: '#2648E7' },
-  { icon: ShoppingCart, label: 'Procurement', desc: 'BOQ → Material Requests → Quotations → Purchase Orders → Received → Inventory. Complete supply chain.', color: '#F59E0B' },
+  { icon: ShoppingCart, label: 'Materials & Vendors', desc: 'Entry-based Materials, Vendors, and Professional SOR Quotations synced directly to site stock and project budgets.', color: '#F59E0B' },
   { icon: Wallet, label: 'Finance', desc: 'Cashbook, Expenses, Invoices, Quotations, Budgets. Money In, Money Out, Balance — full financial visibility.', color: '#10B981' },
   { icon: Users, label: 'Operations', desc: 'Labour attendance, equipment tracking, contractor management, and site operations from one workspace.', color: '#7C3AED' },
   { icon: TrendingUp, label: 'Progress', desc: 'Timeline, Milestones, DPR (Daily Progress Reports), Calendar. Stay on schedule with visual tracking.', color: '#EF4444' },

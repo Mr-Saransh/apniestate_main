@@ -14,8 +14,8 @@ const BENEFITS = [
   },
   {
     icon: TrendingUp,
-    title: 'Faster Procurement',
-    desc: 'Streamline BOQ to PO to delivery. Reduce material procurement time with automated workflows.',
+    title: 'Fast Material & Vendor Tracking',
+    desc: 'Record received materials directly, manage vendor dues, generate SOR quotations, and get instant low stock alerts.',
   },
   {
     icon: ShieldCheck,

@@ -7,8 +7,8 @@ const STEPS = [
     icon: ClipboardList,
     label: 'Planning',
     title: 'Feasibility & Project Setup',
-    desc: 'Define project scope, set budgets, create BOQ, assign teams, and establish milestones — all before the first brick is laid.',
-    capabilities: ['Project Setup', 'Budget Allocation', 'BOQ Creation', 'Team Assignment'],
+    desc: 'Define project scope, set category budgets, build SOR estimates, assign teams, and establish milestones before execution starts.',
+    capabilities: ['Project Setup', 'Budget Allocation', 'SOR Estimates', 'Team Assignment'],
     color: '#2648E7',
   },
   {
@@ -23,10 +23,10 @@ const STEPS = [
   {
     id: 'procure',
     icon: Truck,
-    label: 'Procurement',
+    label: 'Materials',
     title: 'Material & Vendor Management',
-    desc: 'Raise material requirements, compare vendor quotations, issue purchase orders, track deliveries, and manage inventory.',
-    capabilities: ['Material Requests', 'Vendor Quotations', 'Purchase Orders', 'Inventory Tracking'],
+    desc: 'Record material deliveries directly, compare and export SOR quotations, track vendor dues, and monitor live site stock.',
+    capabilities: ['Material Entries', 'Vendor Ledger', 'SOR Quotations', 'Live Stock Alerts'],
     color: '#F59E0B',
   },
   {

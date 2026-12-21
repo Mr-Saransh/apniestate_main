@@ -10,7 +10,7 @@ import { ArrowRight, Play } from 'lucide-react';
   - Strong headline, clear positioning, dual CTAs
   - Floating product data chips for credibility
 */
-export default function HeroSection() {
+export default function HeroSection({ onOpenDemo }: { onOpenDemo?: () => void }) {
   return (
     <section style={{
       position: 'relative',
@@ -199,26 +199,51 @@ export default function HeroSection() {
 
             {/* CTAs */}
             <div className="ae-hero-cta-group" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 24, alignItems: 'center' }}>
-              <Link
-                to="/signup"
-                className="ae-btn ae-btn-primary"
-                style={{
-                  fontSize: 14.5,
-                  padding: '13px 26px',
-                  background: '#2648E7',
-                  color: '#FFFFFF !important',
-                  textDecoration: 'none',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontWeight: 700,
-                  boxShadow: '0 6px 20px rgba(38, 72, 231, 0.35)',
-                }}
-              >
-                <span style={{ color: '#FFFFFF', fontWeight: 700 }}>Book a Demo</span>
-                <ArrowRight size={16} style={{ color: '#FFFFFF' }} />
-              </Link>
-              <button
+              {onOpenDemo ? (
+                <button
+                  type="button"
+                  onClick={onOpenDemo}
+                  className="ae-btn ae-btn-primary"
+                  style={{
+                    fontSize: 14.5,
+                    padding: '13px 26px',
+                    background: '#2648E7',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontWeight: 700,
+                    boxShadow: '0 6px 20px rgba(38, 72, 231, 0.35)',
+                  }}
+                >
+                  <span style={{ color: '#FFFFFF', fontWeight: 700 }}>Book a Demo</span>
+                  <ArrowRight size={16} style={{ color: '#FFFFFF' }} />
+                </button>
+              ) : (
+                <Link
+                  to="/signup"
+                  className="ae-btn ae-btn-primary"
+                  style={{
+                    fontSize: 14.5,
+                    padding: '13px 26px',
+                    background: '#2648E7',
+                    color: '#FFFFFF !important',
+                    textDecoration: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontWeight: 700,
+                    boxShadow: '0 6px 20px rgba(38, 72, 231, 0.35)',
+                  }}
+                >
+                  <span style={{ color: '#FFFFFF', fontWeight: 700 }}>Book a Demo</span>
+                  <ArrowRight size={16} style={{ color: '#FFFFFF' }} />
+                </Link>
+              )}
+              <a
+                href="#pricing"
                 className="ae-btn ae-btn-outline"
                 style={{
                   fontSize: 14.5,
@@ -231,11 +256,12 @@ export default function HeroSection() {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 8,
+                  textDecoration: 'none',
                 }}
               >
                 <Play size={16} style={{ color: '#2648E7' }} />
-                <span>Watch Demo</span>
-              </button>
+                <span>View Pricing</span>
+              </a>
               <InstallApp landing/>
             </div>
 

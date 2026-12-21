@@ -1,23 +1,31 @@
 import { Navigate as BillingRedirect } from "react-router-dom";
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { subscriptionApi } from '@/api/subscription';
 import {
-  CreditCard,
   Gift,
   Check,
   X as CloseIcon,
   AlertTriangle,
   Zap,
   Building2,
-  Users,
-  Shield,
   Layers,
   Sparkles,
-  ArrowRight,
+  Globe,
 } from 'lucide-react';
 import Logo from '@/components/shared/Logo';
+import {
+  COMMERCIAL_PLAN_DEFINITIONS,
+  DURATION_PACKAGES,
+  ONE_TIME_SETUP_COST_INR,
+  SUPPORTED_CURRENCIES,
+  calculatePlanPricing,
+  formatCurrencyFromINR,
+  type CurrencyCode,
+  type DurationOption,
+  type PlanTier,
+} from '@/config/pricing';
 import '@/styles/subscription.css';
 
 declare global {
@@ -26,97 +34,13 @@ declare global {
   }
 }
 
-
-type PlanTier = 'BASIC' | 'PROFESSIONAL' | 'ENTERPRISE';
-type DurationOption = 1 | 4 | 6 | 12;
-
-interface PlanDefinition {
-  id: PlanTier;
-  name: string;
-  badge: string;
-  setupCost: number;
-  monthlyPrice: number;
-  maxProjects: string;
-  hasCrm: boolean;
-  isRecommended: boolean;
-  description: string;
-  features: { text: string; included: boolean; highlight?: boolean }[];
-}
-
-const PLANS: PlanDefinition[] = [
-  {
-    id: 'BASIC',
-    name: 'Basic',
-    badge: '₹1,00,000 Setup',
-    setupCost: 100000,
-    monthlyPrice: 10000,
-    maxProjects: '1 Active Project',
-    hasCrm: false,
-    isRecommended: false,
-    description: 'Essential construction management for single-site builders & individual developers.',
-    features: [
-      { text: '1 Active Project limit', included: true, highlight: true },
-      { text: 'Full Construction Management', included: true },
-      { text: 'BOQ, DPR & Site Attendance', included: true },
-      { text: 'Finance, Expenses & Cashbook', included: true },
-      { text: 'Material Requests & Inventory', included: true },
-      { text: 'CRM Sales & Leads Workspace', included: false },
-    ],
-  },
-  {
-    id: 'PROFESSIONAL',
-    name: 'Professional',
-    badge: '₹1,50,000 Setup',
-    setupCost: 150000,
-    monthlyPrice: 20000,
-    maxProjects: '3 Active Projects',
-    hasCrm: false,
-    isRecommended: false,
-    description: 'Designed for expanding contractors overseeing up to 3 active construction sites.',
-    features: [
-      { text: '3 Active Projects limit', included: true, highlight: true },
-      { text: 'Full Construction Management', included: true },
-      { text: 'BOQ, DPR & Site Attendance', included: true },
-      { text: 'Finance, Expenses & Cashbook', included: true },
-      { text: 'Material Requests & Inventory', included: true },
-      { text: 'Multi-site Supervision', included: true },
-      { text: 'CRM Sales & Leads Workspace', included: false },
-    ],
-  },
-  {
-    id: 'ENTERPRISE',
-    name: 'Enterprise',
-    badge: '₹2,00,000 Setup',
-    setupCost: 200000,
-    monthlyPrice: 40000,
-    maxProjects: 'Unlimited Projects',
-    hasCrm: true,
-    isRecommended: true,
-    description: 'Complete Construction ERP + CRM suite for established real estate companies.',
-    features: [
-      { text: 'Unlimited Active Projects (∞)', included: true, highlight: true },
-      { text: 'Full Construction Management', included: true },
-      { text: 'Full CRM Suite Included', included: true, highlight: true },
-      { text: 'Leads, Pipeline, Followups & Deals', included: true },
-      { text: 'BOQ, DPR, Finance & Inventory', included: true },
-      { text: 'Priority 24/7 Dedicated Support', included: true },
-    ],
-  },
-];
-
-const DURATION_PACKAGES: Record<DurationOption, { discountRate: number; label: string; badge?: string }> = {
-  1: { discountRate: 0, label: '1 Month' },
-  4: { discountRate: 0.10, label: '4 Months', badge: '10% OFF' },
-  6: { discountRate: 0.20, label: '6 Months', badge: '20% OFF' },
-  12: { discountRate: 0.35, label: '12 Months', badge: '35% OFF • Best Value' },
-};
-
 export default function SubscriptionPage() {
   const navigate = useNavigate();
   const { user, setAuthSession, updateUser, logout } = useAuth();
 
   const [selectedPlan, setSelectedPlan] = useState<PlanTier>('ENTERPRISE');
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(4);
+  const [currency, setCurrency] = useState<CurrencyCode>('INR');
   const [paying, setPaying] = useState(false);
   const [requestingTrial, setRequestingTrial] = useState(false);
   const [error, setError] = useState('');
@@ -133,30 +57,13 @@ export default function SubscriptionPage() {
   }
 
   if (!user || !["ADMIN","BUILDER"].includes(user.role)) return <BillingRedirect to="/app" replace />;
-  const formatINR = (amount: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-  };
+  const formatAmount = (amountInINR: number) => formatCurrencyFromINR(amountInINR, currency);
 
-  const getPlanCalculation = (plan: PlanDefinition, duration: DurationOption) => {
-    const pkg = DURATION_PACKAGES[duration];
-    const grossSubscription = plan.monthlyPrice * duration;
-    const discountAmount = Math.round(grossSubscription * pkg.discountRate);
-    const subscriptionAmount = grossSubscription - discountAmount;
-    const setupCost = plan.setupCost;
-    const totalToday = setupCost + subscriptionAmount;
-
+  const getPlanCalculation = (plan: (typeof COMMERCIAL_PLAN_DEFINITIONS)[number], duration: DurationOption) => {
+    const calc = calculatePlanPricing(plan, duration);
     return {
-      grossSubscription,
-      discountRate: pkg.discountRate,
-      discountPercent: Math.round(pkg.discountRate * 100),
-      discountAmount,
-      subscriptionAmount,
-      setupCost,
-      totalToday,
+      ...calc,
+      totalToday: calc.totalInitial,
     };
   };
 
@@ -195,7 +102,7 @@ export default function SubscriptionPage() {
       }
 
       const order = orderRes.data;
-      const targetPlan = PLANS.find((p) => p.id === planId)!;
+      const targetPlan = COMMERCIAL_PLAN_DEFINITIONS.find((p) => p.id === planId)!;
 
       // 2. Open Razorpay Checkout
       const options = {
@@ -295,10 +202,28 @@ export default function SubscriptionPage() {
             Transparent pricing: One-time setup cost with flexible monthly subscription packages.
           </p>
 
-          {/* Setup Cost Callout Banner */}
-          <div className="mt-4 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#2648E7]/20 border border-[#2648E7]/40 text-xs font-semibold text-blue-200">
-            <Zap size={14} className="text-[#FCC300]" />
-            <span>Setup cost is a one-time onboarding fee — subsequent renewals only pay the monthly subscription!</span>
+          {/* Setup Cost & Currency Selector */}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#2648E7]/20 border border-[#2648E7]/40 text-xs font-semibold text-blue-200">
+              <Zap size={14} className="text-[#FCC300]" />
+              <span>One-Time Setup Cost: {formatAmount(ONE_TIME_SETUP_COST_INR)} — renewals only pay the monthly plan!</span>
+            </div>
+
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-xs font-semibold text-white">
+              <Globe size={14} className="text-[#FCC300]" />
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                aria-label="Select display currency"
+                className="bg-transparent text-white text-xs font-bold outline-none cursor-pointer"
+              >
+                {SUPPORTED_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code} className="text-slate-900 bg-white">
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           {/* Duration Selector Switcher */}
@@ -341,7 +266,7 @@ export default function SubscriptionPage() {
 
         {/* 3 Commercial Plan Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-stretch mb-12">
-          {PLANS.map((plan) => {
+          {COMMERCIAL_PLAN_DEFINITIONS.map((plan) => {
             const calc = getPlanCalculation(plan, selectedDuration);
             const isSelected = selectedPlan === plan.id;
 
@@ -393,13 +318,13 @@ export default function SubscriptionPage() {
                   {/* Setup Cost Row */}
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-slate-400">Setup Cost (One-Time)</span>
-                    <span className="font-bold text-white">{formatINR(calc.setupCost)}</span>
+                    <span className="font-bold text-white">{formatAmount(calc.setupCost)}</span>
                   </div>
 
                   {/* Monthly Fee Base */}
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-slate-400">Monthly Plan Rate</span>
-                    <span className="font-bold text-slate-200">{formatINR(plan.monthlyPrice)} / mo</span>
+                    <span className="font-bold text-slate-200">{formatAmount(plan.monthlyPrice)} / mo</span>
                   </div>
 
                   {/* Subscription Subtotal */}
@@ -408,10 +333,10 @@ export default function SubscriptionPage() {
                     <div className="text-right">
                       {calc.discountAmount > 0 && (
                         <span className="text-[11px] text-slate-500 line-through mr-1.5">
-                          {formatINR(calc.grossSubscription)}
+                          {formatAmount(calc.grossSubscription)}
                         </span>
                       )}
-                      <span className="font-bold text-emerald-400">{formatINR(calc.subscriptionAmount)}</span>
+                      <span className="font-bold text-emerald-400">{formatAmount(calc.subscriptionAmount)}</span>
                     </div>
                   </div>
 
@@ -419,7 +344,7 @@ export default function SubscriptionPage() {
                   {calc.discountPercent > 0 && (
                     <div className="flex justify-between items-center text-[11px] text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-1 rounded-lg">
                       <span>Package Discount ({calc.discountPercent}%)</span>
-                      <span>Save {formatINR(calc.discountAmount)}</span>
+                      <span>Save {formatAmount(calc.discountAmount)}</span>
                     </div>
                   )}
 
@@ -432,7 +357,7 @@ export default function SubscriptionPage() {
                     </div>
                     <div className="text-right">
                       <span className="text-2xl sm:text-3xl font-black text-white">
-                        {formatINR(calc.totalToday)}
+                        {formatAmount(calc.totalToday)}
                       </span>
                     </div>
                   </div>
@@ -492,7 +417,7 @@ export default function SubscriptionPage() {
                   ) : (
                     <>
                       <Zap size={16} />
-                      <span>Get Started for {formatINR(calc.totalToday)}</span>
+                      <span>Get Started for {formatAmount(calc.totalToday)}</span>
                     </>
                   )}
                 </button>
@@ -502,8 +427,15 @@ export default function SubscriptionPage() {
         </div>
 
         {/* Informative Note on Recurring Renewals */}
-        <div className="max-w-2xl mx-auto mb-10 text-center p-4 rounded-2xl bg-white/[0.03] border border-white/10 text-xs text-slate-400">
-          💡 <strong>Transparent Billing:</strong> Setup cost is a one-time onboarding investment. Subsequent renewals will only charge the monthly subscription package with duration discounts applied.
+        <div className="max-w-2xl mx-auto mb-10 text-center p-4 rounded-2xl bg-white/[0.03] border border-white/10 text-xs text-slate-400 space-y-1">
+          <p>
+            <strong>Transparent Billing:</strong> Setup cost ({formatAmount(ONE_TIME_SETUP_COST_INR)}) is a one-time onboarding investment. Subsequent renewals only charge the monthly subscription package with duration discounts applied.
+          </p>
+          {currency !== 'INR' && (
+            <p className="text-blue-300">
+              Showing approximate prices in {currency}. Razorpay online checkout settles in INR.
+            </p>
+          )}
         </div>
 
         {user.subscription_status === 'NONE' && (

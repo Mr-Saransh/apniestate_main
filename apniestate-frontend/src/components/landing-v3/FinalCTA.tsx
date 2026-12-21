@@ -8,7 +8,7 @@ import { ArrowRight, Phone } from 'lucide-react';
   with a rich navy gradient overlay, gold primary CTA, and white secondary CTA button.
 */
 
-export default function FinalCTA() {
+export default function FinalCTA({ onOpenDemo }: { onOpenDemo?: () => void }) {
   return (
     <section className="ae-section" style={{ background: '#FFFFFF', padding: '48px 0' }}>
       <div className="ae-container">
@@ -77,24 +77,47 @@ export default function FinalCTA() {
                 margin: '0 auto', width: '100%',
               }}>
                 {/* Gold Primary CTA */}
-                <Link
-                  to="/signup"
-                  className="ae-btn ae-btn-gold"
-                  style={{
-                    fontSize: 16,
-                    padding: '14px 32px',
-                    textDecoration: 'none',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    fontWeight: 700,
-                    color: '#0B132B',
-                  }}
-                >
-                  <span>Book a Demo</span>
-                  <ArrowRight size={18} />
-                </Link>
+                {onOpenDemo ? (
+                  <button
+                    type="button"
+                    onClick={onOpenDemo}
+                    className="ae-btn ae-btn-gold"
+                    style={{
+                      fontSize: 16,
+                      padding: '14px 32px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      fontWeight: 700,
+                      color: '#0B132B',
+                    }}
+                  >
+                    <span>Book a Demo</span>
+                    <ArrowRight size={18} />
+                  </button>
+                ) : (
+                  <Link
+                    to="/signup"
+                    className="ae-btn ae-btn-gold"
+                    style={{
+                      fontSize: 16,
+                      padding: '14px 32px',
+                      textDecoration: 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      fontWeight: 700,
+                      color: '#0B132B',
+                    }}
+                  >
+                    <span>Book a Demo</span>
+                    <ArrowRight size={18} />
+                  </Link>
+                )}
 
                 {/* White Outline Secondary CTA */}
                 <a

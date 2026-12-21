@@ -3,8 +3,17 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { subscriptionApi } from '@/api/subscription';
-import { AlertCircle, CreditCard, RefreshCw, AlertTriangle, Check, Zap } from 'lucide-react';
+import { CreditCard, RefreshCw, AlertTriangle, Check, Globe } from 'lucide-react';
 import Logo from '@/components/shared/Logo';
+import {
+  COMMERCIAL_PLAN_DEFINITIONS,
+  DURATION_PACKAGES,
+  SUPPORTED_CURRENCIES,
+  formatCurrencyFromINR,
+  type CurrencyCode,
+  type DurationOption,
+  type PlanTier,
+} from '@/config/pricing';
 import '@/styles/subscription.css';
 
 declare global {
@@ -13,45 +22,23 @@ declare global {
   }
 }
 
-
-type PlanTier = 'BASIC' | 'PROFESSIONAL' | 'ENTERPRISE';
-type DurationOption = 1 | 4 | 6 | 12;
-
-const PLANS = [
-  { id: 'BASIC' as PlanTier, name: 'Basic (₹10K/mo)', monthlyPrice: 10000, desc: '1 Active Project' },
-  { id: 'PROFESSIONAL' as PlanTier, name: 'Professional (₹20K/mo)', monthlyPrice: 20000, desc: '3 Active Projects' },
-  { id: 'ENTERPRISE' as PlanTier, name: 'Enterprise (₹40K/mo)', monthlyPrice: 40000, desc: 'Unlimited Projects + CRM' },
-];
-
-const DURATION_DISCOUNTS: Record<DurationOption, { rate: number; label: string; badge?: string }> = {
-  1: { rate: 0, label: '1 Mo' },
-  4: { rate: 0.10, label: '4 Mo', badge: '10% OFF' },
-  6: { rate: 0.20, label: '6 Mo', badge: '20% OFF' },
-  12: { rate: 0.35, label: '12 Mo', badge: '35% OFF' },
-};
-
 export default function RenewSubscriptionPage() {
   const navigate = useNavigate();
   const { user, logout, updateUser } = useAuth();
   const [selectedPlan, setSelectedPlan] = useState<PlanTier>('ENTERPRISE');
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(4);
+  const [currency, setCurrency] = useState<CurrencyCode>('INR');
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState('');
 
-  const currentPlan = PLANS.find((p) => p.id === selectedPlan) || PLANS[2];
-  const discountInfo = DURATION_DISCOUNTS[selectedDuration];
+  const currentPlan = COMMERCIAL_PLAN_DEFINITIONS.find((p) => p.id === selectedPlan) || COMMERCIAL_PLAN_DEFINITIONS[2];
+  const discountInfo = DURATION_PACKAGES[selectedDuration];
   const grossAmount = currentPlan.monthlyPrice * selectedDuration;
-  const discountAmount = Math.round(grossAmount * discountInfo.rate);
+  const discountAmount = Math.round(grossAmount * discountInfo.discountRate);
   const totalPrice = grossAmount - discountAmount;
 
   if (!user || !["ADMIN","BUILDER"].includes(user.role)) return <BillingRedirect to="/app" replace />;
-  const formatINR = (amount: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-  };
+  const formatAmount = (amountInINR: number) => formatCurrencyFromINR(amountInINR, currency);
 
   const loadRazorpayScript = (): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -172,9 +159,28 @@ export default function RenewSubscriptionPage() {
           </div>
         )}
 
+        {/* Currency Selector */}
+        <div className="mb-4 flex justify-center">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs text-white">
+            <Globe size={13} className="text-[#FCC300]" />
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+              aria-label="Select display currency"
+              className="bg-transparent text-white text-xs font-bold outline-none cursor-pointer"
+            >
+              {SUPPORTED_CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code} className="text-slate-900 bg-white">
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
         {/* Plan Selector Grid */}
         <div className="grid grid-cols-3 gap-2.5 mb-6">
-          {PLANS.map((p) => (
+          {COMMERCIAL_PLAN_DEFINITIONS.map((p) => (
             <button
               key={p.id}
               type="button"
@@ -185,8 +191,10 @@ export default function RenewSubscriptionPage() {
                   : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
               }`}
             >
-              <div className="text-xs font-bold truncate">{p.name}</div>
-              <div className="text-[10px] text-slate-400 truncate mt-0.5">{p.desc}</div>
+              <div className="text-xs font-bold truncate">
+                {p.name} ({formatAmount(p.monthlyPrice)}/mo)
+              </div>
+              <div className="text-[10px] text-slate-400 truncate mt-0.5">{p.maxProjects}</div>
             </button>
           ))}
         </div>
@@ -194,7 +202,7 @@ export default function RenewSubscriptionPage() {
         {/* Duration selector */}
         <div className="flex items-center justify-center gap-1.5 p-1.5 rounded-2xl bg-black/20 border border-white/10 mb-6">
           {([1, 4, 6, 12] as DurationOption[]).map((dur) => {
-            const d = DURATION_DISCOUNTS[dur];
+            const d = DURATION_PACKAGES[dur];
             const isSelected = selectedDuration === dur;
             return (
               <button
@@ -207,10 +215,10 @@ export default function RenewSubscriptionPage() {
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <span>{d.label}</span>
-                {d.badge && (
+                <span>{d.shortLabel}</span>
+                {d.discountRate > 0 && (
                   <span className="text-[9px] font-black uppercase text-[#FCC300]">
-                    {d.badge}
+                    {Math.round(d.discountRate * 100)}% OFF
                   </span>
                 )}
               </button>
@@ -222,25 +230,30 @@ export default function RenewSubscriptionPage() {
         <div className="p-4 rounded-2xl bg-black/30 border border-white/10 mb-6 space-y-2">
           <div className="flex justify-between items-center text-xs text-slate-400">
             <span>Setup Fee</span>
-            <span className="text-emerald-400 font-bold uppercase tracking-wider">₹0 (Waived)</span>
+            <span className="text-emerald-400 font-bold uppercase tracking-wider">{formatAmount(0)} (Waived)</span>
           </div>
 
           <div className="flex justify-between items-center text-xs text-slate-400">
-            <span>Subscription ({selectedDuration} Mo @ {formatINR(currentPlan.monthlyPrice)}/mo)</span>
-            <span className="text-white font-medium">{formatINR(grossAmount)}</span>
+            <span>Subscription ({selectedDuration} Mo @ {formatAmount(currentPlan.monthlyPrice)}/mo)</span>
+            <span className="text-white font-medium">{formatAmount(grossAmount)}</span>
           </div>
 
           {discountAmount > 0 && (
             <div className="flex justify-between items-center text-xs text-emerald-400 font-semibold bg-emerald-500/10 px-2.5 py-1 rounded-lg">
-              <span>Duration Package Discount ({Math.round(discountInfo.rate * 100)}%)</span>
-              <span>- {formatINR(discountAmount)}</span>
+              <span>Duration Package Discount ({Math.round(discountInfo.discountRate * 100)}%)</span>
+              <span>- {formatAmount(discountAmount)}</span>
             </div>
           )}
 
           <div className="pt-2 border-t border-white/10 flex justify-between items-baseline">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-300">Total Renewal Fee</span>
-            <span className="text-3xl font-black text-white">{formatINR(totalPrice)}</span>
+            <span className="text-3xl font-black text-white">{formatAmount(totalPrice)}</span>
           </div>
+          {currency !== 'INR' && (
+            <p className="text-[10px] text-blue-300 text-right">
+              Converted display estimate; Razorpay checkout settles in INR.
+            </p>
+          )}
         </div>
 
         <button
@@ -256,7 +269,7 @@ export default function RenewSubscriptionPage() {
           ) : (
             <span className="flex items-center gap-2">
               <CreditCard size={18} />
-              Renew Subscription for {formatINR(totalPrice)}
+              Renew Subscription for {formatAmount(totalPrice)}
             </span>
           )}
         </button>

@@ -226,7 +226,7 @@ export default function ProfilePage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-white/10">
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
-                <span>Construction ERP (BOQ, DPR, Workers, Attendance)</span>
+                <span>Construction ERP (DPR, Materials, Finance, Workforce)</span>
               </div>
               <div className="flex items-center gap-2 text-xs">
                 {entitlements.has_crm ? (
@@ -237,7 +237,7 @@ export default function ProfilePage() {
                 ) : (
                   <>
                     <Lock size={14} className="text-[#FCC300] shrink-0" />
-                    <span className="text-slate-400">CRM Workspace Locked (Requires ₹1,00,000 Plan)</span>
+                    <span className="text-slate-400">CRM Workspace Locked (Requires Enterprise Plan)</span>
                   </>
                 )}
               </div>

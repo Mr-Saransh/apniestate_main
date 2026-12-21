@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
@@ -205,22 +204,26 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     // ═══════════════════════════════════════════════════════════
     // 4. INVENTORY LOW STOCK ALERTS (Procurement tracking removed)
     // ═══════════════════════════════════════════════════════════
-    const allInventory = await prisma.inventoryItem.findMany({
-      where: { site_id: { in: siteIds } },
-      include: {
-        material: { select: { name: true, unit: true, reorder_level: true } },
-        site: { select: { name: true } },
-      },
-    });
+    const allInventory = siteIds.length > 0
+      ? await prisma.inventoryItem.findMany({
+          where: { site_id: { in: siteIds } },
+          include: {
+            material: { select: { name: true, unit: true, reorder_level: true } },
+            site: { select: { name: true } },
+          },
+        })
+      : [];
     const lowStockItems = allInventory.filter((item) => item.quantity <= item.min_quantity);
 
     // ═══════════════════════════════════════════════════════════
     // 5. WORKFORCE / OPERATIONS
     // ═══════════════════════════════════════════════════════════
-    const todayLabourLogs = await prisma.labourLog.findMany({
-      where: { site_id: { in: siteIds }, date: { gte: today, lt: tomorrow } },
-      include: { category: true },
-    });
+    const todayLabourLogs = siteIds.length > 0
+      ? await prisma.labourLog.findMany({
+          where: { site_id: { in: siteIds }, date: { gte: today, lt: tomorrow } },
+          include: { category: true },
+        })
+      : [];
     let todayLabourCount = 0;
     let todayLabourCost = 0;
     for (const log of todayLabourLogs) {
@@ -234,13 +237,17 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       }
     }
 
-    const todayDprCount = await prisma.dailyReport.count({
-      where: { site_id: { in: siteIds }, report_date: { gte: today, lt: tomorrow } },
-    });
+    const todayDprCount = siteIds.length > 0
+      ? await prisma.dailyReport.count({
+          where: { site_id: { in: siteIds }, report_date: { gte: today, lt: tomorrow } },
+        })
+      : 0;
     const activeSites = project.sites.filter((s) => s.status === "IN_PROGRESS");
-    const equipmentRunning = await prisma.equipment.count({
-      where: { site_id: { in: siteIds }, status: "IN_USE" },
-    });
+    const equipmentRunning = siteIds.length > 0
+      ? await prisma.equipment.count({
+          where: { site_id: { in: siteIds }, status: "IN_USE" },
+        })
+      : 0;
 
     // ═══════════════════════════════════════════════════════════
     // 6. HEALTH SCORES (Deterministic, rule-based)
@@ -256,6 +263,23 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     if (pendingPaymentExposure > 200000 || unpaidInvoices.length > 5) {
       financeScore = Math.max(30, financeScore - 15);
     }
+
+    // Schedule Score
+    let scheduleScore = 100;
+    if (overdueMilestones.length > 0) {
+      scheduleScore = Math.max(30, 80 - overdueMilestones.length * 20);
+    } else {
+      const nextMilestone = milestones.find((m) => m.status !== "COMPLETED");
+      if (nextMilestone) {
+        const daysToNext = Math.ceil((new Date(nextMilestone.target_date).getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+        if (daysToNext <= 3 && daysToNext >= 0) scheduleScore = 78;
+      }
+    }
+
+    // Operations Score
+    let opsScore = 100;
+    if (todayLabourCount === 0) opsScore = 65;
+    else if (todayDprCount < activeSites.length && activeSites.length > 0) opsScore = 80;
 
     const compositeScore = Math.round(
       financeScore * 0.35 + scheduleScore * 0.35 + opsScore * 0.3
@@ -404,8 +428,8 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       insights.push({
         type: "LOW_STOCK",
         severity: "warning",
-        title: `${item.material.name} low stock at ${item.site.name}`,
-        detail: `Current: ${item.quantity} ${item.material.unit}, Min: ${item.min_quantity} ${item.material.unit}`,
+        title: `${item.material?.name || "Material"} low stock at ${item.site?.name || "Site"}`,
+        detail: `Current: ${item.quantity} ${item.material?.unit || "units"}, Min: ${item.min_quantity} ${item.material?.unit || "units"}`,
         action: "Add stock entry in Materials",
       });
     }
@@ -435,7 +459,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     // ═══════════════════════════════════════════════════════════
     // 10. EXISTING SUGGESTIONS
     // ═══════════════════════════════════════════════════════════
-    let suggestions = [];
+    let suggestions: any[] = [];
     try {
       suggestions = await prisma.intelligenceSuggestion.findMany({
         where: { project_id: projectId, status: "SUGGESTED" },
@@ -482,11 +506,11 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       procurement: {
         delayedPOs: [],
         lowStockItems: lowStockItems.slice(0, 10).map((item) => ({
-          material: item.material.name,
-          unit: item.material.unit,
+          material: item.material?.name || "Material",
+          unit: item.material?.unit || "units",
           current: item.quantity,
           minimum: item.min_quantity,
-          site: item.site.name,
+          site: item.site?.name || "Site",
         })),
         pendingRequests: 0,
       },

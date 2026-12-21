@@ -192,7 +192,7 @@ async function run() {
       return Response.json({...issued,amount_paid:issued.amount,status:"paid"});
     };
     const orderResult = await call("subscription/renew","GET",a,null,null,"?plan_id=ENTERPRISE&duration_months=4");
-    check("server renewal amount",orderResult.data?.amount===14400000);
+    check("server renewal amount",orderResult.data?.amount===6480000);
     const input={razorpay_order_id:issued.id,razorpay_payment_id:"pay_fixture",plan_id:"ENTERPRISE",duration_months:4,razorpay_signature:require("node:crypto").createHmac("sha256",process.env.RAZORPAY_KEY_SECRET).update(issued.id+"|pay_fixture").digest("hex")};
     const renew=(who,patch={})=>post("subscription/renew",who,{...input,...patch});
     check("wrong owner",(await renew(b)).status===400);

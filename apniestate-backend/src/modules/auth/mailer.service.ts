@@ -12,6 +12,7 @@ export interface EmailAttachment {
 
 export interface EmailDispatchOptions {
   to: string;
+  replyTo?: string;
   subject: string;
   html: string;
   fromName?: string;
@@ -185,6 +186,7 @@ export async function dispatchEmail(options: EmailDispatchOptions): Promise<Emai
     const mailOptions = {
       from: `"${options.fromName || "Apniestate"}" <${cfg.user}>`,
       to: normalizedTo,
+      ...(options.replyTo ? { replyTo: options.replyTo } : {}),
       subject: options.subject,
       html: options.html,
       attachments: options.attachments?.map((att) => ({

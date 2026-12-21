@@ -61,6 +61,9 @@ export default function Footer() {
               <a href="#platform" style={{ color: '#94A3B8', transition: 'color 0.2s' }}
                 onMouseEnter={e => (e.currentTarget.style.color = '#fff')}
                 onMouseLeave={e => (e.currentTarget.style.color = '#94A3B8')}>Platform</a>
+              <a href="#pricing" style={{ color: '#94A3B8', transition: 'color 0.2s' }}
+                onMouseEnter={e => (e.currentTarget.style.color = '#fff')}
+                onMouseLeave={e => (e.currentTarget.style.color = '#94A3B8')}>Pricing</a>
             </div>
           </div>
 
