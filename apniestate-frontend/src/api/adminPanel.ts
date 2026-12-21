@@ -17,21 +17,28 @@ class AdminApiClient {
     options: RequestInit = {}
   ): Promise<AdminApiResponse<T>> {
     const token = this.getToken();
+    const isLogin = endpoint.startsWith('/admin-panel/login');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      'Accept': 'application/json',
       ...((options.headers as Record<string, string>) || {}),
     };
 
-    if (token) {
+    if (token && !isLogin) {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const response = await fetch(`${API_BASE}${endpoint}`, {
-      ...options,
-      headers,
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}${endpoint}`, {
+        ...options,
+        headers,
+      });
+    } catch {
+      throw new Error('Unable to reach server. Please check your connection or API URL.');
+    }
 
-    if (response.headers.get('content-type')?.includes('text/csv')) {
+    if (response.ok && response.headers.get('content-type')?.includes('text/csv')) {
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -42,9 +49,21 @@ class AdminApiClient {
       return { success: true } as AdminApiResponse<T>;
     }
 
-    const json = await response.json();
+    const rawText = await response.text();
+    let json: AdminApiResponse<T> = { success: response.ok };
+    if (rawText) {
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Server returned invalid response (HTTP ${response.status})`);
+      }
+    }
     if (!response.ok) {
-      throw new Error(json.error?.message || 'Request failed');
+      throw new Error(
+        json.error?.message ||
+          json.message ||
+          (response.status === 401 ? 'Unauthorized' : `Request failed (HTTP ${response.status})`)
+      );
     }
     return json;
   }
