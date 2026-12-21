@@ -234,7 +234,7 @@ const masterQA: QuickAction[] = [
   { label: 'Approvals', icon: CheckCircle, path: '/approvals', color: '#FCC300', bg: 'rgba(252, 195, 0, 0.1)' },
   { label: 'New Project', icon: FolderKanban, path: '/projects?create=true', color: '#0891B2', bg: 'rgba(8, 145, 178, 0.1)' },
   { label: 'Attendance', icon: UserCheck, path: '/attendance', color: '#2648E7', bg: 'rgba(38, 72, 231, 0.1)' },
-  { label: 'DPR', icon: ClipboardCheck, path: '/progress?tab=timeline', color: '#16A34A', bg: 'rgba(22, 163, 74, 0.1)' },
+  { label: 'DPR', icon: ClipboardCheck, path: '/dpr', color: '#16A34A', bg: 'rgba(22, 163, 74, 0.1)' },
 ];
 
 export function getQuickActionsConfig(role: string): QuickAction[] {

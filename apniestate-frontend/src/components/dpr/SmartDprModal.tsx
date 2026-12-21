@@ -19,6 +19,7 @@ import {
   Calendar,
   Building,
 } from 'lucide-react';
+import { apiClient } from '@/api/client';
 import {
   dprApi,
   type CreateDprData,
@@ -315,6 +316,7 @@ export default function SmartDprModal({
   const [siteInventory, setSiteInventory] = useState<SiteInventoryItem[]>([]);
   const [loadingInventory, setLoadingInventory] = useState(false);
   const [inventorySearch, setInventorySearch] = useState('');
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [consumedMaterials, setConsumedMaterials] = useState<ConsumedMaterialItem[]>([]);
   const [unmatchedMaterials, setUnmatchedMaterials] = useState<UnmatchedMaterialItem[]>([]);
 
@@ -383,34 +385,40 @@ export default function SmartDprModal({
       return;
     }
 
+    let cancelled = false;
+
     async function fetchInventory() {
       setLoadingInventory(true);
+      setInventoryError(null);
       try {
-        const token = localStorage.getItem('access_token');
-        const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
-        const res = await fetch(`${baseUrl}/inventory?site_id=${formSiteId}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        const data = await res.json();
-        if (data.success && Array.isArray(data.data)) {
-          const items: SiteInventoryItem[] = data.data.map((inv: any) => ({
-            id: inv.id,
-            material_id: inv.material_id,
-            name: inv.material?.name || 'Unnamed Material',
-            category: inv.material?.category,
-            unit: inv.material?.unit || 'units',
-            quantity: inv.quantity || 0,
-          }));
-          setSiteInventory(items);
-        }
-      } catch (err) {
+        const res = await dprApi.getSiteInventory(formSiteId);
+        if (cancelled) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        const items: SiteInventoryItem[] = rows.map((inv: any) => ({
+          id: inv.id,
+          material_id: inv.material_id,
+          name: inv.name || inv.material?.name || 'Unnamed Material',
+          category: inv.category || inv.material?.category || '',
+          unit: inv.unit || inv.material?.unit || 'units',
+          quantity: Number(inv.quantity ?? inv.availableStock ?? 0),
+        }));
+        setSiteInventory(items);
+      } catch (err: any) {
+        if (cancelled) return;
         console.error('Failed to load site inventory:', err);
+        setSiteInventory([]);
+        setInventoryError(err?.message || 'Failed to load site stock items');
       } finally {
-        setLoadingInventory(false);
+        if (!cancelled) {
+          setLoadingInventory(false);
+        }
       }
     }
 
     fetchInventory();
+    return () => {
+      cancelled = true;
+    };
   }, [formSiteId]);
 
   // Initialize SpeechRecognition on mount
@@ -659,19 +667,13 @@ export default function SmartDprModal({
 
     try {
       setIsUploadingPhoto(true);
-      const token = localStorage.getItem('access_token');
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
       const uploadPromises = Array.from(files).map(async (file) => {
         const formData = new FormData();
         formData.append('file', file);
-        const res = await fetch(`${baseUrl}/cloudinary/upload`, {
-          method: 'POST',
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-          body: formData,
-        });
-        const data = await res.json();
-        return data.success && data.result?.secure_url ? (data.result.secure_url as string) : null;
+        const res: any = await apiClient.upload('/cloudinary/upload', formData);
+        const url = res?.result?.secure_url || res?.data?.secure_url;
+        return res?.success && url ? (url as string) : null;
       });
 
       const uploadedUrls = (await Promise.all(uploadPromises)).filter(Boolean) as string[];
@@ -765,14 +767,25 @@ export default function SmartDprModal({
     }
   };
 
-  // Filter site inventory (exclude items already in consumed list)
+  // Filter & sort site inventory (exclude items already in consumed list; in-stock first)
+  const normalizedInventoryQuery = inventorySearch.trim().toLowerCase();
   const consumedMaterialIds = new Set(consumedMaterials.map((c) => c.material_id));
-  const availableInventoryItems = siteInventory.filter((item) => {
-    const matchesSearch =
-      item.name.toLowerCase().includes(inventorySearch.toLowerCase()) ||
-      (item.category && item.category.toLowerCase().includes(inventorySearch.toLowerCase()));
-    return matchesSearch && !consumedMaterialIds.has(item.material_id);
-  });
+  const availableInventoryItems = siteInventory
+    .filter((item) => {
+      if (consumedMaterialIds.has(item.material_id)) return false;
+      if (!normalizedInventoryQuery) return true;
+      return (
+        item.name.toLowerCase().includes(normalizedInventoryQuery) ||
+        Boolean(item.category && item.category.toLowerCase().includes(normalizedInventoryQuery)) ||
+        item.unit.toLowerCase().includes(normalizedInventoryQuery)
+      );
+    })
+    .sort((a, b) => {
+      const aInStock = a.quantity > 0 ? 1 : 0;
+      const bInStock = b.quantity > 0 ? 1 : 0;
+      if (aInStock !== bInStock) return bInStock - aInStock;
+      return a.name.localeCompare(b.name);
+    });
 
   const approvedCount = consumedMaterials.filter((c) => c.is_approved && c.quantity > 0).length;
 
@@ -821,11 +834,15 @@ export default function SmartDprModal({
                   onChange={(e) => setFormSiteId(e.target.value)}
                   className="w-full px-3 py-1.5 bg-gray-50/80 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-[#2648E7] focus:bg-white transition-all appearance-none cursor-pointer"
                 >
-                  {sites.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
+                  {sites.length === 0 ? (
+                    <option value="">No sites available</option>
+                  ) : (
+                    sites.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <ChevronDown size={14} className="absolute right-3 top-2.5 text-gray-400 pointer-events-none" />
               </div>
@@ -1331,28 +1348,42 @@ export default function SmartDprModal({
                     <div className="py-6 flex items-center justify-center gap-2 text-xs text-gray-400">
                       <Loader2 size={14} className="animate-spin text-[#2648E7]" /> Loading site materials...
                     </div>
+                  ) : inventoryError ? (
+                    <div className="py-4 px-3 text-center text-xs text-red-600 bg-red-50 rounded-xl border border-red-200">
+                      {inventoryError}
+                    </div>
                   ) : availableInventoryItems.length === 0 ? (
                     <div className="py-4 text-center text-xs text-gray-400 bg-white rounded-xl border border-dashed border-gray-200">
-                      {inventorySearch ? 'No matching materials found.' : 'All site inventory items selected.'}
+                      {siteInventory.length === 0
+                        ? 'No inventory items found for this site.'
+                        : inventorySearch.trim()
+                        ? 'No matching materials found.'
+                        : 'All site inventory items selected.'}
                     </div>
                   ) : (
                     <div className="space-y-1">
                       {availableInventoryItems.map((item) => (
                         <div
                           key={item.id}
-                          className="p-2 bg-white rounded-xl border border-gray-100 flex items-center justify-between hover:border-gray-200 transition-colors"
+                          className="p-2 bg-white rounded-xl border border-gray-100 flex items-center justify-between gap-2 hover:border-gray-200 transition-colors"
                         >
-                          <div>
-                            <p className="text-xs font-bold text-gray-800 leading-tight">{item.name}</p>
-                            <p className="text-[10px] text-gray-400">
-                              Available: <span className="font-semibold text-gray-600">{item.quantity} {item.unit}</span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-gray-800 leading-tight truncate">{item.name}</p>
+                            <p className="text-[10px] text-gray-500 flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                In Stock:{' '}
+                                <span className={`font-semibold ${item.quantity > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                  {item.quantity} {item.unit}
+                                </span>
+                              </span>
+                              {item.category && <span className="text-gray-400">· {item.category}</span>}
                             </p>
                           </div>
 
                           <button
                             type="button"
                             onClick={() => handleAddFromInventory(item)}
-                            className="px-2.5 py-1 bg-gray-50 hover:bg-indigo-50 border border-gray-200 hover:border-indigo-300 text-gray-700 hover:text-[#2648E7] text-[10px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
+                            className="px-2.5 py-1 bg-gray-50 hover:bg-indigo-50 border border-gray-200 hover:border-indigo-300 text-gray-700 hover:text-[#2648E7] text-[10px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                           >
                             <Plus size={11} /> Add
                           </button>

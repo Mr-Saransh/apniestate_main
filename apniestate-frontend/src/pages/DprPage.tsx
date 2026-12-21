@@ -992,18 +992,22 @@ export default function DprPage() {
       )}
 
       {/* CREATE SMART DPR MODAL */}
-      {showCreateModal && (
-        <SmartDprModal
-          isOpen={showCreateModal}
-          onClose={() => setShowCreateModal(false)}
-          projectId={filterProjectId || activeProjectId || undefined}
-          sites={allSites}
-          onSuccess={() => {
-            setShowCreateModal(false);
-            void loadDprs();
-          }}
-        />
-      )}
+      {showCreateModal && (() => {
+        const activeProj = filterProjectId || activeProjectId || '';
+        const scopedSites = activeProj ? allSites.filter((s) => s.project_id === activeProj) : allSites;
+        return (
+          <SmartDprModal
+            isOpen={showCreateModal}
+            onClose={() => setShowCreateModal(false)}
+            projectId={activeProj || undefined}
+            sites={scopedSites.length > 0 ? scopedSites : allSites}
+            onSuccess={() => {
+              setShowCreateModal(false);
+              void loadDprs();
+            }}
+          />
+        );
+      })()}
 
       {/* DETAIL & PHOTO MODAL */}
       {selectedDpr && (
