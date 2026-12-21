@@ -1,284 +1,1018 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Plus,
   Clock,
-  CheckCircle,
-  AlertCircle,
   User,
   X,
   Layers,
+  Camera,
+  FileBarChart,
+  Download,
+  Printer,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  Calendar,
+  Package,
+  Users,
 } from 'lucide-react';
-import { dprApi, type DPR } from '@/api/dpr';
+import { dprApi, type DPR, type CombinedDprReport } from '@/api/dpr';
 import { apiClient } from '@/api/client';
+import { useAuth } from '@/context/AuthContext';
+import { useProject } from '@/context/ProjectContext';
 import SmartDprModal from '@/components/dpr/SmartDprModal';
-import { PH, Card, Badge, SrchBar, Button } from '@/components/shared/FigmaComponents';
+import { Card, Badge, Button } from '@/components/shared/FigmaComponents';
 import AttachmentUploader from '@/components/shared/AttachmentUploader';
-import DateRangeFilter from '@/components/shared/DateRangeFilter';
-import { isWithinDateRange } from '@/utils/dateFilter';
 
-interface Project {
-  id: string;
-  name: string;
+interface LightboxPhoto {
+  url: string;
+  name?: string;
+  meta?: string;
 }
 
-interface Site {
+interface LabourEvidenceItem {
   id: string;
-  name: string;
-  project_id: string;
+  kind: string;
+  result: string;
+  captured_at: string;
+  distance_m: number | null;
+}
+
+function formatShortDate(raw?: string | null) {
+  if (!raw) return '—';
+  return new Date(raw).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
 }
 
 export default function DprPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
+  const { projects, activeProjectId } = useProject();
+
+  const initialTab = searchParams.get('tab') === 'report' ? 'report' : 'list';
+  const [activeTab, setActiveTab] = useState<'list' | 'report'>(initialTab);
+
+  const isReviewer = ['BUILDER', 'ADMIN', 'PROJECT_MANAGER'].includes(user?.role || '');
+
+  // Flatten sites from ProjectContext so we don't fire redundant /projects or /sites calls
+  const allSites = useMemo(() => {
+    const out: Array<{ id: string; name: string; project_id: string; projectName: string }> = [];
+    for (const p of projects) {
+      if (Array.isArray(p.sites)) {
+        for (const s of p.sites) {
+          out.push({ id: s.id, name: s.name, project_id: p.id, projectName: p.name });
+        }
+      }
+    }
+    return out;
+  }, [projects]);
+
+  // Filters for Day-by-Day DPRs
   const [dprs, setDprs] = useState<DPR[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filterProjectId, setFilterProjectId] = useState('');
   const [filterSiteId, setFilterSiteId] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [exactDate, setExactDate] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
 
-  // Modals
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showDetailModal, setShowDetailModal] = useState(false);
-  const [selectedDpr, setSelectedDpr] = useState<DPR | null>(null);
+  // Site group attendance photos (Morning/Evening) when viewing a site + date
+  const [groupPhotos, setGroupPhotos] = useState<Array<LabourEvidenceItem & { blobUrl?: string }>>([]);
+  const [loadingGroupPhotos, setLoadingGroupPhotos] = useState(false);
 
-  // Load Initial Data
-  const loadData = async () => {
+  // Modals & Lightbox
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [selectedDpr, setSelectedDpr] = useState<DPR | null>(null);
+  const [lightbox, setLightbox] = useState<{ photos: LightboxPhoto[]; index: number } | null>(null);
+
+  // Combined Report State
+  const [repProjectId, setRepProjectId] = useState(() => activeProjectId || '');
+  const [repSiteId, setRepSiteId] = useState('');
+  const [repFromDate, setRepFromDate] = useState('');
+  const [repToDate, setRepToDate] = useState(todayIso);
+  const [repStatus, setRepStatus] = useState('');
+  const [incSections, setIncSections] = useState({
+    work: true,
+    materials: true,
+    manpower: true,
+    milestones: true,
+    photos: true,
+  });
+  const [combinedReport, setCombinedReport] = useState<CombinedDprReport | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'report') setActiveTab('report');
+    if (searchParams.get('action') === 'create') {
+      setShowCreateModal(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!repProjectId && activeProjectId) {
+      setRepProjectId(activeProjectId);
+    }
+  }, [activeProjectId, repProjectId]);
+
+  const loadDprs = useCallback(async () => {
+    setLoading(true);
     try {
-      const [projectsRes, sitesRes, dprsRes] = await Promise.all([
-        apiClient.get<Project[]>('/projects'),
-        apiClient.get<Site[]>('/sites'),
-        dprApi.getAll({ project_id: filterProjectId, site_id: filterSiteId }),
-      ]);
-      if (projectsRes.data) setProjects(projectsRes.data);
-      if (sitesRes.data) setSites(sitesRes.data);
-      if (dprsRes.data) setDprs(dprsRes.data);
+      const res = await dprApi.getAll({
+        project_id: filterProjectId || undefined,
+        site_id: filterSiteId || undefined,
+        date: exactDate || undefined,
+        start_date: !exactDate ? fromDate || undefined : undefined,
+        end_date: !exactDate ? toDate || undefined : undefined,
+        status: filterStatus || undefined,
+      });
+      if (res.data) setDprs(res.data);
     } catch (err) {
-      console.error('Failed to load DPR page data', err);
+      console.error('Failed to load DPRs', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [filterProjectId, filterSiteId, exactDate, fromDate, toDate, filterStatus]);
 
   useEffect(() => {
-    loadData();
-  }, [filterProjectId, filterSiteId]);
+    if (activeTab === 'list') {
+      void loadDprs();
+    }
+  }, [activeTab, loadDprs]);
 
-  // Status Change for existing DPR
-  const handleStatusChange = async (dpr: DPR, newStatus: 'SUBMITTED' | 'APPROVED') => {
+  // Load site attendance group photos whenever a single site & date are chosen
+  useEffect(() => {
+    const targetSite = filterSiteId;
+    const targetDate = exactDate;
+    if (!targetSite || !targetDate || !['ADMIN', 'BUILDER', 'SITE_SUPERVISOR'].includes(user?.role || '')) {
+      setGroupPhotos([]);
+      return;
+    }
+    let cancelled = false;
+    const createdUrls: string[] = [];
+    setLoadingGroupPhotos(true);
+    apiClient
+      .get<{ items: LabourEvidenceItem[] }>(`/labour-logs/evidence?site_id=${encodeURIComponent(targetSite)}&date=${encodeURIComponent(targetDate)}`)
+      .then(async (res) => {
+        if (cancelled) return;
+        const items = res.data?.items || [];
+        const loaded = await Promise.all(
+          items.map(async (item) => {
+            try {
+              const blob = await apiClient.privateImage(`/labour-logs/evidence/${item.id}`);
+              const blobUrl = URL.createObjectURL(blob);
+              createdUrls.push(blobUrl);
+              return { ...item, blobUrl };
+            } catch {
+              return item;
+            }
+          })
+        );
+        if (!cancelled) setGroupPhotos(loaded);
+      })
+      .catch(() => {
+        if (!cancelled) setGroupPhotos([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingGroupPhotos(false);
+      });
+
+    return () => {
+      cancelled = true;
+      createdUrls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [filterSiteId, exactDate, user?.role]);
+
+  const loadCombinedReport = useCallback(async () => {
+    setReportLoading(true);
+    try {
+      const res = await dprApi.getCombinedReport({
+        project_id: repProjectId || undefined,
+        site_id: repSiteId || undefined,
+        start_date: repFromDate || undefined,
+        end_date: repToDate || todayIso(),
+        status: repStatus || undefined,
+      });
+      if (res.data) setCombinedReport(res.data);
+    } catch (err) {
+      console.error('Failed to generate combined DPR report', err);
+    } finally {
+      setReportLoading(false);
+    }
+  }, [repProjectId, repSiteId, repFromDate, repToDate, repStatus]);
+
+  useEffect(() => {
+    if (activeTab === 'report' && !combinedReport && !reportLoading) {
+      void loadCombinedReport();
+    }
+  }, [activeTab, combinedReport, reportLoading, loadCombinedReport]);
+
+  const handleStatusChange = async (dpr: DPR, newStatus: 'SUBMITTED' | 'APPROVED', e?: React.MouseEvent) => {
+    e?.stopPropagation();
     try {
       const res = await dprApi.update(dpr.id, { status: newStatus });
-      loadData();
       if (res.data && selectedDpr?.id === dpr.id) {
-        setSelectedDpr(res.data);
+        setSelectedDpr({ ...selectedDpr, ...res.data });
       }
+      await loadDprs();
     } catch (error: any) {
-      alert(error.message || 'Failed to update status');
+      alert(error.message || 'Failed to update DPR status');
     }
   };
 
-  const filteredDprs = dprs.filter((d) => {
-    const matchesSearch =
-      d.summary?.toLowerCase().includes(search.toLowerCase()) ||
-      d.work_completed?.toLowerCase().includes(search.toLowerCase());
-    if (!matchesSearch) return false;
-    return isWithinDateRange(d.report_date || d.created_at, fromDate, toDate);
-  });
+  const applyQuickDate = (preset: 'ALL' | 'TODAY' | 'WEEK' | 'MONTH') => {
+    const today = todayIso();
+    if (preset === 'ALL') {
+      setExactDate('');
+      setFromDate('');
+      setToDate('');
+    } else if (preset === 'TODAY') {
+      setExactDate(today);
+      setFromDate('');
+      setToDate('');
+    } else if (preset === 'WEEK') {
+      const d = new Date();
+      d.setDate(d.getDate() - 6);
+      setExactDate('');
+      setFromDate(d.toISOString().slice(0, 10));
+      setToDate(today);
+    } else if (preset === 'MONTH') {
+      const d = new Date();
+      const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString().slice(0, 10);
+      setExactDate('');
+      setFromDate(first);
+      setToDate(today);
+    }
+  };
+
+  const filteredDprs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return dprs;
+    return dprs.filter((d) =>
+      [
+        d.summary,
+        d.work_completed,
+        d.work_in_progress,
+        d.site?.name,
+        d.site?.project?.name,
+        d.submitter?.name,
+        d.milestone?.name,
+      ]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q))
+    );
+  }, [dprs, search]);
+
+  const exportCombinedPdf = async () => {
+    if (!combinedReport) return;
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+    ]);
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const projName = projects.find((p) => p.id === repProjectId)?.name || 'All Projects';
+
+    doc.setFontSize(16);
+    doc.text('Combined Daily Progress Report', 14, 16);
+    doc.setFontSize(10);
+    doc.setTextColor(90);
+    doc.text(
+      `Project: ${projName}   |   Period: ${formatShortDate(combinedReport.range.start_date)} – ${formatShortDate(combinedReport.range.end_date)}`,
+      14,
+      23
+    );
+    doc.text(
+      `Reports: ${combinedReport.totals.total_reports} (Approved: ${combinedReport.totals.approved_reports})   |   Workers Logged: ${combinedReport.totals.total_present}   |   Photos: ${combinedReport.totals.total_photos}`,
+      14,
+      29
+    );
+
+    let y = 35;
+
+    if (incSections.milestones && combinedReport.milestones_summary.length > 0) {
+      autoTable(doc, {
+        startY: y,
+        head: [['Milestone', 'Scope Done', 'Reported in Period', 'Progress']],
+        body: combinedReport.milestones_summary.map((m) => [
+          m.name,
+          `${m.completed_area} / ${m.total_area || '—'} ${m.area_unit}`,
+          `+${m.reported_area_in_range} ${m.area_unit}`,
+          `${m.progress_percentage}%`,
+        ]),
+        styles: { fontSize: 9 },
+        headStyles: { fillColor: [38, 72, 231] },
+      });
+      y = (doc as any).lastAutoTable.finalY + 6;
+    }
+
+    if (incSections.materials && combinedReport.materials_consumed.length > 0) {
+      autoTable(doc, {
+        startY: y,
+        head: [['Material', 'Total Quantity Consumed', 'Unit']],
+        body: combinedReport.materials_consumed.map((m) => [m.name, String(m.total_quantity), m.unit]),
+        styles: { fontSize: 9 },
+        headStyles: { fillColor: [15, 23, 42] },
+      });
+      y = (doc as any).lastAutoTable.finalY + 6;
+    }
+
+    if (incSections.work && combinedReport.entries.length > 0) {
+      autoTable(doc, {
+        startY: y,
+        head: [['Date', 'Site', 'By', 'Status', 'Work Summary']],
+        body: combinedReport.entries.map((e) => [
+          formatShortDate(e.report_date),
+          e.site_name,
+          e.submitter_name,
+          e.status,
+          e.summary || e.work_completed || '—',
+        ]),
+        styles: { fontSize: 8.5, cellWidth: 'wrap' },
+        columnStyles: { 4: { cellWidth: 75 } },
+        headStyles: { fillColor: [38, 72, 231] },
+      });
+    }
+
+    doc.save(`DPR_Combined_${combinedReport.range.start_date}_to_${combinedReport.range.end_date}.pdf`);
+  };
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <PH title="Daily Progress Reports" sub="Report once, review, approve, and track real milestone progress" />
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={() => setShowCreateModal(true)}
-            icon={<Plus size={16} />}
-          >
-            Create Daily Report
-          </Button>
+    <div className="space-y-4">
+      {/* Compact Header + Tab Switch */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          <h1 className="text-xl font-bold text-slate-900">Daily Progress Reports</h1>
+          <div className="inline-flex rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('list')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeTab === 'list' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Daily DPRs & Photos
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('report')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
+                activeTab === 'report' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileBarChart size={14} /> Combined Report
+            </button>
+          </div>
         </div>
+
+        <Button
+          onClick={() => setShowCreateModal(true)}
+          variant={isReviewer ? 'secondary' : 'primary'}
+          icon={<Plus size={15} />}
+        >
+          {isReviewer ? 'Add DPR' : 'Submit DPR'}
+        </Button>
       </div>
 
-      {/* Filter and Search Bar */}
-      <Card className="p-4 flex flex-col sm:flex-row gap-4">
-        <div className="flex-1">
-          <SrchBar placeholder="Search DPRs by summary or work completed..." onChange={(e: any) => setSearch(e.target.value)} />
-        </div>
-        <select
-          className="px-3 py-2 border rounded-lg text-sm bg-white text-gray-700"
-          value={filterProjectId}
-          onChange={(e) => setFilterProjectId(e.target.value)}
-        >
-          <option value="">All Projects</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="px-3 py-2 border rounded-lg text-sm bg-white text-gray-700"
-          value={filterSiteId}
-          onChange={(e) => setFilterSiteId(e.target.value)}
-        >
-          <option value="">All Sites</option>
-          {sites
-            .filter((s) => !filterProjectId || s.project_id === filterProjectId)
-            .map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-        </select>
-      </Card>
+      {activeTab === 'list' ? (
+        <>
+          {/* Fast Filter Bar */}
+          <Card className="p-3.5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div className="relative lg:col-span-2">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search work summary, site, milestone..."
+                  className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
 
-      {/* Date Range Filter for DPRs */}
-      <DateRangeFilter
-        fromDate={fromDate}
-        toDate={toDate}
-        onChange={(from, to) => {
-          setFromDate(from);
-          setToDate(to);
-        }}
-        label="Filter Daily Progress Reports by Date"
-      />
+              <select
+                value={filterProjectId}
+                onChange={(e) => {
+                  setFilterProjectId(e.target.value);
+                  setFilterSiteId('');
+                }}
+                className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
+              >
+                <option value="">All Projects</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
 
-      {/* Timeline View */}
-      <div className="space-y-6">
-        {filteredDprs.length === 0 ? (
-          <div className="text-center py-16 text-gray-500 bg-white rounded-2xl border border-gray-100 shadow-sm">
-            <Plus size={32} className="mx-auto text-primary/40 mb-3" />
-            <h3 className="font-semibold text-gray-800 text-base">No Daily Progress Reports found</h3>
-            <p className="text-xs text-gray-400 mt-1 max-w-sm mx-auto">
-              Click &quot;Create Daily Report&quot; to log today’s work progress and material consumptions.
-            </p>
-          </div>
-        ) : (
-          <div className="relative border-l-2 border-gray-100 ml-4 pl-6 space-y-6">
-            {filteredDprs.map((dpr) => (
-              <div key={dpr.id} className="relative">
-                <div
-                  className={`absolute -left-[35px] w-6 h-6 rounded-full flex items-center justify-center border-4 border-white ${
-                    dpr.status === 'APPROVED'
-                      ? 'bg-green-500'
-                      : dpr.status === 'SUBMITTED'
-                      ? 'bg-blue-500'
-                      : 'bg-gray-300'
+              <select
+                value={filterSiteId}
+                onChange={(e) => setFilterSiteId(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
+              >
+                <option value="">All Sites</option>
+                {allSites
+                  .filter((s) => !filterProjectId || s.project_id === filterProjectId)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
+              >
+                <option value="">All Status</option>
+                <option value="SUBMITTED">Submitted (Pending Review)</option>
+                <option value="APPROVED">Approved</option>
+                <option value="DRAFT">Draft</option>
+              </select>
+            </div>
+
+            {/* Date-wise Controls */}
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => applyQuickDate('ALL')}
+                  className={`px-2.5 py-1 rounded-lg font-medium ${
+                    !exactDate && !fromDate && !toDate ? 'bg-[#2648E7] text-white' : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  <CheckCircle size={12} className="text-white" />
-                </div>
-
-                <Card
-                  className="p-5 hover:shadow-md transition-shadow cursor-pointer border border-gray-100/80"
-                  onClick={() => {
-                    setSelectedDpr(dpr);
-                    setShowDetailModal(true);
-                  }}
+                  All Dates
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickDate('TODAY')}
+                  className={`px-2.5 py-1 rounded-lg font-medium ${
+                    exactDate === todayIso() ? 'bg-[#2648E7] text-white' : 'bg-slate-100 text-slate-700'
+                  }`}
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <h3 className="font-semibold text-gray-900 flex items-center gap-2">
-                        {dpr.site?.name}
-                        <span className="text-gray-400 font-normal text-xs">
-                          {dpr.site?.project?.name}
-                        </span>
-                      </h3>
-                      <div className="flex items-center gap-4 text-xs text-gray-500 mt-1">
-                        <span className="flex items-center gap-1">
-                          <Clock size={12} /> {new Date(dpr.report_date).toLocaleDateString()}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <User size={12} /> {dpr.submitter?.name}
-                        </span>
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickDate('WEEK')}
+                  className="px-2.5 py-1 rounded-lg font-medium bg-slate-100 text-slate-700 hover:bg-slate-200"
+                >
+                  Last 7 Days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickDate('MONTH')}
+                  className="px-2.5 py-1 rounded-lg font-medium bg-slate-100 text-slate-700 hover:bg-slate-200"
+                >
+                  This Month
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
+                <label className="inline-flex items-center gap-1 text-slate-600">
+                  <Calendar size={13} /> Day:
+                  <input
+                    type="date"
+                    value={exactDate}
+                    onChange={(e) => {
+                      setExactDate(e.target.value);
+                      if (e.target.value) {
+                        setFromDate('');
+                        setToDate('');
+                      }
+                    }}
+                    className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-slate-800"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-slate-600">
+                  From:
+                  <input
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => {
+                      setExactDate('');
+                      setFromDate(e.target.value);
+                    }}
+                    className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-slate-800"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-slate-600">
+                  To:
+                  <input
+                    type="date"
+                    value={toDate}
+                    onChange={(e) => {
+                      setExactDate('');
+                      setToDate(e.target.value);
+                    }}
+                    className="px-2 py-1 border border-slate-200 rounded-lg bg-white text-slate-800"
+                  />
+                </label>
+              </div>
+            </div>
+          </Card>
+
+          {/* Site Attendance Group Photos (shown when filtering a specific Site + Day) */}
+          {(loadingGroupPhotos || groupPhotos.length > 0) && (
+            <Card className="p-4">
+              <div className="flex items-center justify-between mb-2">
+                <h2 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                  <Camera size={15} className="text-blue-600" /> Site Attendance Group Photos ({formatShortDate(exactDate)})
+                </h2>
+                {loadingGroupPhotos && <span className="text-xs text-slate-400">Loading...</span>}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {groupPhotos.map((item) => (
+                  <div key={item.id} className="border border-slate-200 rounded-xl p-2 bg-slate-50">
+                    {item.blobUrl ? (
+                      <img
+                        src={item.blobUrl}
+                        alt={item.kind}
+                        loading="lazy"
+                        onClick={() =>
+                          setLightbox({
+                            photos: groupPhotos
+                              .filter((g) => g.blobUrl)
+                              .map((g) => ({
+                                url: g.blobUrl!,
+                                name: `${g.kind} Photo`,
+                                meta: `${new Date(g.captured_at).toLocaleString()} · ${g.result.replace(/_/g, ' ')}`,
+                              })),
+                            index: groupPhotos.filter((g) => g.blobUrl).findIndex((g) => g.id === item.id),
+                          })
+                        }
+                        className="w-full h-28 object-cover rounded-lg cursor-pointer hover:opacity-90"
+                      />
+                    ) : (
+                      <div className="w-full h-28 rounded-lg bg-slate-200 flex items-center justify-center text-xs text-slate-500">
+                        Photo unavailable
+                      </div>
+                    )}
+                    <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-800">{item.kind}</span>
+                      <span className="text-slate-500">{item.result.replace(/_/g, ' ')}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {/* Day-wise DPR List */}
+          {loading ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="h-32 rounded-2xl bg-slate-100 animate-pulse" />
+              ))}
+            </div>
+          ) : filteredDprs.length === 0 ? (
+            <Card className="py-14 text-center text-slate-500">
+              <p className="font-semibold text-slate-700">No DPRs match these filters</p>
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {filteredDprs.map((dpr) => {
+                const photos = dpr.resolved_photos || [];
+                return (
+                  <Card
+                    key={dpr.id}
+                    className="p-4 hover:border-blue-200 transition-colors cursor-pointer"
+                    onClick={() => setSelectedDpr(dpr)}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-slate-900">{dpr.site?.name || 'Site'}</span>
+                          <span className="text-xs text-slate-500">{dpr.site?.project?.name}</span>
+                          <Badge
+                            variant={
+                              dpr.status === 'APPROVED'
+                                ? 'success'
+                                : dpr.status === 'SUBMITTED'
+                                ? 'info'
+                                : 'secondary'
+                            }
+                          >
+                            {dpr.status}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                            <Clock size={12} /> {formatShortDate(dpr.report_date)}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <User size={12} /> {dpr.submitter?.name || 'Staff'}
+                          </span>
+                          {photos.length > 0 && (
+                            <span className="inline-flex items-center gap-1 text-blue-700 font-semibold">
+                              <Camera size={12} /> {photos.length} Photo{photos.length > 1 ? 's' : ''}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                        {isReviewer && dpr.status === 'SUBMITTED' && (
+                          <Button
+                            size="sm"
+                            variant="success"
+                            onClick={() => void handleStatusChange(dpr, 'APPROVED')}
+                          >
+                            Approve
+                          </Button>
+                        )}
                       </div>
                     </div>
-                    <Badge
-                      variant={
-                        dpr.status === 'APPROVED'
-                          ? 'success'
-                          : dpr.status === 'SUBMITTED'
-                          ? 'info'
-                          : 'secondary'
-                      }
-                    >
-                      {dpr.status}
-                    </Badge>
-                  </div>
 
-                  <p className="text-sm text-gray-700 mb-3 line-clamp-3">{dpr.summary || dpr.work_completed}</p>
+                    <p className="text-sm text-slate-700 line-clamp-2 mb-3">
+                      {dpr.summary || dpr.work_completed}
+                    </p>
 
-                  <div className="flex flex-wrap items-center gap-3 text-xs">
-                    {/* Milestone & Area Done */}
-                    {dpr.milestone && (
-                      <span className="px-2.5 py-1 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-md font-semibold flex items-center gap-1.5">
-                        <Layers size={13} className="text-indigo-600" />
-                        {dpr.milestone.name}
-                        {dpr.work_completed_area != null && dpr.work_completed_area > 0 && (
-                          <span className="bg-white/80 px-1.5 py-0.5 rounded text-[11px] font-bold text-indigo-900">
-                            +{dpr.work_completed_area} {dpr.milestone.area_unit || 'sq m'}
+                    {/* Inline Thumbnail Strip */}
+                    {photos.length > 0 && (
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1 mb-2.5">
+                        {photos.slice(0, 6).map((p, idx) => (
+                          <img
+                            key={p.id}
+                            src={p.thumbnail_url || p.url}
+                            alt={p.name || 'DPR Photo'}
+                            loading="lazy"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLightbox({
+                                photos: photos.map((ph) => ({
+                                  url: ph.url,
+                                  name: ph.name,
+                                  meta: `${dpr.site?.name || 'Site'} · ${formatShortDate(dpr.report_date)}`,
+                                })),
+                                index: idx,
+                              });
+                            }}
+                            className="w-16 h-16 shrink-0 object-cover rounded-xl border border-slate-200 hover:opacity-90"
+                          />
+                        ))}
+                        {photos.length > 6 && (
+                          <span className="px-2.5 py-1 rounded-xl bg-slate-100 text-xs font-bold text-slate-700 shrink-0">
+                            +{photos.length - 6}
                           </span>
                         )}
-                      </span>
-                    )}
-
-                    {dpr.completion_percentage != null && (
-                      <div className="flex items-center gap-1.5 bg-gray-50 px-2.5 py-1 rounded-md border border-gray-100">
-                        <div className="w-16 h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-primary"
-                            style={{ width: `${Math.min(100, dpr.completion_percentage)}%` }}
-                          />
-                        </div>
-                        <span className="font-semibold text-gray-700">
-                          {dpr.completion_percentage}% Progress
-                        </span>
                       </div>
                     )}
 
-                    {dpr.weather && (
-                      <span className="px-2 py-0.5 bg-blue-50 text-blue-600 rounded font-medium">
-                        Weather: {dpr.weather}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {dpr.milestone && (
+                        <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg font-semibold inline-flex items-center gap-1">
+                          <Layers size={12} /> {dpr.milestone.name}
+                          {dpr.work_completed_area != null && dpr.work_completed_area > 0 && (
+                            <span className="ml-1 font-bold">
+                              (+{dpr.work_completed_area} {dpr.milestone.area_unit || 'sq m'})
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      {dpr.completion_percentage != null && (
+                        <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg font-semibold">
+                          {dpr.completion_percentage}% Progress
+                        </span>
+                      )}
+                      {Array.isArray(dpr.material_consumptions) && dpr.material_consumptions.length > 0 && (
+                        <span className="px-2.5 py-1 bg-amber-50 text-amber-800 rounded-lg font-medium">
+                          {dpr.material_consumptions.length} Materials
+                        </span>
+                      )}
+                      {dpr.weather && (
+                        <span className="px-2.5 py-1 bg-sky-50 text-sky-700 rounded-lg font-medium">
+                          {dpr.weather}
+                        </span>
+                      )}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </>
+      ) : (
+        /* COMBINED WORK REPORT TAB */
+        <div className="space-y-4">
+          <Card className="p-4 space-y-3 print:hidden">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <select
+                value={repProjectId}
+                onChange={(e) => {
+                  setRepProjectId(e.target.value);
+                  setRepSiteId('');
+                }}
+                className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
+              >
+                <option value="">All Projects</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
 
-                    {Array.isArray(dpr.material_consumptions) && dpr.material_consumptions.length > 0 && (
-                      <span className="px-2 py-0.5 bg-amber-50 text-amber-700 rounded font-medium">
-                        {dpr.material_consumptions.length} Materials Logged
-                      </span>
-                    )}
-                  </div>
-                </Card>
+              <select
+                value={repSiteId}
+                onChange={(e) => setRepSiteId(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
+              >
+                <option value="">All Sites</option>
+                {allSites
+                  .filter((s) => !repProjectId || s.project_id === repProjectId)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+
+              <label className="flex items-center gap-1.5 text-xs text-slate-600 border border-slate-200 rounded-xl px-2.5 py-1.5 bg-white">
+                <span>From:</span>
+                <input
+                  type="date"
+                  value={repFromDate}
+                  onChange={(e) => setRepFromDate(e.target.value)}
+                  className="w-full text-slate-800 bg-transparent focus:outline-none"
+                  title="Leave empty for cumulative Up-to-Date report"
+                />
+              </label>
+
+              <label className="flex items-center gap-1.5 text-xs text-slate-600 border border-slate-200 rounded-xl px-2.5 py-1.5 bg-white">
+                <span>Up to:</span>
+                <input
+                  type="date"
+                  value={repToDate}
+                  onChange={(e) => setRepToDate(e.target.value)}
+                  className="w-full text-slate-800 bg-transparent focus:outline-none"
+                />
+              </label>
+
+              <select
+                value={repStatus}
+                onChange={(e) => setRepStatus(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700"
+              >
+                <option value="">All Status</option>
+                <option value="APPROVED">Approved Only</option>
+                <option value="SUBMITTED">Submitted Only</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
+                {(
+                  [
+                    ['work', 'Work Log'],
+                    ['milestones', 'Milestones'],
+                    ['materials', 'Materials'],
+                    ['manpower', 'Manpower'],
+                    ['photos', 'Photos'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={incSections[key]}
+                      onChange={(e) => setIncSections({ ...incSections, [key]: e.target.checked })}
+                      className="accent-[#2648E7]"
+                    />
+                    {label}
+                  </label>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+
+              <div className="flex items-center gap-2">
+                <Button onClick={() => void loadCombinedReport()} variant="primary" size="sm">
+                  {reportLoading ? 'Building...' : 'Generate Report'}
+                </Button>
+                {combinedReport && (
+                  <>
+                    <Button onClick={() => void exportCombinedPdf()} variant="secondary" size="sm" icon={<Download size={14} />}>
+                      PDF
+                    </Button>
+                    <Button onClick={() => window.print()} variant="secondary" size="sm" icon={<Printer size={14} />}>
+                      Print
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </Card>
+
+          {reportLoading ? (
+            <div className="h-48 rounded-2xl bg-slate-100 animate-pulse" />
+          ) : combinedReport ? (
+            <Card className="p-5 space-y-5">
+              <div className="border-b border-slate-100 pb-3 flex flex-wrap justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Combined Work Report · {projects.find((p) => p.id === repProjectId)?.name || 'All Projects'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {formatShortDate(combinedReport.range.start_date)} – {formatShortDate(combinedReport.range.end_date)}
+                  </p>
+                </div>
+                <Badge variant="info">{combinedReport.totals.total_reports} DPRs</Badge>
+              </div>
+
+              {/* KPI Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                  <p className="text-[11px] font-semibold text-slate-500">Approved / Total</p>
+                  <p className="text-lg font-bold text-slate-900">
+                    {combinedReport.totals.approved_reports} / {combinedReport.totals.total_reports}
+                  </p>
+                </div>
+                {incSections.manpower && (
+                  <div className="p-3 rounded-xl bg-blue-50 border border-blue-100">
+                    <p className="text-[11px] font-semibold text-blue-700 flex items-center justify-center gap-1">
+                      <Users size={12} /> Workers Logged
+                    </p>
+                    <p className="text-lg font-bold text-blue-900">
+                      {combinedReport.totals.total_present} ({combinedReport.totals.total_overtime_hours}h OT)
+                    </p>
+                  </div>
+                )}
+                {incSections.materials && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-100">
+                    <p className="text-[11px] font-semibold text-amber-800 flex items-center justify-center gap-1">
+                      <Package size={12} /> Materials Used
+                    </p>
+                    <p className="text-lg font-bold text-amber-900">{combinedReport.materials_consumed.length} items</p>
+                  </div>
+                )}
+                {incSections.photos && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+                    <p className="text-[11px] font-semibold text-emerald-700 flex items-center justify-center gap-1">
+                      <Camera size={12} /> Site Photos
+                    </p>
+                    <p className="text-lg font-bold text-emerald-900">{combinedReport.totals.total_photos}</p>
+                  </div>
+                )}
+              </div>
+
+              {incSections.milestones && combinedReport.milestones_summary.length > 0 && (
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Milestone Progress</h3>
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600">
+                        <tr>
+                          <th className="p-2.5">Milestone</th>
+                          <th className="p-2.5">Overall Scope</th>
+                          <th className="p-2.5">Period Done</th>
+                          <th className="p-2.5">Progress</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {combinedReport.milestones_summary.map((m) => (
+                          <tr key={m.id}>
+                            <td className="p-2.5 font-semibold text-slate-900">{m.name}</td>
+                            <td className="p-2.5 text-slate-600">
+                              {m.completed_area} / {m.total_area || '—'} {m.area_unit}
+                            </td>
+                            <td className="p-2.5 font-semibold text-indigo-700">
+                              +{m.reported_area_in_range} {m.area_unit}
+                            </td>
+                            <td className="p-2.5 font-bold text-slate-900">{m.progress_percentage}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {incSections.materials && combinedReport.materials_consumed.length > 0 && (
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Total Materials Consumed
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                    {combinedReport.materials_consumed.map((m) => (
+                      <div
+                        key={m.material_id}
+                        className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                      >
+                        <span className="font-semibold text-slate-800">{m.name}</span>
+                        <span className="font-bold text-slate-900">
+                          {m.total_quantity} {m.unit}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {incSections.work && (
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Combined Work Entries ({combinedReport.entries.length})
+                  </h3>
+                  {combinedReport.entries.length === 0 ? (
+                    <p className="text-sm text-slate-500">No work reports in this date range.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {combinedReport.entries.map((entry) => (
+                        <div key={entry.id} className="p-3 rounded-xl border border-slate-200 text-sm">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                            <span className="font-bold text-slate-900">
+                              {formatShortDate(entry.report_date)} · {entry.site_name}
+                            </span>
+                            <span className="text-xs text-slate-500">
+                              {entry.submitter_name} · {entry.status}
+                            </span>
+                          </div>
+                          <p className="text-slate-700 text-xs whitespace-pre-wrap">
+                            {entry.summary || entry.work_completed}
+                          </p>
+                          {entry.reasons_for_delay && (
+                            <p className="text-xs text-rose-700 mt-1">Delay/Issue: {entry.reasons_for_delay}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {incSections.photos && combinedReport.photos.length > 0 && (
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Site Photographs ({combinedReport.photos.length})
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
+                    {combinedReport.photos.map((photo, idx) => (
+                      <div
+                        key={`${photo.id}-${idx}`}
+                        onClick={() =>
+                          setLightbox({
+                            photos: combinedReport.photos.map((ph) => ({
+                              url: ph.url,
+                              name: ph.name,
+                              meta: `${ph.site_name} · ${formatShortDate(ph.report_date)}`,
+                            })),
+                            index: idx,
+                          })
+                        }
+                        className="cursor-pointer group"
+                      >
+                        <img
+                          src={photo.thumbnail_url || photo.url}
+                          alt={photo.name || 'Site photo'}
+                          loading="lazy"
+                          className="w-full h-28 object-cover rounded-xl border border-slate-200 group-hover:opacity-90"
+                        />
+                        <p className="text-[11px] text-slate-600 mt-1 truncate">
+                          {formatShortDate(photo.report_date)} · {photo.site_name}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </Card>
+          ) : null}
+        </div>
+      )}
 
       {/* CREATE SMART DPR MODAL */}
       {showCreateModal && (
         <SmartDprModal
           isOpen={showCreateModal}
           onClose={() => setShowCreateModal(false)}
-          projectId={filterProjectId || undefined}
-          sites={sites}
+          projectId={filterProjectId || activeProjectId || undefined}
+          sites={allSites}
           onSuccess={() => {
             setShowCreateModal(false);
-            loadData();
+            void loadDprs();
           }}
         />
       )}
 
-      {/* DETAIL & MEDIA MODAL */}
-      {showDetailModal && selectedDpr && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+      {/* DETAIL & PHOTO MODAL */}
+      {selectedDpr && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60">
           <Card className="w-full max-w-4xl h-[90vh] flex flex-col overflow-hidden bg-white rounded-2xl shadow-2xl border-0">
-            <div className="p-4 border-b flex justify-between items-center bg-gray-50">
+            <div className="p-4 border-b flex justify-between items-center bg-slate-50">
               <div>
                 <h2 className="text-base font-bold flex items-center gap-2">
-                  DPR: {selectedDpr.site?.name}
+                  {selectedDpr.site?.name}
                   <Badge
                     variant={
                       selectedDpr.status === 'APPROVED'
@@ -291,100 +1025,78 @@ export default function DprPage() {
                     {selectedDpr.status}
                   </Badge>
                 </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {new Date(selectedDpr.report_date).toLocaleDateString()} by {selectedDpr.submitter?.name}
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {formatShortDate(selectedDpr.report_date)} · {selectedDpr.submitter?.name}
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
                 {selectedDpr.status === 'DRAFT' && (
-                  <Button
-                    onClick={() => handleStatusChange(selectedDpr, 'SUBMITTED')}
-                    variant="primary"
-                    size="sm"
-                  >
-                    Submit Report
+                  <Button onClick={() => void handleStatusChange(selectedDpr, 'SUBMITTED')} variant="primary" size="sm">
+                    Submit
                   </Button>
                 )}
-                {selectedDpr.status === 'SUBMITTED' && (
-                  <Button
-                    onClick={() => handleStatusChange(selectedDpr, 'APPROVED')}
-                    variant="success"
-                    size="sm"
-                  >
+                {isReviewer && selectedDpr.status === 'SUBMITTED' && (
+                  <Button onClick={() => void handleStatusChange(selectedDpr, 'APPROVED')} variant="success" size="sm">
                     Approve
                   </Button>
                 )}
                 <button
-                  onClick={() => setShowDetailModal(false)}
-                  className="p-1.5 hover:bg-gray-200 rounded-full transition-colors text-gray-400 hover:text-gray-600 cursor-pointer"
+                  type="button"
+                  onClick={() => setSelectedDpr(null)}
+                  className="p-1.5 hover:bg-slate-200 rounded-full text-slate-500"
                 >
                   <X size={18} />
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 flex flex-col md:flex-row gap-6 custom-scrollbar">
-              <div className="flex-1 space-y-6">
-                {/* Milestone Progress Info */}
+            <div className="flex-1 overflow-y-auto p-5 flex flex-col md:flex-row gap-5">
+              <div className="flex-1 space-y-5">
                 {selectedDpr.milestone && (
-                  <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-50/80 to-blue-50/50 border border-indigo-100">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <Layers size={16} className="text-indigo-600" />
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
-                          Linked Milestone: {selectedDpr.milestone.name}
-                        </h4>
-                      </div>
-                      <span className="text-xs font-extrabold text-indigo-700">
-                        {selectedDpr.completion_percentage ?? selectedDpr.milestone.progress_percentage}% Overall
+                  <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-100 text-xs">
+                    <div className="flex items-center justify-between font-bold text-indigo-900 mb-1">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Layers size={14} /> {selectedDpr.milestone.name}
                       </span>
+                      <span>{selectedDpr.completion_percentage ?? selectedDpr.milestone.progress_percentage}%</span>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-indigo-100">
-                        <span className="text-gray-500 text-[11px] block">Reported Area Done</span>
-                        <strong className="text-indigo-900 text-sm font-bold">
-                          {selectedDpr.work_completed_area ?? 0} {selectedDpr.milestone.area_unit || 'sq m'}
-                        </strong>
-                      </div>
-                      <div className="bg-white/80 p-2.5 rounded-lg border border-indigo-100">
-                        <span className="text-gray-500 text-[11px] block">Total Milestone Scope</span>
-                        <strong className="text-indigo-900 text-sm font-bold">
-                          {selectedDpr.milestone.completed_area || 0} / {selectedDpr.milestone.total_area || '—'} {selectedDpr.milestone.area_unit || 'sq m'}
-                        </strong>
-                      </div>
-                    </div>
+                    <p className="text-indigo-800">
+                      Reported: {selectedDpr.work_completed_area ?? 0} {selectedDpr.milestone.area_unit || 'sq m'} · Total:{' '}
+                      {selectedDpr.milestone.completed_area || 0} / {selectedDpr.milestone.total_area || '—'}{' '}
+                      {selectedDpr.milestone.area_unit || 'sq m'}
+                    </p>
                   </div>
                 )}
 
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b pb-1 mb-2">
-                    Site Work Report & Executive Summary
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b pb-1 mb-2">
+                    Work Summary
                   </h4>
-                  <p className="text-sm text-gray-800 whitespace-pre-wrap">{selectedDpr.summary || selectedDpr.work_completed}</p>
+                  <p className="text-sm text-slate-800 whitespace-pre-wrap">
+                    {selectedDpr.summary || selectedDpr.work_completed}
+                  </p>
                 </div>
 
                 {selectedDpr.tomorrow_plan && (
                   <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b pb-1 mb-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b pb-1 mb-2">
                       Tomorrow’s Plan
                     </h4>
-                    <p className="text-sm text-gray-800 whitespace-pre-wrap">{selectedDpr.tomorrow_plan}</p>
+                    <p className="text-sm text-slate-800 whitespace-pre-wrap">{selectedDpr.tomorrow_plan}</p>
                   </div>
                 )}
 
-                {/* Material Consumptions Logged */}
                 {selectedDpr.material_consumptions && selectedDpr.material_consumptions.length > 0 && (
                   <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b pb-1 mb-2">
-                      Material Consumption (Committed to Site Inventory)
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b pb-1 mb-2">
+                      Materials Consumed
                     </h4>
-                    <ul className="text-sm text-gray-700 space-y-1.5">
+                    <ul className="text-sm space-y-1.5">
                       {selectedDpr.material_consumptions.map((m: any, i: number) => (
-                        <li key={i} className="flex justify-between p-2.5 bg-gray-50 rounded-lg border border-gray-100">
-                          <span className="font-semibold text-gray-800">{m.material?.name || m.name}</span>
-                          <span className="font-extrabold text-indigo-700">
+                        <li key={i} className="flex justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-100">
+                          <span className="font-semibold text-slate-800">{m.material?.name || m.name}</span>
+                          <span className="font-bold text-indigo-700">
                             {m.quantity} {m.unit || m.material?.unit}
                           </span>
                         </li>
@@ -393,67 +1105,134 @@ export default function DprPage() {
                   </div>
                 )}
 
-                {/* Labour Auto Summary */}
                 {selectedDpr.attendance_data && typeof selectedDpr.attendance_data === 'object' && (
-                  <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b pb-1 mb-2">
-                      Labour Summary
-                    </h4>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="p-2.5 bg-blue-50 rounded-xl text-center">
-                        <p className="text-[11px] text-blue-600 font-semibold">Present</p>
-                        <p className="text-base font-bold text-blue-900">
-                          {selectedDpr.attendance_data.workersPresent || 0}
-                        </p>
-                      </div>
-                      <div className="p-2.5 bg-red-50 rounded-xl text-center">
-                        <p className="text-[11px] text-red-600 font-semibold">Absent</p>
-                        <p className="text-base font-bold text-red-900">
-                          {selectedDpr.attendance_data.workersAbsent || 0}
-                        </p>
-                      </div>
-                      <div className="p-2.5 bg-purple-50 rounded-xl text-center">
-                        <p className="text-[11px] text-purple-600 font-semibold">Overtime</p>
-                        <p className="text-base font-bold text-purple-900">
-                          {selectedDpr.attendance_data.totalOvertime || 0} hrs
-                        </p>
-                      </div>
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="p-2.5 bg-blue-50 rounded-xl">
+                      <p className="text-blue-600 font-semibold">Present</p>
+                      <p className="text-base font-bold text-blue-900">{selectedDpr.attendance_data.workersPresent || 0}</p>
+                    </div>
+                    <div className="p-2.5 bg-red-50 rounded-xl">
+                      <p className="text-red-600 font-semibold">Absent</p>
+                      <p className="text-base font-bold text-red-900">{selectedDpr.attendance_data.workersAbsent || 0}</p>
+                    </div>
+                    <div className="p-2.5 bg-purple-50 rounded-xl">
+                      <p className="text-purple-600 font-semibold">Overtime</p>
+                      <p className="text-base font-bold text-purple-900">
+                        {selectedDpr.attendance_data.totalOvertime || 0} hrs
+                      </p>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Media & Attachments panel */}
-              <div className="w-full md:w-80 bg-gray-50 p-4 rounded-2xl space-y-5 border border-gray-100">
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b pb-1 mb-3">
-                    Media & Attachments
-                  </h4>
+              <div className="w-full md:w-80 bg-slate-50 p-4 rounded-2xl space-y-4 border border-slate-100">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b pb-1">
+                  Photographs & Media
+                </h4>
 
-                  {/* Attached Photos in report */}
-                  {Array.isArray(selectedDpr.photos) && selectedDpr.photos.length > 0 && (
-                    <div className="grid grid-cols-2 gap-2 mb-4">
-                      {selectedDpr.photos.map((pUrl: string, idx: number) => (
-                        <img
-                          key={idx}
-                          src={pUrl}
-                          alt="DPR Evidence"
-                          className="w-full h-24 object-cover rounded-xl border border-gray-200"
-                        />
-                      ))}
-                    </div>
-                  )}
+                {selectedDpr.resolved_photos && selectedDpr.resolved_photos.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {selectedDpr.resolved_photos.map((p, idx) => (
+                      <img
+                        key={p.id}
+                        src={p.thumbnail_url || p.url}
+                        alt={p.name || 'DPR Photo'}
+                        onClick={() =>
+                          setLightbox({
+                            photos: selectedDpr.resolved_photos!.map((ph) => ({
+                              url: ph.url,
+                              name: ph.name,
+                              meta: `${selectedDpr.site?.name || 'Site'} · ${formatShortDate(selectedDpr.report_date)}`,
+                            })),
+                            index: idx,
+                          })
+                        }
+                        className="w-full h-24 object-cover rounded-xl border border-slate-200 cursor-pointer hover:opacity-90"
+                      />
+                    ))}
+                  </div>
+                )}
 
-                  <AttachmentUploader
-                    entityType="DPR"
-                    entityId={selectedDpr.id}
-                    category="Progress Photo"
-                    readOnly={selectedDpr.status === 'APPROVED'}
-                  />
-                </div>
+                <AttachmentUploader
+                  entityType="DPR"
+                  entityId={selectedDpr.id}
+                  category="Progress Photo"
+                  readOnly={selectedDpr.status === 'APPROVED'}
+                />
               </div>
             </div>
           </Card>
+        </div>
+      )}
+
+      {/* PHOTO LIGHTBOX */}
+      {lightbox && lightbox.photos[lightbox.index] && (
+        <div
+          className="fixed inset-0 z-[1200] bg-black/90 flex flex-col items-center justify-center p-4"
+          onClick={() => setLightbox(null)}
+        >
+          <div className="w-full max-w-4xl flex items-center justify-between text-white text-xs mb-3" onClick={(e) => e.stopPropagation()}>
+            <div>
+              <p className="font-semibold text-sm">{lightbox.photos[lightbox.index].name || 'Site Photo'}</p>
+              {lightbox.photos[lightbox.index].meta && (
+                <p className="text-slate-300">{lightbox.photos[lightbox.index].meta}</p>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={lightbox.photos[lightbox.index].url}
+                download
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+              >
+                Open / Save
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                className="p-2 rounded-full bg-white/10 hover:bg-white/20"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="relative flex items-center justify-center w-full max-w-4xl" onClick={(e) => e.stopPropagation()}>
+            {lightbox.photos.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setLightbox({
+                    ...lightbox,
+                    index: (lightbox.index - 1 + lightbox.photos.length) % lightbox.photos.length,
+                  })
+                }
+                className="absolute left-2 p-2 rounded-full bg-black/60 text-white hover:bg-black/80"
+              >
+                <ChevronLeft size={22} />
+              </button>
+            )}
+            <img
+              src={lightbox.photos[lightbox.index].url}
+              alt="Enlarged site photo"
+              className="max-h-[78vh] max-w-full rounded-xl object-contain"
+            />
+            {lightbox.photos.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setLightbox({
+                    ...lightbox,
+                    index: (lightbox.index + 1) % lightbox.photos.length,
+                  })
+                }
+                className="absolute right-2 p-2 rounded-full bg-black/60 text-white hover:bg-black/80"
+              >
+                <ChevronRight size={22} />
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

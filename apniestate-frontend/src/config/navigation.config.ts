@@ -90,7 +90,7 @@ const masterSidebar: NavigationSection[] = [
       { to: '/daily-logs', icon: ClipboardList, label: 'Daily Logs' },
       { to: '/attendance', icon: UserCheck, label: 'Attendance' },
       { to: '/workers', icon: HardHat, label: 'Workers' },
-      { to: '/progress?tab=timeline', icon: ClipboardCheck, label: 'Daily Progress Report' },
+      { to: '/dpr', icon: ClipboardCheck, label: 'Daily Progress Report' },
     ],
   },
   {
@@ -184,7 +184,7 @@ const pmBottomNav: NavigationItem[] = [
 const supervisorBottomNav: NavigationItem[] = [
   { to: '/dashboard', icon: Home, label: 'Home' },
   { to: '/attendance', icon: UserCheck, label: 'Attend' },
-  { to: '/progress?tab=timeline', icon: ClipboardCheck, label: 'DPR' },
+  { to: '/dpr', icon: ClipboardCheck, label: 'DPR' },
   { to: '/notifications', icon: Bell, label: 'Alerts', badge: true },
   { to: '/settings', icon: User, label: 'Profile' },
 ];
@@ -219,7 +219,7 @@ const masterFab: FabAction[] = [
   { label: 'Create Project', icon: Plus, path: '/projects?create=true', color: '#FFFFFF', bg: '#0891B2' },
   { label: 'Create Task', icon: ClipboardList, path: '/tasks', color: '#FFFFFF', bg: '#3B82F6' },
   { label: 'Mark Attendance', icon: UserCheck, path: '/attendance', color: '#FFFFFF', bg: '#16A34A' },
-  { label: 'Create DPR', icon: ClipboardCheck, path: '/progress?tab=timeline', color: '#0D1117', bg: '#FCC300' },
+  { label: 'Create DPR', icon: ClipboardCheck, path: '/dpr?action=create', color: '#0D1117', bg: '#FCC300' },
   { label: 'Record Expense', icon: Receipt, path: '/finance', color: '#FFFFFF', bg: '#DC2626' },
   { label: 'Req Material', icon: Package, path: '/material-requests', color: '#FFFFFF', bg: '#8B5CF6' },
 ];

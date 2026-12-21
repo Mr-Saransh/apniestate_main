@@ -15,7 +15,7 @@ import {
   ChevronDown, ChevronRight
 } from "lucide-react";
 import { useTranslation } from 'react-i18next';
-import { subscriptionApi, CompanyEntitlements } from '@/api/subscription';
+import { type CompanyEntitlements } from '@/api/subscription';
 import { apiClient } from '@/api/client';
 
 type NavSubItem = { id: string; label: string; icon: React.ElementType };
@@ -41,7 +41,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
   const [unreadCount, setUnreadCount] = React.useState(0);
 
   React.useEffect(() => {
-    subscriptionApi.getEntitlements()
+    apiClient.get<CompanyEntitlements>('/subscription/entitlements', { ttl: 60000 })
       .then(res => {
         if (res.success && res.data) {
           setEntitlements(res.data);
@@ -51,14 +51,14 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
   }, []);
 
   React.useEffect(() => {
-    apiClient.get<any>('/notifications?unread=true')
+    apiClient.get<any>('/notifications?unread=true', { ttl: 45000 })
       .then(res => {
         if (res.data?.unread_count !== undefined) {
           setUnreadCount(res.data.unread_count);
         }
       })
       .catch(() => {});
-  }, [location.pathname]);
+  }, []);
 
   const isHrmPath = location.pathname === '/crm' && (location.search.includes('tab=hrm') || location.search.includes('tab=hrm-'));
   const [hrmExpanded, setHrmExpanded] = React.useState(true);

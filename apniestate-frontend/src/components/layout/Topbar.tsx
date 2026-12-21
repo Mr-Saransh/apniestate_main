@@ -56,9 +56,9 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
     setShowTutorial(true);
   };
 
-  // Fetch real unread notification count
+  // Fetch real unread notification count (cached 45s across route transitions)
   useEffect(() => {
-    apiClient.get<any>('/notifications?unread=true')
+    apiClient.get<any>('/notifications?unread=true', { ttl: 45000 })
       .then(res => {
         if (res.data?.unread_count !== undefined) {
           setUnreadCount(res.data.unread_count);

@@ -37,6 +37,14 @@ export interface DPR {
   }>;
   issues_faced?: any;
   photos?: any;
+  resolved_photos?: Array<{
+    id: string;
+    url: string;
+    thumbnail_url?: string;
+    name?: string;
+    category?: string;
+    created_at?: string;
+  }>;
   
   status: "DRAFT" | "SUBMITTED" | "APPROVED";
   created_at: string;
@@ -163,13 +171,102 @@ export interface CreateDprData {
   consumptions?: DprConsumptionPayload[] | null;
 }
 
+export interface CombinedDprReport {
+  range: { start_date: string; end_date: string };
+  totals: {
+    total_reports: number;
+    approved_reports: number;
+    submitted_reports: number;
+    draft_reports: number;
+    total_present: number;
+    total_absent: number;
+    total_overtime_hours: number;
+    total_photos: number;
+    total_materials_entries: number;
+  };
+  materials_consumed: Array<{
+    material_id: string;
+    name: string;
+    unit: string;
+    total_quantity: number;
+  }>;
+  milestones_summary: Array<{
+    id: string;
+    name: string;
+    status: string;
+    progress_percentage: number;
+    area_unit: string;
+    total_area: number;
+    completed_area: number;
+    reported_area_in_range: number;
+  }>;
+  entries: Array<{
+    id: string;
+    report_date: string;
+    site_name: string;
+    project_name: string;
+    submitter_name: string;
+    status: string;
+    summary: string;
+    work_completed?: string | null;
+    work_in_progress?: string | null;
+    tomorrow_plan?: string | null;
+    reasons_for_delay?: string | null;
+    weather?: string | null;
+    milestone_name?: string | null;
+    work_completed_area?: number | null;
+    area_unit?: string;
+    completion_percentage?: number | null;
+    photos_count: number;
+  }>;
+  photos: Array<{
+    id: string;
+    dpr_id: string;
+    report_date: string;
+    site_name: string;
+    project_name: string;
+    url: string;
+    thumbnail_url?: string;
+    name?: string;
+    category?: string;
+  }>;
+}
+
 export const dprApi = {
-  getAll: (filters?: { project_id?: string; site_id?: string; date?: string }) => {
+  getAll: (filters?: {
+    project_id?: string;
+    site_id?: string;
+    date?: string;
+    start_date?: string;
+    end_date?: string;
+    status?: string;
+    limit?: number;
+  }) => {
     const params = new URLSearchParams();
     if (filters?.project_id) params.append('project_id', filters.project_id);
     if (filters?.site_id) params.append('site_id', filters.site_id);
     if (filters?.date) params.append('date', filters.date);
+    if (filters?.start_date) params.append('start_date', filters.start_date);
+    if (filters?.end_date) params.append('end_date', filters.end_date);
+    if (filters?.status) params.append('status', filters.status);
+    if (filters?.limit) params.append('limit', String(filters.limit));
     return apiClient.get<DPR[]>(`/dpr?${params.toString()}`);
+  },
+
+  getCombinedReport: (filters?: {
+    project_id?: string;
+    site_id?: string;
+    start_date?: string;
+    end_date?: string;
+    status?: string;
+  }) => {
+    const params = new URLSearchParams({ combined: 'true' });
+    if (filters?.project_id) params.append('project_id', filters.project_id);
+    if (filters?.site_id) params.append('site_id', filters.site_id);
+    if (filters?.start_date) params.append('start_date', filters.start_date);
+    if (filters?.end_date) params.append('end_date', filters.end_date);
+    if (filters?.status) params.append('status', filters.status);
+    return apiClient.get<CombinedDprReport>(`/dpr?${params.toString()}`);
   },
 
   getById: (id: string) => apiClient.get<DPR>(`/dpr/${id}`),

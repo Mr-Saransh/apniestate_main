@@ -1,6 +1,12 @@
 import { prisma } from "@/lib/prisma";
+import { TtlMemoryCache } from "@/lib/memory-cache";
+
+const reminderThrottleCache = new TtlMemoryCache<boolean>(2000);
 
 export async function checkAndGenerateReminders(userId: string) {
+  if (reminderThrottleCache.get(userId)) return;
+  reminderThrottleCache.set(userId, true, 120_000);
+
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },

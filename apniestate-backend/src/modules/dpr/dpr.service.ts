@@ -4,20 +4,79 @@ import { CreateDprInput, UpdateDprInput } from "./dpr.schema";
 const STOCK_IN_TYPES = ["IN", "GRN_RECEIPT", "RETURN", "TRANSFER_IN"];
 const STOCK_OUT_TYPES = ["OUT", "MATERIAL_ISSUE", "DAMAGE", "TRANSFER_OUT"];
 
-export async function getDprs(filters?: { project_id?: string; site_id?: string; date?: string; company_id?: string }) {
+export interface ResolvedDprPhoto {
+  id: string;
+  url: string;
+  thumbnail_url?: string;
+  name?: string;
+  category?: string;
+  created_at?: string;
+}
+
+function normalizeLegacyPhotoUrls(photos: unknown): string[] {
+  if (!photos) return [];
+  let arr: unknown = photos;
+  if (typeof arr === "string") {
+    const rawStr = arr;
+    try {
+      arr = JSON.parse(rawStr);
+    } catch {
+      return rawStr.trim() ? [rawStr.trim()] : [];
+    }
+  }
+  if (!Array.isArray(arr) && typeof arr === "object" && arr !== null) {
+    arr = (arr as { urls?: unknown }).urls || [];
+  }
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .map((item) => (typeof item === "string" ? item : (item as { url?: string; secure_url?: string })?.url || (item as { secure_url?: string })?.secure_url || ""))
+    .filter((u): u is string => typeof u === "string" && u.trim().length > 0);
+}
+
+export async function getDprs(filters?: {
+  project_id?: string;
+  site_id?: string;
+  date?: string;
+  start_date?: string;
+  end_date?: string;
+  status?: string;
+  limit?: number;
+  company_id?: string;
+}) {
   const where: any = { deleted_at: null };
   if (filters?.site_id) where.site_id = filters.site_id;
   if (filters?.project_id) where.project_id = filters.project_id;
   if (filters?.company_id) where.company_id = filters.company_id;
-  
-  if (filters?.date) {
-    const d = new Date(filters.date);
-    d.setUTCHours(0, 0, 0, 0);
-    where.report_date = d;
+  if (filters?.status && ["DRAFT", "SUBMITTED", "APPROVED"].includes(filters.status)) {
+    where.status = filters.status;
   }
+
+  if (filters?.date) {
+    const start = new Date(filters.date);
+    start.setUTCHours(0, 0, 0, 0);
+    const end = new Date(filters.date);
+    end.setUTCHours(23, 59, 59, 999);
+    where.report_date = { gte: start, lte: end };
+  } else if (filters?.start_date || filters?.end_date) {
+    const range: { gte?: Date; lte?: Date } = {};
+    if (filters.start_date) {
+      const s = new Date(filters.start_date);
+      s.setUTCHours(0, 0, 0, 0);
+      if (Number.isFinite(s.getTime())) range.gte = s;
+    }
+    if (filters.end_date) {
+      const e = new Date(filters.end_date);
+      e.setUTCHours(23, 59, 59, 999);
+      if (Number.isFinite(e.getTime())) range.lte = e;
+    }
+    if (range.gte || range.lte) where.report_date = range;
+  }
+
+  const take = Math.min(300, Math.max(1, filters?.limit || 120));
 
   const dprs = await prisma.dailyReport.findMany({
     where,
+    take,
     include: {
       site: { select: { id: true, name: true, project: { select: { id: true, name: true } } } },
       submitter: { select: { id: true, name: true } },
@@ -28,10 +87,234 @@ export async function getDprs(filters?: { project_id?: string; site_id?: string;
         }
       }
     },
-    orderBy: { report_date: "desc" }
+    orderBy: [{ report_date: "desc" }, { created_at: "desc" }]
   });
 
-  return dprs;
+  if (dprs.length === 0) return [];
+
+  const dprIds = dprs.map((d) => d.id);
+  const attachments = await prisma.attachment.findMany({
+    where: {
+      entity_type: "DPR",
+      entity_id: { in: dprIds },
+      deleted_at: null,
+    },
+    select: {
+      id: true,
+      entity_id: true,
+      category: true,
+      file_name: true,
+      original_name: true,
+      mime_type: true,
+      secure_url: true,
+      thumbnail_url: true,
+      created_at: true,
+    },
+    orderBy: { created_at: "desc" },
+  });
+
+  const attByDpr = new Map<string, typeof attachments>();
+  for (const att of attachments) {
+    const list = attByDpr.get(att.entity_id) || [];
+    list.push(att);
+    attByDpr.set(att.entity_id, list);
+  }
+
+  return dprs.map((dpr) => {
+    const attRows = attByDpr.get(dpr.id) || [];
+    const seenUrls = new Set<string>();
+    const resolvedPhotos: ResolvedDprPhoto[] = [];
+
+    for (const att of attRows) {
+      if (att.mime_type?.startsWith("image/") && att.secure_url && !seenUrls.has(att.secure_url)) {
+        seenUrls.add(att.secure_url);
+        resolvedPhotos.push({
+          id: att.id,
+          url: att.secure_url,
+          thumbnail_url: att.thumbnail_url || att.secure_url,
+          name: att.original_name || att.file_name,
+          category: att.category || "Progress Photo",
+          created_at: att.created_at.toISOString(),
+        });
+      }
+    }
+
+    const legacyUrls = normalizeLegacyPhotoUrls(dpr.photos);
+    legacyUrls.forEach((url, idx) => {
+      if (!seenUrls.has(url)) {
+        seenUrls.add(url);
+        resolvedPhotos.push({
+          id: `legacy-${dpr.id}-${idx}`,
+          url,
+          thumbnail_url: url,
+          name: `Photo ${idx + 1}`,
+          category: "Progress Photo",
+          created_at: dpr.report_date.toISOString(),
+        });
+      }
+    });
+
+    return {
+      ...dpr,
+      attachments: attRows,
+      resolved_photos: resolvedPhotos,
+    };
+  });
+}
+
+export async function getCombinedDprReport(filters?: {
+  project_id?: string;
+  site_id?: string;
+  start_date?: string;
+  end_date?: string;
+  status?: string;
+  company_id?: string;
+}) {
+  const effectiveEnd = filters?.end_date || new Date().toISOString().slice(0, 10);
+  const dprs = await getDprs({
+    project_id: filters?.project_id,
+    site_id: filters?.site_id,
+    start_date: filters?.start_date,
+    end_date: effectiveEnd,
+    status: filters?.status,
+    company_id: filters?.company_id,
+    limit: 300,
+  });
+
+  const materialTotalsMap = new Map<string, { material_id: string; name: string; unit: string; total_quantity: number }>();
+  const milestonesMap = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      status: string;
+      progress_percentage: number;
+      area_unit: string;
+      total_area: number;
+      completed_area: number;
+      reported_area_in_range: number;
+    }
+  >();
+
+  let approvedCount = 0;
+  let submittedCount = 0;
+  let draftCount = 0;
+  let totalPresent = 0;
+  let totalAbsent = 0;
+  let totalOvertimeHours = 0;
+  let earliestDate: Date | null = null;
+  let latestDate: Date | null = null;
+
+  const photos: Array<
+    ResolvedDprPhoto & { dpr_id: string; report_date: string; site_name: string; project_name: string }
+  > = [];
+
+  const entries = dprs.map((dpr: any) => {
+    if (dpr.status === "APPROVED") approvedCount++;
+    else if (dpr.status === "SUBMITTED") submittedCount++;
+    else draftCount++;
+
+    const rd = new Date(dpr.report_date);
+    if (!earliestDate || rd < earliestDate) earliestDate = rd;
+    if (!latestDate || rd > latestDate) latestDate = rd;
+
+    if (dpr.attendance_data && typeof dpr.attendance_data === "object") {
+      totalPresent += Number(dpr.attendance_data.workersPresent || 0);
+      totalAbsent += Number(dpr.attendance_data.workersAbsent || 0);
+      totalOvertimeHours += Number(dpr.attendance_data.totalOvertime || 0);
+    }
+
+    if (Array.isArray(dpr.material_consumptions)) {
+      for (const mc of dpr.material_consumptions) {
+        const name = mc.material?.name || "Material";
+        const unit = mc.material?.unit || mc.unit || "";
+        const key = `${mc.material_id || name}::${unit}`;
+        const existing = materialTotalsMap.get(key);
+        if (existing) {
+          existing.total_quantity += Number(mc.quantity || 0);
+        } else {
+          materialTotalsMap.set(key, {
+            material_id: mc.material_id || key,
+            name,
+            unit,
+            total_quantity: Number(mc.quantity || 0),
+          });
+        }
+      }
+    }
+
+    if (dpr.milestone) {
+      const m = dpr.milestone;
+      const existing = milestonesMap.get(m.id);
+      if (existing) {
+        existing.reported_area_in_range += Number(dpr.work_completed_area || 0);
+      } else {
+        milestonesMap.set(m.id, {
+          id: m.id,
+          name: m.name,
+          status: m.status || "IN_PROGRESS",
+          progress_percentage: Number(m.progress_percentage || 0),
+          area_unit: m.area_unit || "sq m",
+          total_area: Number(m.total_area || 0),
+          completed_area: Number(m.completed_area || 0),
+          reported_area_in_range: Number(dpr.work_completed_area || 0),
+        });
+      }
+    }
+
+    const dprPhotos: ResolvedDprPhoto[] = dpr.resolved_photos || [];
+    for (const p of dprPhotos) {
+      photos.push({
+        ...p,
+        dpr_id: dpr.id,
+        report_date: dpr.report_date,
+        site_name: dpr.site?.name || "Site",
+        project_name: dpr.site?.project?.name || "Project",
+      });
+    }
+
+    return {
+      id: dpr.id,
+      report_date: dpr.report_date,
+      site_name: dpr.site?.name || "Site",
+      project_name: dpr.site?.project?.name || "Project",
+      submitter_name: dpr.submitter?.name || "Staff",
+      status: dpr.status,
+      summary: dpr.summary,
+      work_completed: dpr.work_completed,
+      work_in_progress: dpr.work_in_progress,
+      tomorrow_plan: dpr.tomorrow_plan,
+      reasons_for_delay: dpr.reasons_for_delay,
+      weather: dpr.weather,
+      milestone_name: dpr.milestone?.name || null,
+      work_completed_area: dpr.work_completed_area ?? null,
+      area_unit: dpr.milestone?.area_unit || "sq m",
+      completion_percentage: dpr.completion_percentage ?? null,
+      photos_count: dprPhotos.length,
+    };
+  });
+
+  return {
+    range: {
+      start_date: filters?.start_date || (earliestDate ? (earliestDate as Date).toISOString().slice(0, 10) : effectiveEnd),
+      end_date: effectiveEnd,
+    },
+    totals: {
+      total_reports: dprs.length,
+      approved_reports: approvedCount,
+      submitted_reports: submittedCount,
+      draft_reports: draftCount,
+      total_present: totalPresent,
+      total_absent: totalAbsent,
+      total_overtime_hours: totalOvertimeHours,
+      total_photos: photos.length,
+      total_materials_entries: materialTotalsMap.size,
+    },
+    materials_consumed: Array.from(materialTotalsMap.values()).sort((a, b) => b.total_quantity - a.total_quantity),
+    milestones_summary: Array.from(milestonesMap.values()),
+    entries,
+    photos,
+  };
 }
 
 export async function getDprById(id: string, companyId?: string) {
