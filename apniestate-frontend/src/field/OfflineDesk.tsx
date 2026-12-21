@@ -33,7 +33,7 @@ export function SyncStatus(){
   </aside>;
 }
 
-export function OfflineDesk(){
+export function OfflineDesk({onOpenFullApp}:{onOpenFullApp?:()=>void}={}){
   const {user,logout}=useAuth();
   const [setup,set]=useState<Awaited<ReturnType<typeof available>>>();
   const [site,choose]=useState("");
@@ -61,8 +61,11 @@ export function OfflineDesk(){
   return <main className="mx-auto max-w-lg p-4 space-y-4 text-slate-800 bg-white min-h-screen pb-40">
     <h1 className="text-xl font-bold">Apni Estate / Offline</h1>
     <p>Reconnect for workspace records, requests and verification. Pending items stay on this device until synced or signed out.</p>
-    <button className="underline p-2" onClick={()=>location.reload()}>Reconnect</button>
-    <button className="underline p-2" onClick={()=>void logout()}>Sign out</button>
+    <div className="flex flex-wrap gap-3 items-center">
+      <button className="underline p-2" onClick={()=>location.reload()}>Reconnect</button>
+      {onOpenFullApp&&<button className="rounded-lg bg-slate-900 text-white px-3 py-1.5 text-sm font-medium" onClick={onOpenFullApp}>Open Full App</button>}
+      <button className="underline p-2" onClick={()=>void logout()}>Sign out</button>
+    </div>
     <p role="status">{message}</p>
     {setup&&!site&&<p>Open Site Workforce or the labour register online to prepare your sites.</p>}
     {setup&&site&&<>

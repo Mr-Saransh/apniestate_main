@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, type React
 import { authApi, type AuthUser, type LoginCredentials, type SignupCredentials, type Membership, type AuthResponse } from '@/api/auth';
 import { permissionsApi } from '@/api/permissions';
 import {clearOffline} from "@/field/offline";
+import {loadOfflinePermissions, saveOfflinePermissions} from "@/lib/offlineSync";
 import { apiClient } from '@/api/client';
 
 interface AuthContextType {
@@ -82,8 +83,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPermissionsToken(null);
     if (token) {
       permissionsApi.getMyPermissions().then(res => {
-        if (current && res.success && res.data) setPermissions(res.data.permissions);
-      }).catch(() => {}).finally(() => {
+        if (current && res.success && res.data) {
+          setPermissions(res.data.permissions);
+          if (user) saveOfflinePermissions(user, res.data.permissions);
+        }
+      }).catch(() => {
+        if (current && user) {
+          const cached = loadOfflinePermissions(user);
+          if (cached) setPermissions(cached);
+        }
+      }).finally(() => {
         if (current) setPermissionsToken(token);
       });
     }

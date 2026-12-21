@@ -1,3 +1,15 @@
+import {
+  clearAllOfflineData,
+  enqueueOfflineMutation,
+  getCurrentScopeKey,
+  isQueueableMutation,
+  loadOfflineGet,
+  saveOfflineGet,
+  syncOfflineOutbox,
+  type OutboxMutation,
+  type SyncMethod,
+} from '@/lib/offlineSync';
+
 export function resolveApiBase(rawUrl: string | undefined = import.meta.env.VITE_API_URL): string {
   const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
   if (!trimmed) return '/api';
@@ -13,6 +25,9 @@ interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
   message?: string;
+  queued?: boolean;
+  offline?: boolean;
+  offlineCached?: boolean;
   error?: {
     code: string;
     message: string;
@@ -28,6 +43,12 @@ interface CacheEntry<T> {
 interface GetOptions {
   ttl?: number;
   noCache?: boolean;
+  noOfflineCache?: boolean;
+}
+
+export interface MutationOptions {
+  skipOfflineQueue?: boolean;
+  offlineLabel?: string;
 }
 
 class ApiClient {
@@ -198,12 +219,17 @@ class ApiClient {
       return json;
     } catch (error) {
       // Retry on Network Errors (fetch throws TypeError)
-      if (error instanceof TypeError && retries > 0) {
+      if (error instanceof TypeError && retries > 0 && navigator.onLine) {
         await new Promise(resolve => setTimeout(resolve, 800));
         return this.request<T>(endpoint, options, retries - 1);
       }
       if (error instanceof ApiError) throw error;
-      throw new ApiError('Network Error or Backend Unavailable', 0);
+      throw new ApiError(
+        navigator.onLine
+          ? 'Network Error or Backend Unavailable'
+          : 'You are offline — changes will sync automatically when connected',
+        0
+      );
     }
   }
 
@@ -227,7 +253,9 @@ class ApiClient {
           return cached.data;
         } else if (age < ttl * 3) {
           // SWR: return stale data immediately and refresh silently in background
-          this.fetchAndCache<T>(endpoint, cacheKey).catch(() => {});
+          if (navigator.onLine) {
+            this.fetchAndCache<T>(endpoint, cacheKey, getOptions).catch(() => {});
+          }
           return cached.data;
         }
       }
@@ -238,8 +266,8 @@ class ApiClient {
       return this.inFlightRequests.get(cacheKey)!;
     }
 
-    // 3. Perform network fetch
-    const fetchPromise = this.fetchAndCache<T>(endpoint, cacheKey);
+    // 3. Perform network fetch (with IndexedDB offline fallback)
+    const fetchPromise = this.fetchAndCache<T>(endpoint, cacheKey, getOptions);
     this.inFlightRequests.set(cacheKey, fetchPromise);
 
     try {
@@ -249,39 +277,152 @@ class ApiClient {
     }
   }
 
-  private async fetchAndCache<T>(endpoint: string, cacheKey: string): Promise<ApiResponse<T>> {
-    const res = await this.request<T>(endpoint, { method: 'GET' });
-    if (res.success && res.data !== undefined && cacheKey.startsWith(this.cacheEpoch + ':')) {
-      this.cache.set(cacheKey, { data: res, timestamp: Date.now() });
+  private async fetchAndCache<T>(
+    endpoint: string,
+    cacheKey: string,
+    getOptions?: GetOptions
+  ): Promise<ApiResponse<T>> {
+    try {
+      const res = await this.request<T>(endpoint, { method: 'GET' });
+      if (res.success && res.data !== undefined && cacheKey.startsWith(this.cacheEpoch + ':')) {
+        this.cache.set(cacheKey, { data: res, timestamp: Date.now() });
+        void saveOfflineGet(endpoint, res);
+      }
+      return res;
+    } catch (err) {
+      const isNetworkFailure =
+        !navigator.onLine || (err instanceof ApiError && err.status === 0);
+      if (isNetworkFailure && !getOptions?.noOfflineCache) {
+        const offlineCached = await loadOfflineGet<ApiResponse<T>>(endpoint);
+        if (offlineCached) {
+          const fallback: ApiResponse<T> = { ...offlineCached, offlineCached: true };
+          if (cacheKey.startsWith(this.cacheEpoch + ':')) {
+            this.cache.set(cacheKey, { data: fallback, timestamp: Date.now() });
+          }
+          return fallback;
+        }
+      }
+      throw err;
     }
-    return res;
   }
 
-  async post<T>(endpoint: string, body?: unknown): Promise<ApiResponse<T>> {
-    const res = await this.request<T>(endpoint, {
-      method: 'POST',
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    this.invalidateForEndpoint(endpoint);
-    return res;
+  private buildOptimisticData<T>(endpoint: string, body: unknown, queuedId: string): T {
+    const idFromPath = endpoint.split('?')[0].split('/').filter(Boolean).pop();
+    const base =
+      body && typeof body === 'object' && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : {};
+    return {
+      ...base,
+      id: (base.id as string) || idFromPath || `offline_${queuedId}`,
+      _offlinePending: true,
+    } as T;
   }
 
-  async patch<T>(endpoint: string, body?: unknown): Promise<ApiResponse<T>> {
-    const res = await this.request<T>(endpoint, {
-      method: 'PATCH',
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    this.invalidateForEndpoint(endpoint);
-    return res;
+  private async mutate<T>(
+    method: SyncMethod,
+    endpoint: string,
+    body?: unknown,
+    mutationOptions?: MutationOptions
+  ): Promise<ApiResponse<T>> {
+    const canQueue =
+      !mutationOptions?.skipOfflineQueue &&
+      isQueueableMutation(method, endpoint) &&
+      Boolean(getCurrentScopeKey());
+
+    const queueFallback = async () => {
+      const item = await enqueueOfflineMutation(
+        method,
+        endpoint,
+        body,
+        mutationOptions?.offlineLabel
+      );
+      this.invalidateForEndpoint(endpoint);
+      return {
+        success: true,
+        queued: true,
+        offline: true,
+        data: this.buildOptimisticData<T>(endpoint, body, item.id),
+        message: 'Saved offline — will sync automatically when connected',
+      } satisfies ApiResponse<T>;
+    };
+
+    if (canQueue && !navigator.onLine) {
+      return queueFallback();
+    }
+
+    try {
+      const res = await this.request<T>(endpoint, {
+        method,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      this.invalidateForEndpoint(endpoint);
+      return res;
+    } catch (err) {
+      if (canQueue && (err instanceof TypeError || (err instanceof ApiError && err.status === 0))) {
+        return queueFallback();
+      }
+      throw err;
+    }
   }
 
-  async put<T>(endpoint: string, body?: unknown): Promise<ApiResponse<T>> {
-    const res = await this.request<T>(endpoint, {
-      method: 'PUT',
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    this.invalidateForEndpoint(endpoint);
-    return res;
+  async syncOfflineQueue(includeFailed = false): Promise<{ synced: number; failed: number }> {
+    return syncOfflineOutbox(
+      {
+        verifyLicense: async () => {
+          const scope = getCurrentScopeKey();
+          if (!scope) return false;
+          const u = JSON.parse(localStorage.getItem('user') || 'null');
+          const res = await this.request<{
+            is_active?: boolean;
+            company_id?: string | null;
+            actor_id?: string;
+            role?: string;
+          }>('/subscription/entitlements', { method: 'GET' }, 1);
+          const data = res?.data;
+          if (!data?.is_active) return false;
+          if (data.actor_id && u?.id && data.actor_id !== u.id) return false;
+          if (data.company_id && u?.company_id && data.company_id !== u.company_id) return false;
+          if (data.role && u?.role && data.role !== u.role) return false;
+          return true;
+        },
+        replay: async (item: OutboxMutation) => {
+          await this.request(
+            item.endpoint,
+            {
+              method: item.method,
+              headers: {
+                'X-Idempotency-Key': item.idempotencyKey,
+                'X-Offline-Sync': '1',
+              },
+              body: item.body !== undefined ? JSON.stringify(item.body) : undefined,
+            },
+            1
+          );
+          this.invalidateForEndpoint(item.endpoint);
+        },
+        onSynced: () => {
+          this.clearCache();
+        },
+      },
+      { includeFailed }
+    );
+  }
+
+  async clearOfflineStorage(): Promise<void> {
+    await clearAllOfflineData();
+  }
+
+  async post<T>(endpoint: string, body?: unknown, mutationOptions?: MutationOptions): Promise<ApiResponse<T>> {
+    return this.mutate<T>('POST', endpoint, body, mutationOptions);
+  }
+
+  async patch<T>(endpoint: string, body?: unknown, mutationOptions?: MutationOptions): Promise<ApiResponse<T>> {
+    return this.mutate<T>('PATCH', endpoint, body, mutationOptions);
+  }
+
+  async put<T>(endpoint: string, body?: unknown, mutationOptions?: MutationOptions): Promise<ApiResponse<T>> {
+    return this.mutate<T>('PUT', endpoint, body, mutationOptions);
   }
 
   async privateImage(endpoint:string,retry=true):Promise<Blob> {
@@ -319,10 +460,8 @@ class ApiClient {
     return json;
   }
 
-  async delete<T>(endpoint: string): Promise<ApiResponse<T>> {
-    const res = await this.request<T>(endpoint, { method: 'DELETE' });
-    this.invalidateForEndpoint(endpoint);
-    return res;
+  async delete<T>(endpoint: string, mutationOptions?: MutationOptions): Promise<ApiResponse<T>> {
+    return this.mutate<T>('DELETE', endpoint, undefined, mutationOptions);
   }
 }
 

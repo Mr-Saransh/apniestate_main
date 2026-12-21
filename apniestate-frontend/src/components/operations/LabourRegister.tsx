@@ -130,8 +130,14 @@ export default function LabourRegister() {
         date: new Date(date).toISOString(),
         entries: Object.values(entries).filter(e => e.present_count > 0 || e.half_day_count > 0 || e.ot_hours > 0)
       };
-      await apiClient.post('/labour-logs', payload);
-      alert('Attendance saved successfully');
+      const res = await apiClient.post('/labour-logs', payload, {
+        offlineLabel: 'Save Labour Attendance',
+      });
+      alert(
+        res?.queued
+          ? 'Attendance saved offline — will sync automatically when connected'
+          : 'Attendance saved successfully'
+      );
     } catch (err) {
       console.error(err);
       alert('Failed to save attendance');

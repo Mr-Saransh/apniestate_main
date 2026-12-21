@@ -1,5 +1,5 @@
 import SubscriptionGate from "@/components/shared/SubscriptionGate";
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
@@ -10,6 +10,7 @@ const AppLayout=lazy(()=>import('@/components/layout/AppLayout'));
 import RouteGuard from '@/components/shared/RouteGuard';
 import SubscriptionBanner from '@/components/shared/SubscriptionBanner';
 import { isHrOnlyUser } from '@/config/crm-permissions';
+import { OFFLINE_SYNCED_EVENT } from '@/lib/offlineSync';
 
 function IndexRedirect() {
   const { user } = useAuth();
@@ -30,6 +31,14 @@ function IndexRedirect() {
     return <Navigate to="/crm" replace />;
   }
   return <Navigate to="/dashboard" replace />;
+}
+
+function HomeRoute() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) return <PageFallback />;
+  if (isAuthenticated) return <Navigate replace to="/app" />;
+  if (!navigator.onLine) return <Navigate replace to="/login" />;
+  return <LandingPage />;
 }
 
 // Lazy-loaded pages for lightning-fast initial load & route code splitting
@@ -106,6 +115,18 @@ const queryClient = new QueryClient({
 });
 
 export default function App() {
+  useEffect(() => {
+    const invalidate = () => {
+      void queryClient.invalidateQueries();
+    };
+    window.addEventListener(OFFLINE_SYNCED_EVENT, invalidate);
+    window.addEventListener('field:synced', invalidate);
+    return () => {
+      window.removeEventListener(OFFLINE_SYNCED_EVENT, invalidate);
+      window.removeEventListener('field:synced', invalidate);
+    };
+  }, []);
+
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
@@ -118,7 +139,7 @@ export default function App() {
                     {/* Public routes */}
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/signup" element={<SignupPage />} />
-                    <Route path="/" element={navigator.onLine ? <LandingPage/> : <Navigate replace to="/app"/>}/>
+                    <Route path="/" element={<HomeRoute />} />
                     <Route path="/landing" element={<LandingPage />} />
                     
                     {/* Subscription & Profile Flow */}

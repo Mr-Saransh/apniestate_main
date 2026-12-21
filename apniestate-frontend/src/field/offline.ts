@@ -1,4 +1,5 @@
 import {apiClient,ApiError} from "@/api/client";
+import {clearAllOfflineData} from "@/lib/offlineSync";
 import type {AuthUser} from "@/api/auth";
 
 type Scope=Pick<AuthUser,"id"|"company_id"|"role">;
@@ -57,6 +58,7 @@ async function read<T>(scope:string,id:string):Promise<{data:T;photo?:Blob}|unde
     photo:split+1<bytes.length?new Blob([bytes.slice(split+1)],{type:"image/jpeg"}):undefined};
 }
 export async function clearOffline(){
+  await clearAllOfflineData().catch(()=>{});
   if(!window.indexedDB)return;
   await writes;
   await store(s=>s.clear(),"readwrite");
@@ -95,7 +97,7 @@ async function send(item:Item){
     body.set("photo",item.photo,"group.jpg");body.set("payload",JSON.stringify(item.payload));
     return apiClient.upload(item.endpoint,body);
   }
-  return apiClient.post(item.endpoint,item.payload);
+  return apiClient.post(item.endpoint,item.payload,{skipOfflineQueue:true});
 }
 export async function submitField(u:Scope,item:Item){
   if(navigator.onLine){

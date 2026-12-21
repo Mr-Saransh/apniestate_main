@@ -10,7 +10,17 @@ const DEFAULT_PROD_ORIGINS = [
 ];
 
 const DEV_ORIGIN_PATTERN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
-const APNIESTATE_VERCEL_ORIGIN_PATTERN = /^https:\/\/apniestate(?:-[a-z0-9-]+)*\.vercel\.app$/i;
+const APNIESTATE_VERCEL_ORIGIN_PATTERN = /^https:\/\/(?:apniestate|apni-estate)(?:-[a-z0-9-]+)*\.vercel\.app$/i;
+
+function normalizeOrigin(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return trimmed.replace(/\/+$/, "");
+  }
+}
 
 function getConfiguredOrigins(): string[] {
   const raw = [
@@ -22,12 +32,12 @@ function getConfiguredOrigins(): string[] {
 
   return raw
     .split(",")
-    .map((value) => value.trim().replace(/\/+$/, ""))
-    .filter(Boolean);
+    .map(normalizeOrigin)
+    .filter((value): value is string => Boolean(value));
 }
 
 function isOriginAllowed(origin: string, configuredOrigins: string[]): boolean {
-  const cleanOrigin = origin.replace(/\/+$/, "");
+  const cleanOrigin = normalizeOrigin(origin) || origin.replace(/\/+$/, "");
   if (configuredOrigins.includes(cleanOrigin) || DEFAULT_PROD_ORIGINS.includes(cleanOrigin)) {
     return true;
   }
@@ -54,7 +64,10 @@ export function middleware(req: NextRequest) {
   res.headers.set("Vary", "Origin");
   res.headers.set("Access-Control-Allow-Credentials", "true");
   res.headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  res.headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization, Cache-Control, Pragma, Expires");
+  res.headers.set(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, Cache-Control, Pragma, Expires, Idempotency-Key, X-Idempotency-Key, X-Offline-Sync"
+  );
   res.headers.set("Access-Control-Max-Age", "86400");
 
   if (req.method === "OPTIONS") {

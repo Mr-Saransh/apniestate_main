@@ -21,6 +21,10 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   const handleSendOtp = async () => {
+    if (!navigator.onLine) {
+      setError('You appear to be offline. Connect to the internet to request an OTP.');
+      return;
+    }
     if (!identifier) {
       setError('Please enter your email to receive an OTP.');
       return;
@@ -70,6 +74,12 @@ export default function LoginPage() {
       }
       if (loginMethod === 'otp' && !cleanOtp) {
         setError('Please enter the OTP sent to your email.');
+        setLoading(false);
+        return;
+      }
+
+      if (!navigator.onLine) {
+        setError('You appear to be offline. Connect to the internet to sign in.');
         setLoading(false);
         return;
       }

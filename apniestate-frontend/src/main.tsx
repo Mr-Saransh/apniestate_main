@@ -32,6 +32,9 @@ if(import.meta.env.PROD&&"serviceWorker" in navigator){
       };
       promptUpdate();
       registration.addEventListener("updatefound",()=>registration.installing?.addEventListener("statechange",promptUpdate));
+      window.addEventListener("online", () => {
+        registration.update().catch(() => {});
+      });
     }catch{console.warn("Offline mode unavailable");}
   });
 }

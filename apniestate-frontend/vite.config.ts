@@ -8,7 +8,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 function offlineShell():Plugin {
   return {name:"offline-shell",apply:"build",enforce:"post",generateBundle(_,bundle){
-    const paths=new Set(["/index.html","/manifest.json","/branding/manifest-icon-192.png","/branding/manifest-icon-512.png"]);
+    const paths=new Set(["/index.html","/manifest.json","/branding/favicon.ico","/branding/apple-touch-icon.png","/branding/manifest-icon-192.png","/branding/manifest-icon-512.png"]);
     const add=(key:string)=>{
       const chunk=bundle[key];
       if(!chunk||paths.has("/"+key))return;
@@ -16,7 +16,7 @@ function offlineShell():Plugin {
       if(chunk.type==="chunk")chunk.imports.forEach(add);
     };
     for(const [key,chunk] of Object.entries(bundle)){
-      if((chunk.type==="chunk"&&(chunk.isEntry||key.includes("browser-image-compression")))||key.endsWith(".css"))add(key);
+      if((chunk.type==="chunk"&&!key.includes("html2canvas"))||key.endsWith(".css"))add(key);
     }
     const source=readFileSync("worker.js","utf8").replace("__FILES__",JSON.stringify([...paths]));
     const version=createHash("sha256").update(source).update(readFileSync("index.html")).update(readFileSync("public/manifest.json")).digest("hex").slice(0,16);
