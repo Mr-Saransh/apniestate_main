@@ -21,7 +21,7 @@ export type SignupInput = z.infer<typeof SignupSchema>;
 
 export const SendOtpSchema = z.object({
   email: z.string().trim().toLowerCase().email("Please provide a valid email address"),
-  type: z.enum(["signup", "login"]).optional(),
+  type: z.enum(["signup", "login", "invitation"]).optional(),
 });
 
 export type SendOtpInput = z.infer<typeof SendOtpSchema>;

@@ -4,7 +4,7 @@ import { useProject } from '@/context/ProjectContext';
 import { Users, Plus, Minus, CheckCircle2, Wrench, Fuel } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import LabourRegister from '@/components/operations/LabourRegister';
-import EquipmentRegister from '@/components/operations/EquipmentRegister';
+const EquipmentRegister=React.lazy(()=>import('@/components/operations/EquipmentRegister'));
 
 interface LabourRow {
   id: string;

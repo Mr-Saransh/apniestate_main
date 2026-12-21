@@ -32,13 +32,7 @@ export async function createSubContractor(
   }
 
   // Verify access: project must match companyId or creatorId must be builder/manager
-  if (
-    companyId &&
-    project.company_id &&
-    project.company_id !== companyId &&
-    project.builder_id !== creatorId &&
-    project.manager_id !== creatorId
-  ) {
+  if (!companyId || project.company_id !== companyId) {
     throw new Error("Unauthorized to assign sub contractors to this project.");
   }
 
@@ -55,7 +49,7 @@ export async function createSubContractor(
   });
 
   if (user) {
-    if (user.role !== "SUB_CONTRACTOR") {
+    if (user.role !== "SUB_CONTRACTOR" || !user.is_active || !await prisma.companyMembership.count({ where: { user_id: user.id, company_id: companyId, status: "ACTIVE", roles: { has: "SUB_CONTRACTOR" } } })) {
       throw new Error(`A user with email '${cleanEmail}' already exists with role '${user.role}'. Please use a different email.`);
     }
   } else {
@@ -170,13 +164,7 @@ export async function assignSubContractor(
     throw new Error("Project not found.");
   }
 
-  if (
-    companyId &&
-    project.company_id &&
-    project.company_id !== companyId &&
-    project.builder_id !== creatorId &&
-    project.manager_id !== creatorId
-  ) {
+  if (!companyId || project.company_id !== companyId) {
     throw new Error("Unauthorized to assign sub contractors to this project.");
   }
 
@@ -184,7 +172,7 @@ export async function assignSubContractor(
     where: { id: input.user_id },
   });
 
-  if (!user || user.role !== "SUB_CONTRACTOR") {
+  if (!user || !user.is_active || !await prisma.companyMembership.count({ where: { user_id: user.id, company_id: companyId, status: "ACTIVE", roles: { has: "SUB_CONTRACTOR" } } })) {
     throw new Error("Sub Contractor user not found.");
   }
 
@@ -495,7 +483,7 @@ export async function reviewExpense(
   companyId: string | null
 ) {
   const expense = await prisma.subContractorExpense.findUnique({
-    where: { id: expenseId },
+    where: { id: expenseId, assignment: { project: { company_id: companyId }, OR: [{ company_id: companyId }, { company_id: null }] } },
     include: {
       assignment: {
         include: {
@@ -514,7 +502,7 @@ export async function reviewExpense(
 
   if (input.status === "APPROVED") {
     const updated = await prisma.subContractorExpense.update({
-      where: { id: expenseId },
+      where: { id: expenseId, assignment: { project: { company_id: companyId }, OR: [{ company_id: companyId }, { company_id: null }] } },
       data: {
         status: "APPROVED",
         approved_at: new Date(),
@@ -541,7 +529,7 @@ export async function reviewExpense(
   } else {
     // REJECTED
     const updated = await prisma.subContractorExpense.update({
-      where: { id: expenseId },
+      where: { id: expenseId, assignment: { project: { company_id: companyId }, OR: [{ company_id: companyId }, { company_id: null }] } },
       data: {
         status: "REJECTED",
         approved_at: null,
@@ -656,10 +644,10 @@ export async function updateSubContractorTask(
 export async function reviewSubContractorTask(
   taskId: string,
   action: "APPROVE" | "REJECT",
-  reviewerId: string
+  reviewerId: string, companyId: string
 ) {
   const task = await prisma.subContractorTask.findUnique({
-    where: { id: taskId },
+    where: { id: taskId, assignment: { project: { company_id: companyId }, OR: [{ company_id: companyId }, { company_id: null }] } },
     include: {
       assignment: {
         include: {
@@ -677,7 +665,7 @@ export async function reviewSubContractorTask(
   const newStatus = action === "APPROVE" ? "APPROVED" : "REJECTED";
 
   const updated = await prisma.subContractorTask.update({
-    where: { id: taskId },
+    where: { id: taskId, assignment: { project: { company_id: companyId }, OR: [{ company_id: companyId }, { company_id: null }] } },
     data: {
       status: newStatus,
       approved_at: action === "APPROVE" ? new Date() : null,

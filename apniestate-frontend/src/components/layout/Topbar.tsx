@@ -4,7 +4,6 @@ import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { useAppMode } from '@/context/AppModeContext';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { subscriptionApi, CompanyEntitlements } from '@/api/subscription';
 import { getUserCrmRole, isHrOnlyUser } from '@/config/crm-permissions';
 import { apiClient } from '@/api/client';
 
@@ -37,7 +36,6 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
   const initials = user?.name ? user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : 'AS';
   
   const [showSwitcher, setShowSwitcher] = useState(false);
-  const [entitlements, setEntitlements] = useState<CompanyEntitlements | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showTutorial, setShowTutorial] = useState(false);
   const [hasLoadedTutorial, setHasLoadedTutorial] = useState(false);
@@ -57,16 +55,6 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
     setHasLoadedTutorial(true);
     setShowTutorial(true);
   };
-
-  useEffect(() => {
-    subscriptionApi.getEntitlements()
-      .then(res => {
-        if (res.success && res.data) {
-          setEntitlements(res.data);
-        }
-      })
-      .catch(() => {});
-  }, [projects.length]);
 
   // Fetch real unread notification count
   useEffect(() => {

@@ -8,67 +8,9 @@ import {
 } from "@/lib/engines";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.sub },
-    select: { company_id: true, role: true }
-  });
-
-  let company_id = dbUser?.company_id || undefined;
-  const userRole = dbUser?.role || user.role || 'SITE_SUPERVISOR';
-
-  // Fallback: If company_id is not directly set on user, find it from their assigned site!
-  if (!company_id) {
-    const assignedSite = await prisma.site.findFirst({
-      where: { supervisor_id: user.sub },
-      select: { company_id: true }
-    });
-    if (assignedSite?.company_id) {
-      company_id = assignedSite.company_id;
-      await prisma.user.update({
-        where: { id: user.sub },
-        data: { company_id }
-      });
-    }
-  }
-
-  if (!company_id) {
-    return ok({
-      site: null,
-      overview: {
-        workforce: { present: 0, absent: 0 },
-        labourCost: 0,
-        tasksProgress: 0,
-        pendingMRs: 0,
-        dprSubmitted: false,
-        equipmentCount: { available: 0, inUse: 0 }
-      },
-      tasks: [],
-      alerts: [],
-      activities: [],
-      calendarEvents: [],
-      workerDistribution: [],
-      attendanceGraph: [],
-      weeklyLabourTrend: [],
-      materialConsumption: [],
-      equipmentUsage: { available: 0, inUse: 0, underMaintenance: 0 },
-      materialRequests: [],
-      inventoryStatus: [],
-      cashbookSummary: { credit: 0, debit: 0, balance: 0 },
-      upcomingDeliveries: []
-    });
-  }
-
-  // Use unified visibility logic to find the first accessible site
-  const siteWhere: any = { company_id };
-  if (userRole === "BUILDER" || userRole === "ADMIN") {
-    // see all
-  } else {
-    siteWhere.OR = [
-      { supervisor_id: user.sub },
-      { project: { builder_id: user.sub } },
-      { project: { manager_id: user.sub } }
-    ];
-  }
+  const company_id = user.company_id!;
+  // The shared scope covers direct supervision, site and project assignments.
+  const siteWhere = { company_id };
 
   // Find the user's active site context
   const site = await prisma.site.findFirst({

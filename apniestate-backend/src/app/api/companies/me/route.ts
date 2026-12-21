@@ -40,16 +40,6 @@ export const PATCH = withAuth(async (req: NextRequest, user) => {
       data: { name: body.name.trim() }
     });
     return ok(updatedCompany, "Company updated successfully");
-  } else {
-    const newCompany = await prisma.company.create({
-      data: { name: body.name.trim() }
-    });
-
-    await prisma.user.update({
-      where: { id: user.sub },
-      data: { company_id: newCompany.id }
-    });
-
-    return ok(newCompany, "Company created and assigned successfully");
   }
+  return notFound("Company");
 });

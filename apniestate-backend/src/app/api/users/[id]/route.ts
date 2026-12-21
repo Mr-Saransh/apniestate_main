@@ -21,6 +21,7 @@ export const PATCH = withPermission("users", "update")(async (req: NextRequest, 
   const parsed = await validateBody(req, UpdateUserSchema);
   if ("error" in parsed) return parsed.error;
 
+  if (id === user.sub && (parsed.data.role || parsed.data.crm_role !== undefined)) return forbidden();
   if (parsed.data.password !== undefined && user.role !== "BUILDER" && user.role !== "ADMIN") {
     return forbidden("Only Builders / Admins can change user passwords.");
   }
@@ -34,6 +35,7 @@ export const PATCH = withPermission("users", "update")(async (req: NextRequest, 
 
 export const DELETE = withPermission("users", "delete")(async (_req: NextRequest, user, ctx?: Ctx) => {
   const { id } = await ctx!.params;
+  if (id === user.sub) return forbidden();
   const success = await deleteUser(id, user.company_id);
   if (!success) return notFound("User");
   invalidateAuthUserCache(id);

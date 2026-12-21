@@ -42,110 +42,114 @@ export const GET = withAuth(async (request: any, user) => {
   }
 });
 
-export const POST = withAuth(async (request: any, user) => {
-  try {
-    const data = await request.json();
-    const { site_id, date, entries } = data;
+import {z} from "zod";
+import {randomUUID} from "node:crypto";
+import sharp from "sharp";
+import {badRequest,conflict,forbidden,ok,serverError} from "@/lib/response";
+import {capture,verifyLocation,workDay} from "@/lib/location";
+import {privatePhotos,retentionDays} from "@/storage/evidence";
 
-    if (!site_id || !date || !entries || !Array.isArray(entries)) {
-        return NextResponse.json({ success: false, error: 'Invalid payload' }, { status: 400 });
+const count=z.number().int().min(0).max(100000);
+const payload=z.object({
+  site_id:z.string().min(1),date:z.string().date().or(z.string().datetime()),
+  entries:z.array(z.object({category_id:z.string().min(1),present_count:count.default(0),
+    half_day_count:count.default(0),ot_hours:z.number().min(0).max(100000).default(0)})).max(500),
+  evidence:z.object({kind:z.enum(["MORNING","EVENING"]),submission_id:z.string().uuid(),reading:capture}).optional()
+});
+
+export const POST=withAuth(async(req,user)=>{
+  const company_id=user.company_id!;
+  if(Number(req.headers.get("content-length"))>1600000) return badRequest("Upload too large");
+  const multipart=req.headers.get("content-type")?.startsWith("multipart/form-data");
+  let input, photo;
+  try{
+    if(multipart){
+      const form=await req.formData();
+      input=JSON.parse(String(form.get("payload")));
+      photo=form.get("photo");
+    }else input=await req.json();
+  }catch{return badRequest("Invalid submission");}
+  const parsed=payload.safeParse(input);
+  if(!parsed.success||!!multipart!==!!parsed.data.evidence) return badRequest("Check attendance and photograph details.");
+  const {site_id,entries,evidence}=parsed.data;
+  const date=new Date(parsed.data.date.slice(0,10));
+  const site=await prisma.site.findFirst({where:{id:site_id}});
+  if(!site) return forbidden();
+  const ids=entries.map(e=>e.category_id);
+  const categories=await prisma.labourCategory.findMany({where:{id:{in:ids},company_id}});
+  if(categories.length!==ids.length) return forbidden();
+  const daily={site_id,date};
+  const scope={company_id,...daily};
+  const present=entries.filter(e=>e.present_count||e.half_day_count||e.ot_hours);
+  const verified=evidence&&verifyLocation(site,evidence.reading);
+  let stored:string|undefined;
+  let size=0;
+  if(evidence&&verified){
+    if(user.role!=="SITE_SUPERVISOR") return forbidden();
+    const prior=await prisma.labourEvidence.findFirst({where:{...scope,kind:evidence.kind}});
+    if(prior) return prior.supervisor_id===user.sub&&prior.submission_id===evidence.submission_id?
+      ok({saved:true}):conflict("This photograph is already recorded.");
+    if(!present.length||+date!==+workDay(verified.captured_at)||+date>+workDay()||+date<+workDay()-86400000)
+      return badRequest("Use the capture day's register with at least one entry.");
+    if(!photo||typeof photo==="string"||photo.type!=="image/jpeg"||photo.size>1200000||photo.size<100)
+      return badRequest("Select a JPEG up to 1.2 MB.");
+    let bytes;
+    try{
+      const source=Buffer.from(await photo.arrayBuffer());
+      if(source.readUIntBE(0,3)!==0xffd8ff) return badRequest("Invalid JPEG");
+      bytes=await sharp(source,{limitInputPixels:12000000,failOn:"warning"}).rotate()
+        .resize(1920,1920,{fit:"inside",withoutEnlargement:true}).jpeg({quality:85}).toBuffer();
+      size=bytes.length;
+    }catch{return badRequest("Invalid JPEG");}
+    try{stored=await privatePhotos.put(bytes);}catch{return serverError("Private upload failed");}
+  }
+  try{
+    await prisma.$transaction(async tx=>{
+      const reference_id="LABOUR_LOG_"+site_id+"_"+date.toISOString().slice(0,10);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${reference_id}))`;
+      if(evidence&&verified&&stored){
+        const id=randomUUID();
+        const attachment=await tx.attachment.create({data:{entity_type:"LABOUR_EVIDENCE",entity_id:id,
+          file_name:evidence.kind+".jpg",mime_type:"image/jpeg",file_size:size,company_id,secure_url:stored,uploaded_by:user.sub}});
+        await tx.labourEvidence.create({data:{id,...scope,...verified,project_id:site.project_id,
+          kind:evidence.kind,supervisor_id:user.sub,submission_id:evidence.submission_id,attachment_id:attachment.id,
+          expires_at:new Date(Date.now()+retentionDays()*86400000)}});
+      }
+      const old=await tx.labourLog.findMany({where:daily});
+      const keep:string[]=[];
+      let amount=0;
+      for(const e of present){
+        const cat=categories.find(c=>c.id===e.category_id)!;
+        const wage=Math.max(0,cat.daily_wage||0);
+        const regular_cost=e.present_count*wage;
+        const half_day_cost=e.half_day_count*wage*(cat.half_day_multiplier||0.5);
+        const ot_cost=e.ot_hours*wage/8*(cat.ot_multiplier||1.5);
+        const total_cost=regular_cost+half_day_cost+ot_cost;
+        amount+=total_cost;
+        const data={...daily,...e,regular_cost,half_day_cost,ot_cost,total_cost,marked_by:user.sub};
+        const prior=old.find(l=>l.category_id===e.category_id);
+        if(prior){keep.push(prior.id);await tx.labourLog.update({where:{id:prior.id},data});}
+        else await tx.labourLog.create({data});
+      }
+      const removed=old.filter(l=>!keep.includes(l.id)).map(l=>l.id);
+      if(removed.length) await tx.labourLog.deleteMany({where:{id:{in:removed}}});
+      const expenses=await tx.expense.findMany({where:{reference_id,site_id}});
+      if(expenses.length>1) throw Error("Duplicate expense requires review");
+      const data={...scope,reference_id,amount,category:"Labour",project_id:site.project_id,user_id:user.sub,
+        status:"APPROVED" as const,description:"Automated deduction for daily labour attendance on "+date.toISOString().slice(0,10)};
+      if(expenses.length){
+        if(amount>0) await tx.expense.update({where:{id:expenses[0].id},data});
+        else await tx.expense.delete({where:{id:expenses[0].id}});
+      }else if(amount>0) await tx.expense.create({data});
+    },{timeout:20000});
+    return ok({success:true,result:verified?.result});
+  }catch(error){
+    if(stored){
+      const orphan=stored;
+      const persisted=await prisma.attachment.count({where:{secure_url:orphan}}).catch(()=>null);
+      if(persisted===0) await privatePhotos.remove(orphan).catch(()=>console.warn("Unreferenced private upload needs cleanup"));
     }
-
-    const targetDate = new Date(date);
-
-    // Using transaction to batch upsert all categories for the day
-    const result = await prisma.$transaction(async (tx: any) => {
-        const ops = [];
-
-        // Delete existing logs for this site and date to replace them fresh
-        await tx.labourLog.deleteMany({
-            where: { site_id, date: targetDate }
-        });
-
-        // 1. Fetch categories to compute cost
-        const categoryIds = entries.map((e: any) => e.category_id);
-        const categories = await tx.labourCategory.findMany({
-            where: { id: { in: categoryIds } }
-        });
-        const categoryMap = categories.reduce((acc: any, cat: any) => {
-            acc[cat.id] = cat;
-            return acc;
-        }, {});
-
-        let totalComputedCost = 0;
-
-        // Insert new logs and compute cost
-        for (const entry of entries) {
-            if (entry.present_count > 0 || entry.half_day_count > 0 || entry.ot_hours > 0) {
-                const cat = categoryMap[entry.category_id];
-                let regularCost = 0;
-                let halfCost = 0;
-                let otCost = 0;
-                let rowCost = 0;
-                if (cat && cat.daily_wage > 0) {
-                    regularCost = (entry.present_count || 0) * cat.daily_wage;
-                    halfCost = (entry.half_day_count || 0) * (cat.daily_wage * (cat.half_day_multiplier || 0.5));
-                    otCost = (entry.ot_hours || 0) * ((cat.daily_wage / 8) * (cat.ot_multiplier || 1.5));
-                    rowCost = regularCost + halfCost + otCost;
-                    totalComputedCost += rowCost;
-                }
-
-                ops.push(
-                    tx.labourLog.create({
-                        data: {
-                            site_id,
-                            category_id: entry.category_id,
-                            date: targetDate,
-                            present_count: Number(entry.present_count) || 0,
-                            half_day_count: Number(entry.half_day_count) || 0,
-                            ot_hours: Number(entry.ot_hours) || 0,
-                            regular_cost: regularCost,
-                            half_day_cost: halfCost,
-                            ot_cost: otCost,
-                            total_cost: rowCost,
-                            marked_by: user.sub
-                        }
-                    })
-                );
-            }
-        }
-
-        // Wait for all labour logs to be created
-        await Promise.all(ops);
-
-        // 2. Idempotent Finance Workflow: Upsert Expense
-        const site = await tx.site.findUnique({ where: { id: site_id }, select: { project_id: true } });
-        const refId = `LABOUR_LOG_${site_id}_${targetDate.toISOString().split('T')[0]}`;
-        
-        // Always delete existing auto-generated expense for this date to prevent duplicate deductions
-        await tx.expense.deleteMany({
-            where: { reference_id: refId }
-        });
-
-        // Create new expense if cost > 0
-        if (totalComputedCost > 0) {
-            await tx.expense.create({
-                data: {
-                    amount: totalComputedCost,
-                    category: 'Labour',
-                    description: `Automated deduction for daily labour attendance on ${targetDate.toISOString().split('T')[0]}`,
-                    site_id,
-                    project_id: site?.project_id,
-                    user_id: user.sub,
-                    date: targetDate,
-                    status: 'APPROVED',
-                    reference_id: refId,
-                    company_id: user.company_id
-                }
-            });
-        }
-
-        return { success: true };
-    });
-
-    return NextResponse.json({ success: true, data: result });
-  } catch (error: any) {
-    console.error('Save logs error:', error);
-    return NextResponse.json({ success: false, error: error.message || 'Failed to save logs' }, { status: 500 });
+    if((error as {code?:string}).code==="P2002") return conflict("Photograph already submitted");
+    return serverError();
   }
 });

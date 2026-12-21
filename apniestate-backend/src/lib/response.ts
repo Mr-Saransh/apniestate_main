@@ -1,14 +1,21 @@
-export const ok = (data: unknown, message = "Success") =>
-  Response.json({ success: true, data, message }, { status: 200 });
+// Use a single serialization pass, including for deeply nested ORM results.
+function success(data: unknown, message: string, status: number) {
+  return new Response(JSON.stringify({ success: true, data, message }, (key, value) =>
+    ["password_hash", "token_hash", "otp", "razorpay_signature"].includes(key) ? undefined : value), {
+    status, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
+  });
+}
 
-export const created = (data: unknown, message = "Created") =>
-  Response.json({ success: true, data, message }, { status: 201 });
+export const ok = (data: unknown, message = "Success") => success(data, message, 200);
+export const created = (data: unknown, message = "Created") => success(data, message, 201);
 
 export const noContent = () => new Response(null, { status: 204 });
 
 export const badRequest = (message: string, details?: unknown) =>
   Response.json(
-    { success: false, error: { code: "BAD_REQUEST", message, details } },
+    { success: false, error: { code: "BAD_REQUEST",
+      message: process.env.NODE_ENV === "production" && /prisma|invocation|stack trace|postgres|password_hash|database_url|\n/i.test(message)
+        ? "Unable to process this request" : message, details } },
     { status: 400 }
   );
 
@@ -38,6 +45,6 @@ export const conflict = (message: string) =>
 
 export const serverError = (message = "Internal server error") =>
   Response.json(
-    { success: false, error: { code: "SERVER_ERROR", message } },
+    { success: false, error: { code: "SERVER_ERROR", message: process.env.NODE_ENV === "production" ? "Internal server error" : message } },
     { status: 500 }
   );

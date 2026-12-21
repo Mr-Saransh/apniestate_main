@@ -114,53 +114,45 @@ export async function getCrmUserContext(user: JWTPayload): Promise<CrmUserContex
   }
 
   const companyId = user.company_id;
-  const cacheKey = `${user.sub}:${companyId}:${user.role}`;
-
-  // 2. Fetch membership in the specific company (cached 20s)
-  return crmContextCache.getOrFetch(cacheKey, 20_000, async () => {
-    const membership = await prisma.companyMembership.findUnique({
-      where: {
-        user_id_company_id: {
-          user_id: user.sub,
-          company_id: companyId,
-        },
+  const membership = await prisma.companyMembership.findUnique({
+    where: {
+      user_id_company_id: {
+        user_id: user.sub,
+        company_id: companyId,
       },
-      select: { id: true, status: true, roles: true },
-    });
-
-    if (!membership || membership.status !== "ACTIVE") {
-      return null;
-    }
-
-    const roles = membership.roles || [];
-
-    // Determine CRM role in this specific company
-    let crmRole: CrmRole | null = null;
-    if (roles.includes("BUILDER") || roles.includes("ADMIN")) {
-      crmRole = "BUILDER";
-    } else if (roles.includes("CRM_MANAGER")) {
-      crmRole = "CRM_MANAGER";
-    } else if (roles.includes("TELECALLER") || roles.includes("SALES_EXECUTIVE")) {
-      crmRole = "TELECALLER";
-    } else if (user.role === "CRM_MANAGER") {
-      crmRole = "CRM_MANAGER";
-    } else if (user.role === "TELECALLER" || user.role === "SALES_EXECUTIVE") {
-      crmRole = "TELECALLER";
-    }
-
-    if (!crmRole) {
-      return null;
-    }
-
-    const leadScope = crmRole === "BUILDER" ? "ALL" : crmRole === "CRM_MANAGER" ? "TEAM" : "OWN";
-
-    return {
-      userId: user.sub,
-      companyId,
-      crmRole,
-      leadScope,
-      hasCapability: (cap) => hasCrmCapability(crmRole!, cap),
-      membershipId: membership.id,
-    };
+    },
+    select: { id: true, status: true, roles: true },
   });
+
+  if (!membership || membership.status !== "ACTIVE") {
+    return null;
+  }
+
+  const roles = membership.roles || [];
+
+  // Determine CRM role in this specific company
+  let crmRole: CrmRole | null = null;
+  if (roles.includes("BUILDER") || roles.includes("ADMIN")) {
+    crmRole = "BUILDER";
+  } else if (roles.includes("CRM_MANAGER")) {
+    crmRole = "CRM_MANAGER";
+  } else if (roles.includes("TELECALLER") || roles.includes("SALES_EXECUTIVE")) {
+    crmRole = "TELECALLER";
+
+  }
+
+  if (!crmRole) {
+    return null;
+  }
+
+  const leadScope = crmRole === "BUILDER" ? "ALL" : crmRole === "CRM_MANAGER" ? "TEAM" : "OWN";
+
+  return {
+    userId: user.sub,
+    companyId,
+    crmRole,
+    leadScope,
+    hasCapability: (cap) => hasCrmCapability(crmRole!, cap),
+    membershipId: membership.id,
+  };
 }

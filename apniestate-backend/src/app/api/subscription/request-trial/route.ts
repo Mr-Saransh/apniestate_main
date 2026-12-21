@@ -6,7 +6,7 @@ import { ok, badRequest } from "@/lib/response";
 
 export const POST = withAuth(async (_req: NextRequest, user) => {
   try {
-    const result = await requestTrial(user.sub);
+    const result = await requestTrial(user.sub, user.sid!, user.role);
     invalidateAuthUserCache(user.sub);
     invalidateEntitlementsCache(user.company_id);
     return ok(result, "15-day Enterprise trial request submitted. Pending admin approval.");

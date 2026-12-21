@@ -61,7 +61,7 @@ class AdminApiClient {
   }
 }
 
-const adminClient = new AdminApiClient();
+export const adminClient = new AdminApiClient();
 
 export interface AdminUser {
   id: string;
@@ -90,11 +90,11 @@ export const adminPanelApi = {
   getUsers: () =>
     adminClient.get<AdminUser[]>('/admin-panel/users'),
 
-  approveTrial: (userId: string) =>
-    adminClient.post<any>('/admin-panel/approve-trial', { user_id: userId }),
+  approveTrial: (userId:string,reason:string) =>
+    adminClient.post<any>('/admin-panel/approve-trial', { user_id: userId,reason }),
 
-  rejectTrial: (userId: string) =>
-    adminClient.post<any>('/admin-panel/reject-trial', { user_id: userId }),
+  rejectTrial: (userId:string,reason:string) =>
+    adminClient.post<any>('/admin-panel/reject-trial', { user_id: userId,reason }),
 
   exportCsv: () =>
     adminClient.get<any>('/admin-panel/export-csv'),

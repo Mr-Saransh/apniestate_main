@@ -1,3 +1,4 @@
+import SubscriptionGate from "@/components/shared/SubscriptionGate";
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -5,7 +6,7 @@ import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ProjectProvider } from '@/context/ProjectContext';
 import { AppModeProvider } from '@/context/AppModeContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import AppLayout from '@/components/layout/AppLayout';
+const AppLayout=lazy(()=>import('@/components/layout/AppLayout'));
 import RouteGuard from '@/components/shared/RouteGuard';
 import SubscriptionBanner from '@/components/shared/SubscriptionBanner';
 import { isHrOnlyUser } from '@/config/crm-permissions';
@@ -48,6 +49,7 @@ const AdminLoginPage = lazy(() => import('@/pages/admin/AdminLoginPage'));
 const AdminDashboardPage = lazy(() => import('@/pages/admin/AdminDashboardPage'));
 
 // Core app pages
+const Workforce = lazy(()=>import("@/pages/Workforce"));
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const ProjectsPage = lazy(() => import('@/pages/ProjectsPage'));
 const ProjectDetailPage = lazy(() => import('@/pages/ProjectDetailPage'));
@@ -108,7 +110,6 @@ export default function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <ProjectProvider>
             <BrowserRouter>
               <AppModeProvider>
                 <SubscriptionBanner />
@@ -117,6 +118,7 @@ export default function App() {
                     {/* Public routes */}
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/signup" element={<SignupPage />} />
+                    <Route path="/" element={navigator.onLine ? <LandingPage/> : <Navigate replace to="/app"/>}/>
                     <Route path="/landing" element={<LandingPage />} />
                     
                     {/* Subscription & Profile Flow */}
@@ -134,8 +136,9 @@ export default function App() {
                     <Route path="/my-invitations" element={<MyInvitationsPage />} />
 
                     {/* Main App */}
-                    <Route path="/" element={<AppLayout />}>
-                      <Route index element={<IndexRedirect />} />
+                    <Route element={<SubscriptionGate><ProjectProvider><AppLayout /></ProjectProvider></SubscriptionGate>}>
+                      <Route path="/app" element={<IndexRedirect />} />
+                      <Route path="/workforce" element={<Workforce />} />
                       <Route path="/dashboard" element={<DashboardPage />} />
                       
                       {/* Sub Contractor Dedicated Portal */}
@@ -246,7 +249,6 @@ export default function App() {
                 </Suspense>
               </AppModeProvider>
             </BrowserRouter>
-          </ProjectProvider>
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>

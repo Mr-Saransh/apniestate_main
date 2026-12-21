@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { CreateProjectInput, UpdateProjectInput } from "./projects.schema";
 
-const repairedBuilderCompanies = new Set<string>();
 
 function calculateProjectProgress(project: {
   tasks: { status: string }[];
@@ -28,21 +27,6 @@ export const getProjects = async (userId: string, role: string, companyId?: stri
   }
   if (!effectiveCompanyId) return [];
 
-  // Self-repair once per process: Assign current companyId to any projects created by this builder that lack it
-  const repairKey = `${userId}:${effectiveCompanyId}`;
-  if (role === "BUILDER" && !repairedBuilderCompanies.has(repairKey)) {
-    repairedBuilderCompanies.add(repairKey);
-    await prisma.project.updateMany({
-      where: {
-        builder_id: userId,
-        company_id: null
-      },
-      data: {
-        company_id: effectiveCompanyId
-      }
-    });
-  }
-
   const where: any = { company_id: effectiveCompanyId };
 
   if (role === "BUILDER" || role === "ADMIN") {
@@ -55,7 +39,7 @@ export const getProjects = async (userId: string, role: string, companyId?: stri
       {
         sites: {
           some: {
-            supervisor_id: userId
+            OR: [{ supervisor_id: userId }, { site_assignments: { some: { user_id: userId, company_id: effectiveCompanyId } } }]
           }
         }
       },
@@ -144,29 +128,8 @@ export const createProject = async (data: CreateProjectInput, builderId: string,
   const { start_date, end_date, ...rest } = data;
   
   return prisma.$transaction(async (tx) => {
-    let effectiveCompanyId = companyId;
-
-    if (!effectiveCompanyId) {
-      const user = await tx.user.findUnique({
-        where: { id: builderId },
-        select: { company_id: true, name: true },
-      });
-      if (user?.company_id) {
-        effectiveCompanyId = user.company_id;
-      } else if (user) {
-        const company = await tx.company.create({
-          data: { name: `${user.name}'s Workspace` },
-        });
-        effectiveCompanyId = company.id;
-        await tx.companyMembership.create({
-          data: { user_id: builderId, company_id: company.id, roles: ["BUILDER"], status: "ACTIVE" },
-        });
-        await tx.user.update({
-          where: { id: builderId },
-          data: { company_id: company.id },
-        });
-      }
-    }
+    if (!companyId) throw new Error("Active company required");
+    const effectiveCompanyId = companyId;
 
     const project = await tx.project.create({
       data: {

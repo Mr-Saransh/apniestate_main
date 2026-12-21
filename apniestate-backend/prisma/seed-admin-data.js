@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const { Pool } = require('pg');
 const { PrismaPg } = require('@prisma/adapter-pg');
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const pool = new Pool(require("../scripts/database-config.cjs")());
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
@@ -18,7 +18,7 @@ async function main() {
     });
   }
 
-  const password_hash = bcrypt.hashSync('admin123', 10);
+  const password_hash = bcrypt.hashSync((process.env.SEED_ACCOUNT_PASSWORD || (() => { throw new Error("Seed password required") })()), 10);
 
   // 2. Create or Update admin@gmail.com
   const adminUser = await prisma.user.upsert({

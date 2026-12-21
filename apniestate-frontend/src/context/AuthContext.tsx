@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { authApi, type AuthUser, type LoginCredentials, type SignupCredentials, type Membership, type AuthResponse } from '@/api/auth';
 import { permissionsApi } from '@/api/permissions';
+import {clearOffline} from "@/field/offline";
 import { apiClient } from '@/api/client';
 
 interface AuthContextType {
@@ -9,6 +10,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   permissions: string[];
+  permissionsReady: boolean;
   hasPermission: (permission: string) => boolean;
   login: (credentials: LoginCredentials) => Promise<AuthResponse>;
   signup: (credentials: SignupCredentials) => Promise<AuthResponse>;
@@ -36,13 +38,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!savedToken) localStorage.removeItem('access_token');
     return savedToken || null;
   });
+  const [connection,recheck]=useState(0);
+  const [permissionsToken, setPermissionsToken] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     if (token && !user) {
-      authApi.refreshToken().then((res) => {
+      authApi.refreshToken(localStorage.getItem("refresh_token") || undefined).then((res) => {
         if (res.data?.user) {
+          localStorage.setItem("access_token", res.data.accessToken);
+          if (res.data.refreshToken) localStorage.setItem("refresh_token", res.data.refreshToken);
+          setToken(res.data.accessToken);
           setUser(res.data.user);
           localStorage.setItem('user', JSON.stringify(res.data.user));
         }
@@ -63,19 +70,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(false);
   }, [token, user]);
 
+  useEffect(()=>{
+    const reconnect=()=>{apiClient.clearCache();recheck(value=>value+1);};
+    window.addEventListener("online",reconnect);
+    return ()=>window.removeEventListener("online",reconnect);
+  },[]);
+
   useEffect(() => {
+    let current = true;
+    setPermissions([]);
+    setPermissionsToken(null);
     if (token) {
-      permissionsApi.getMyPermissions()
-        .then((res) => {
-          if (res.success && res.data) {
-            setPermissions(res.data.permissions);
-          }
-        })
-        .catch(console.error);
-    } else {
-      setPermissions([]);
+      permissionsApi.getMyPermissions().then(res => {
+        if (current && res.success && res.data) setPermissions(res.data.permissions);
+      }).catch(() => {}).finally(() => {
+        if (current) setPermissionsToken(token);
+      });
     }
-  }, [token]);
+    return () => { current = false; };
+  }, [token,connection]);
 
   useEffect(() => {
     let timer: any = null;
@@ -147,6 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    await clearOffline().catch(()=>{});
     try {
       await authApi.logout();
     } catch {
@@ -180,6 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: !!token && !!user,
         isLoading,
         permissions,
+        permissionsReady: permissionsToken === token,
         hasPermission,
         login,
         signup,

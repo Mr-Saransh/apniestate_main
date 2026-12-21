@@ -3,7 +3,7 @@ import { withAuth, invalidateAuthUserCache } from "@/middleware/auth.middleware"
 import { invalidateEntitlementsCache } from "@/modules/subscription/entitlement.service";
 import { validateBody } from "@/middleware/validate.middleware";
 import { RenewSubscriptionSchema } from "@/modules/subscription/subscription.schema";
-import { renewSubscription, createRazorpayOrder } from "@/modules/subscription/subscription.service";
+import { settleOrder, createRazorpayOrder } from "@/modules/subscription/subscription.service";
 import { ok, badRequest, serverError } from "@/lib/response";
 
 // GET: Create Razorpay order for renewal
@@ -13,7 +13,7 @@ export const GET = withAuth(async (req: NextRequest, _user) => {
     const planId = (url.searchParams.get("plan_id") as any) || "BASIC";
     const durationMonths = parseInt(url.searchParams.get("duration_months") || "1", 10);
 
-    const order = await createRazorpayOrder({
+    const order = await createRazorpayOrder(_user, {
       plan_id: planId,
       duration_months: durationMonths,
       is_renewal: true,
@@ -30,7 +30,7 @@ export const POST = withAuth(async (req: NextRequest, user) => {
   if ("error" in parsed) return parsed.error;
 
   try {
-    const result = await renewSubscription(user.sub, parsed.data, user.company_id);
+    const result = await settleOrder(user, parsed.data, true);
     invalidateAuthUserCache(user.sub);
     invalidateEntitlementsCache(user.company_id);
     return ok(result, "Subscription renewed successfully");

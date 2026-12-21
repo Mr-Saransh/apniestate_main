@@ -6,7 +6,7 @@ import { getPurchaseOrderById, updatePurchaseOrderStatus } from "@/modules/purch
 import { ok } from "@/lib/response";
 
 export const GET = withAuth(async (_req, user, { params }) => {
-  const po = await getPurchaseOrderById(params.id, user.company_id || undefined);
+  const po = await getPurchaseOrderById((await params).id, user.company_id || undefined);
   return ok(po);
 });
 
@@ -14,6 +14,9 @@ export const PATCH = withAuth(async (req, user, { params }) => {
   const parsed = await validateBody(req, UpdatePurchaseOrderStatusSchema);
   if ("error" in parsed) return parsed.error;
   
-  const po = await updatePurchaseOrderStatus(params.id, parsed.data, user.company_id || undefined);
+  if (["APPROVED", "REJECTED"].includes(parsed.data.status) && !["ADMIN", "BUILDER"].includes(user.role)) {
+    return Response.json({ success: false }, { status: 403 });
+  }
+  const po = await updatePurchaseOrderStatus((await params).id, parsed.data, user.company_id || undefined);
   return ok(po, "Purchase Order status updated");
 });

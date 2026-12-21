@@ -1,38 +1,11 @@
 import { NextRequest } from "next/server";
 import { withAdminAuth } from "@/middleware/admin.middleware";
-import { prisma } from "@/lib/prisma";
+import {getAllUsersForAdmin} from "@/modules/subscription/subscription.service";
 import { serverError } from "@/lib/response";
 
 export const GET = withAdminAuth(async (_req: NextRequest, _admin) => {
   try {
-    const users = await prisma.user.findMany({
-      where: { role: "BUILDER" },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        city: true,
-        state: true,
-        subscription_status: true,
-        profile_completed: true,
-        created_at: true,
-        subscriptions: {
-          orderBy: { created_at: "desc" },
-          take: 1,
-          select: {
-            type: true,
-            status: true,
-            amount: true,
-            starts_at: true,
-            expires_at: true,
-            payment_id: true,
-          },
-        },
-      },
-      orderBy: { created_at: "desc" },
-    });
-
+    const users=await getAllUsersForAdmin();
     // Build CSV
     const headers = [
       "Name",
@@ -51,7 +24,7 @@ export const GET = withAdminAuth(async (_req: NextRequest, _admin) => {
     ];
 
     const rows = users.map((u) => {
-      const sub = u.subscriptions[0];
+      const sub = u.latest_subscription;
       return [
         u.name || "",
         u.email || "",
@@ -72,7 +45,7 @@ export const GET = withAdminAuth(async (_req: NextRequest, _admin) => {
     const csvContent = [
       headers.join(","),
       ...rows.map((row) =>
-        row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(",")
+        row.map((cell) => `"${cell.replace(/^([=+@\-\t\r])/,"'$1").replace(/"/g, '""')}"`).join(",")
       ),
     ].join("\n");
 

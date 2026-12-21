@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { adminPanelApi, type AdminUser } from '@/api/adminPanel';
 import { LogOut, Download, ShieldCheck, CheckCircle, XCircle } from 'lucide-react';
+import TrialManager from "./TrialManager";
 import Logo from '@/components/shared/Logo';
 import '@/styles/admin-panel.css';
 
@@ -9,6 +10,7 @@ type FilterTab = 'ALL' | 'PENDING' | 'ACTIVE' | 'EXPIRED';
 
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
+  const [revision,changed]=useState(0);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -53,37 +55,14 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleApprove = async (userId: string) => {
-    try {
-      const res = await adminPanelApi.approveTrial(userId);
-      if (res.success) {
-        // Optimistic update
-        setUsers(users.map(u => 
-          u.id === userId 
-            ? { ...u, subscription_status: 'TRIAL_ACTIVE' }
-            : u
-        ));
-      }
-    } catch (err: any) {
-      alert(err.message || 'Failed to approve trial');
-    }
-  };
-
-  const handleReject = async (userId: string) => {
-    if (!confirm('Are you sure you want to reject this trial request?')) return;
-    
-    try {
-      const res = await adminPanelApi.rejectTrial(userId);
-      if (res.success) {
-        setUsers(users.map(u => 
-          u.id === userId 
-            ? { ...u, subscription_status: 'NONE' }
-            : u
-        ));
-      }
-    } catch (err: any) {
-      alert(err.message || 'Failed to reject trial');
-    }
+  const decide=async(id:string,approve:boolean)=>{
+    const reason=prompt(approve?"Reason for approving this trial":"Reason for rejecting this trial")?.trim();
+    if(!reason)return;
+    try{
+      if(approve)await adminPanelApi.approveTrial(id,reason);
+      else await adminPanelApi.rejectTrial(id,reason);
+      changed(n=>n+1);await fetchUsers();
+    }catch(err){alert(err instanceof Error?err.message:"Unable to save the decision.");}
   };
 
   // Stats
@@ -135,6 +114,7 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
+      <TrialManager revision={revision} onChange={fetchUsers}/>
       <div className="admin-stats">
         <div
           className={`admin-stat-card total cursor-pointer transition-all hover:scale-[1.02] ${activeTab === 'ALL' ? 'ring-2 ring-primary ring-offset-2' : ''}`}
@@ -264,14 +244,14 @@ export default function AdminDashboardPage() {
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <button 
                           className="admin-action-btn approve"
-                          onClick={() => handleApprove(user.id)}
+                          onClick={() => decide(user.id,true)}
                         >
                           <CheckCircle size={14} style={{ display: 'inline', marginRight: 4, verticalAlign: 'middle' }} />
                           Approve
                         </button>
                         <button 
                           className="admin-action-btn reject"
-                          onClick={() => handleReject(user.id)}
+                          onClick={() => decide(user.id,false)}
                         >
                           <XCircle size={14} style={{ display: 'inline', marginRight: 4, verticalAlign: 'middle' }} />
                           Reject

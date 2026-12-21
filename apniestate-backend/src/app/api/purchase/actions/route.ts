@@ -7,6 +7,15 @@ export const POST = withAuth(async (request: Request, user: any) => {
 
     const body = await request.json();
     const { action, payload } = body;
+    const owner = ["ADMIN","BUILDER"].includes(user.role);
+    const operations = ["PROJECT_MANAGER","INVENTORY_MANAGER"].includes(user.role);
+    const field = ["SITE_SUPERVISOR","PROJECT_MANAGER"].includes(user.role);
+    const allowed = (field && ["CREATE_REQUEST","CONSUME_MATERIAL","DIRECT_MATERIAL_ENTRY","RECEIVE_GOODS"].includes(action))
+      || (operations && !["UPDATE_REQUEST_STATUS","UPDATE_PO_STATUS","CREATE_PO"].includes(action))
+      || (user.role === "ACCOUNTANT" && ["CREATE_VENDOR","CREATE_QUOTATION","DIRECT_MATERIAL_ENTRY"].includes(action));
+    if (!owner && action === "MODIFY_REQUEST" && (payload.status || payload.approvedQuantity != null))
+      return NextResponse.json({ success: false, error: "Approval requires a builder" }, { status: 403 });
+    if (!owner && !allowed) return NextResponse.json({ success: false, error: "Insufficient permissions" }, { status: 403 });
 
     if (action === 'CREATE_REQUEST') {
       const { projectId, materialName, quantity, urgency } = payload;

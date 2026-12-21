@@ -1,3 +1,4 @@
+import { canManageAccount } from "@/modules/users/users.service";
 import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
 import { withCrmAuth, invalidateAuthUserCache } from "@/middleware/auth.middleware";
@@ -45,6 +46,10 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
 
     // Protection rules:
     // No one can suspend or remove the Builder
+    if (targetUserId === user.sub || (crmCtx.crmRole === "CRM_MANAGER" &&
+      !targetMembership.roles.every(r => ["TELECALLER", "SALES_EXECUTIVE"].includes(r)))) return forbidden();
+    if (action === "change_password" && (crmCtx.crmRole !== "BUILDER" ||
+      !await canManageAccount(targetUserId, user.company_id))) return forbidden();
     if (isTargetBuilder) {
       return forbidden("Cannot modify builder/owner account.");
     }
@@ -88,6 +93,7 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
           where: { id: targetMembership.id },
           data: { status: "INACTIVE" },
         });
+        await tx.refreshToken.updateMany({ where: { user_id: targetUserId, company_id: user.company_id }, data: { revoked: true } });
         await deactivateHrmEmployeeForUser(tx, user.company_id!, targetUserId);
       });
       invalidateCrmContextCache(targetUserId, user.company_id);
@@ -137,6 +143,7 @@ export const PATCH = withCrmAuth(async (req, user, context) => {
         await tx.companyMembership.delete({
           where: { id: targetMembership.id },
         });
+        await tx.refreshToken.updateMany({ where: { user_id: targetUserId, company_id: user.company_id }, data: { revoked: true } });
         await deactivateHrmEmployeeForUser(tx, user.company_id!, targetUserId);
       });
       invalidateCrmContextCache(targetUserId, user.company_id);

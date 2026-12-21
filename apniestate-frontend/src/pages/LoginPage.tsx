@@ -81,6 +81,10 @@ export default function LoginPage() {
       const response = await login(credentials);
       
       const { user } = response;
+      if (!["ADMIN","BUILDER"].includes(user.role) && !["ACTIVE","TRIAL_ACTIVE","EXPIRING_SOON"].includes(user.subscription_status || "")) {
+        navigate("/app", { replace:true });
+        return;
+      }
       if (!user.profile_completed) {
         navigate('/complete-profile', { replace: true });
         return;
@@ -94,7 +98,7 @@ export default function LoginPage() {
         return;
       }
       if (user.subscription_status === 'EXPIRED' || user.subscription_status === 'TRIAL_EXPIRED') {
-        navigate('/renew', { replace: true });
+        navigate('/app', { replace: true });
         return;
       }
 

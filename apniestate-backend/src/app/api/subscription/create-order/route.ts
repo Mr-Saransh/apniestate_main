@@ -12,10 +12,9 @@ export const POST = withAuth(async (req: NextRequest, _user) => {
       return badRequest(parsed.error.issues[0]?.message || "Invalid order parameters");
     }
 
-    const order = await createRazorpayOrder(parsed.data);
+    const order = await createRazorpayOrder(_user, parsed.data);
     return ok(order, "Razorpay order created");
   } catch (err: any) {
-    console.error("Failed to create Razorpay order:", err);
     return serverError(err.message || "Failed to create payment order");
   }
 });

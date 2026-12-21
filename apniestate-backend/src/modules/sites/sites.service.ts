@@ -10,6 +10,8 @@ export async function getSites(userId: string, role: string, companyId?: string 
   } else {
     where.OR = [
       { supervisor_id: userId },
+      { site_assignments: { some: { user_id: userId, company_id: companyId } } },
+      { project: { project_assignments: { some: { user_id: userId, company_id: companyId } } } },
       { project: { builder_id: userId } },
       { project: { manager_id: userId } }
     ];

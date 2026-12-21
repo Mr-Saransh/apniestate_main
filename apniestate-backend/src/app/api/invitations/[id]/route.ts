@@ -1,3 +1,4 @@
+import { consumeOtp } from "@/modules/auth/token.util";
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { ok, badRequest } from "@/lib/response";
@@ -12,6 +13,9 @@ export const PATCH = withAuth(async (req, user, context) => {
   try {
     switch (action) {
       case "accept":
+        // A password assigned by another company does not prove mailbox ownership.
+        if (!user.email || typeof body.otp !== "string" || !await consumeOtp(user.email, "invitation", body.otp))
+          return badRequest("Verify your email with a valid invitation code.");
         await acceptInvitation(id, user.sub, user.email);
         return ok(null, "Invitation accepted");
         

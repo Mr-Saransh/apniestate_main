@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { allowedParent, canEditFile } from "@/modules/documents/access";
+import { forbidden } from "@/lib/response";
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
@@ -15,6 +17,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     return badRequest("entity_type and entity_id are required");
   }
 
+  if (!entityId.startsWith("demo-dpr-") && !await allowedParent(entityType, entityId, user)) return forbidden();
   if (entityId.startsWith('demo-dpr-')) {
     return ok([
       {
@@ -126,6 +129,7 @@ export const POST = withAuth(async (req: NextRequest, user) => {
 
   const dbUser = await prisma.user.findUnique({ where: { id: user.sub } });
 
+  if (!await allowedParent(entity_type, entity_id, user) || !/^https:\/\//i.test(secure_url)) return forbidden();
   const attachment = await prisma.attachment.create({
     data: {
       entity_type,

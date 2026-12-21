@@ -1,3 +1,5 @@
+import { authApi } from "@/api/auth";
+import { toast } from "sonner";
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -6,7 +8,9 @@ import { Mail, Check, X, Loader2, Building2 } from 'lucide-react';
 import '@/styles/my-invitations.css';
 
 export default function MyInvitationsPage() {
-  const { user } = useAuth();
+  const { user, setAuthSession } = useAuth();
+  const [verifyId, setVerifyId] = useState("");
+  const [code, setCode] = useState("");
   const navigate = useNavigate();
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -24,7 +28,7 @@ export default function MyInvitationsPage() {
         setInvitations(res.data);
       }
     } catch (err) {
-      console.error(err);
+      toast.error(err instanceof Error ? err.message : "Unable to process the invitation.");
     } finally {
       setLoading(false);
     }
@@ -33,16 +37,25 @@ export default function MyInvitationsPage() {
   const handleAction = async (id: string, action: 'accept' | 'reject', companyId?: string, role?: string) => {
     try {
       setActionLoading(id);
-      await invitationsApi.action(id, action);
+      if (action === "accept" && verifyId !== id) {
+        await authApi.sendOtp(user!.email, "invitation");
+        setVerifyId(id);
+        setCode("");
+        toast.success("Enter the code sent to your email to join this workspace.");
+        return;
+      }
+      await invitationsApi.action(id, action, action === "accept" ? code : undefined);
       
       if (action === 'accept' && companyId && role) {
-        // Automatically switch workspace after accepting
+        const { data } = await authApi.switchWorkspace(companyId, role);
+        if (!data) throw new Error("Please sign in again to open this workspace.");
+        setAuthSession(data.accessToken, { ...user, ...data.user });
         navigate('/dashboard');
       } else {
         await fetchInvitations();
       }
     } catch (err) {
-      console.error(err);
+      toast.error(err instanceof Error ? err.message : "Unable to process the invitation.");
     } finally {
       setActionLoading(null);
     }
@@ -93,13 +106,18 @@ export default function MyInvitationsPage() {
                     >
                       <X size={16} /> Reject
                     </button>
-                    <button 
+                    {verifyId === inv.id && (
+                      <input aria-label="Invitation code" placeholder="6-digit code" autoComplete="one-time-code"
+                        inputMode="numeric" maxLength={6} value={code} style={{width: "8rem", padding: "0.6rem"}}
+                        onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
+                    )}
+                    <button
                       onClick={() => handleAction(inv.id, 'accept', inv.company_id, inv.role)}
                       disabled={actionLoading === inv.id}
                       className="btn-accept"
                     >
                       {actionLoading === inv.id ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} 
-                      Accept & Join
+                      {verifyId === inv.id ? "Verify & Join" : "Accept & Join"}
                     </button>
                   </>
                 ) : (

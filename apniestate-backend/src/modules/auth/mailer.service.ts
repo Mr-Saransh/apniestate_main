@@ -39,7 +39,7 @@ export interface EmailDispatchResult {
 export function getSmtpConfig() {
   const host = (process.env.SMTP_HOST || "smtp.zoho.in").replace(/^["']|["']$/g, "").trim();
   const port = Number((process.env.SMTP_PORT || "465").toString().replace(/^["']|["']$/g, "").trim()) || 465;
-  const user = (process.env.SMTP_USER || "tech@apniestate.com").replace(/^["']|["']$/g, "").trim();
+  const user = (process.env.SMTP_USER || "").replace(/^["']|["']$/g, "").trim();
   const pass = (process.env.SMTP_PASS || "").replace(/^["']|["']$/g, "").trim();
   return { host, port, user, pass };
 }
@@ -50,12 +50,13 @@ function getTransporter() {
     host: cfg.host,
     port: cfg.port,
     secure: cfg.port === 465,
+    requireTLS: cfg.port !== 465,
     auth: {
       user: cfg.user,
       pass: cfg.pass,
     },
     tls: {
-      rejectUnauthorized: false,
+      rejectUnauthorized: true,
     },
     connectionTimeout: 10000,
     socketTimeout: 15000,
@@ -177,7 +178,8 @@ export async function dispatchEmail(options: EmailDispatchOptions): Promise<Emai
     }
 
     const cfg = getSmtpConfig();
-    const isDryRun = process.env.MAILER_DRY_RUN === "true" && !options.transportOverride;
+    const isDryRun = process.env.NODE_ENV !== "production" && process.env.MAILER_DRY_RUN === "true" && !options.transportOverride;
+    if (!isDryRun && !options.transportOverride && (!cfg.user || !cfg.pass)) throw new Error("Email configuration missing");
     const transporter = options.transportOverride || getTransporter();
 
     const mailOptions = {

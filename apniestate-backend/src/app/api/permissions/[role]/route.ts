@@ -1,3 +1,4 @@
+import { withAdminAuth } from "@/middleware/admin.middleware";
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { getRolePermissions, updateRolePermissions } from "@/modules/permissions/permissions.service";
@@ -16,10 +17,7 @@ export const GET = withAuth(async (_req: NextRequest, user: any, context?: Ctx) 
   return ok(perms);
 });
 
-export const POST = withAuth(async (req: NextRequest, user: any, context?: Ctx) => {
-  if (user.role !== "ADMIN") {
-    return forbidden("Only ADMIN can update role permissions");
-  }
+export const POST = withAdminAuth(async (req: NextRequest, user: any, context?: Ctx) => {
   const { role } = await context!.params;
   const upperRole = role.toUpperCase();
   if (!(upperRole in Role)) {

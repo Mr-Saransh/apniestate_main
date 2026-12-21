@@ -2,12 +2,8 @@ const { PrismaClient } = require("@prisma/client");
 const { Pool } = require("pg");
 const { PrismaPg } = require("@prisma/adapter-pg");
 
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
-const pool = new Pool({
-  connectionString: "postgres://postgres.eerlsaaeldozxszefcwa:WQ1BzIBhOobqAQEd@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true&connection_limit=5",
-  ssl: { rejectUnauthorized: false },
-});
+const pool = new Pool(require("./database-config.cjs")());
 
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });

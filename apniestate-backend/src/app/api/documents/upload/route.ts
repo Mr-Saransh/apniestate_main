@@ -1,22 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
-import { v2 as cloudinary } from "cloudinary";
-import path from "path";
-import fs from "fs/promises";
+import cloudinary, { configureCloudinary } from "@/lib/cloudinary";
 
-// Configure Cloudinary with fallback credentials
-const CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || "j5vt6jez";
-const API_KEY = process.env.CLOUDINARY_API_KEY || "799181112798995";
-const API_SECRET = process.env.CLOUDINARY_API_SECRET || "kHyt__6eFxo45V8_OTk6PwCGylg";
-
-cloudinary.config({
-  cloud_name: CLOUD_NAME,
-  api_key: API_KEY,
-  api_secret: API_SECRET,
-});
-
-export const POST = withAuth(async (req: NextRequest) => {
+export const POST = withAuth(async (req: NextRequest, user) => {
   try {
+    configureCloudinary();
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
 
@@ -24,18 +12,21 @@ export const POST = withAuth(async (req: NextRequest) => {
       return NextResponse.json({ success: false, error: "No file provided" }, { status: 400 });
     }
 
+    if (file.size > 10 * 1024 * 1024 || !/^(image\/(png|jpeg|webp|gif)|application\/(pdf|msword|vnd\.[\w.-]+)|text\/plain)$/.test(file.type)) {
+      return NextResponse.json({ success: false, error: "Invalid upload" }, { status: 400 });
+    }
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
     let secureUrl: string | null = null;
 
     // 1. Try Cloudinary if credentials exist
-    if (CLOUD_NAME && API_KEY && API_SECRET) {
+    {
       try {
         const cloudRes: any = await new Promise((resolve, reject) => {
           const uploadStream = cloudinary.uploader.upload_stream(
             {
-              folder: "apniestate/documents",
+              folder: "apniestate/" + user.company_id + "/documents",
               resource_type: "auto",
               use_filename: true,
               unique_filename: true,
@@ -57,7 +48,7 @@ export const POST = withAuth(async (req: NextRequest) => {
           const rawRes: any = await new Promise((resolve, reject) => {
             const uploadStream = cloudinary.uploader.upload_stream(
               {
-                folder: "apniestate/documents",
+                folder: "apniestate/" + user.company_id + "/documents",
                 resource_type: "raw",
                 use_filename: true,
                 unique_filename: true,
@@ -79,25 +70,7 @@ export const POST = withAuth(async (req: NextRequest) => {
       }
     }
 
-    // 2. Fallback to Local Storage if writable, or Data URL if in serverless read-only disk (e.g. Vercel)
-    if (!secureUrl) {
-      try {
-        const uploadDir = path.join(process.cwd(), "public", "uploads", "documents");
-        await fs.mkdir(uploadDir, { recursive: true });
-
-        const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const safeFilename = `${Date.now()}_${sanitizedName}`;
-        const filePath = path.join(uploadDir, safeFilename);
-
-        await fs.writeFile(filePath, buffer);
-        secureUrl = `/uploads/documents/${safeFilename}`;
-      } catch (fsErr) {
-        console.warn("Local storage write failed (e.g. read-only serverless environment), falling back to data URL:", fsErr);
-        const mime = file.type || "application/octet-stream";
-        secureUrl = `data:${mime};base64,${buffer.toString("base64")}`;
-      }
-    }
-
+    if (!secureUrl) throw new Error("Upload unavailable");
     return NextResponse.json({
       success: true,
       data: {
@@ -110,7 +83,7 @@ export const POST = withAuth(async (req: NextRequest) => {
   } catch (err: any) {
     console.error("Document upload route error:", err);
     return NextResponse.json(
-      { success: false, error: err.message || "Failed to process document upload" },
+      { success: false, error: "Failed to process document upload" },
       { status: 500 }
     );
   }

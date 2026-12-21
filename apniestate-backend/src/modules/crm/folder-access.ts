@@ -18,19 +18,17 @@ export function invalidateFolderAccessCache(companyId?: string, userId?: string)
 }
 
 /**
- * Returns folder IDs explicitly permitted for a telecaller inside a company (15s TTL cache).
+ * Returns folder IDs explicitly permitted for a telecaller inside a company.
  */
 export async function getTelecallerPermittedFolderIds(
   userId: string,
   companyId: string
 ): Promise<string[]> {
-  return folderAccessCache.getOrFetch(`${companyId}:${userId}`, 15_000, async () => {
     const rows = await prisma.crmLeadFolderAccess.findMany({
       where: { company_id: companyId, user_id: userId },
       select: { folder_id: true },
     });
     return rows.map((r) => r.folder_id);
-  });
 }
 
 /**

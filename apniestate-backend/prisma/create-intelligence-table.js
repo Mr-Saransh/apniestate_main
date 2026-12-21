@@ -1,4 +1,3 @@
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const { Pool } = require('pg');
 const path = require('path');
 const fs = require('fs');
@@ -26,10 +25,7 @@ if (fs.existsSync(envPath)) {
 const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
 console.log('Connecting to database...');
 
-const pool = new Pool({
-  connectionString,
-  ssl: { rejectUnauthorized: false },
-});
+const pool = new Pool(require("../scripts/database-config.cjs")());
 
 async function run() {
   const client = await pool.connect();

@@ -22,6 +22,8 @@ interface GetOptions {
 }
 
 class ApiClient {
+  private cacheSession: string | null = null;
+  private cacheEpoch = 0;
   private cache = new Map<string, CacheEntry<any>>();
   private inFlightRequests = new Map<string, Promise<ApiResponse<any>>>();
   private defaultTtl = 30000; // 30 seconds default in-memory cache
@@ -54,6 +56,7 @@ class ApiClient {
         const newAccessToken = json?.data?.accessToken || json?.accessToken;
         const newRefreshToken = json?.data?.refreshToken || json?.refreshToken;
 
+        if (storedRefreshToken !== localStorage.getItem("refresh_token")) return this.getToken();
         if (newAccessToken) {
           localStorage.setItem('access_token', newAccessToken);
           if (newRefreshToken) localStorage.setItem('refresh_token', newRefreshToken);
@@ -76,6 +79,8 @@ class ApiClient {
   clearCache(pattern?: string): void {
     if (!pattern) {
       this.cache.clear();
+      this.inFlightRequests.clear();
+      this.cacheEpoch++;
       return;
     }
     for (const key of this.cache.keys()) {
@@ -138,6 +143,10 @@ class ApiClient {
         );
       }
 
+      if (response.status === 402) {
+        this.clearCache();
+        window.dispatchEvent(new Event("workspace:locked"));
+      }
       if (!response.ok) {
         // Automatic silent token refresh & retry on 401
         if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh') && retries > 0) {
@@ -192,7 +201,12 @@ class ApiClient {
   async get<T>(endpoint: string, getOptions?: GetOptions): Promise<ApiResponse<T>> {
     const ttl = getOptions?.ttl ?? this.defaultTtl;
     const noCache = getOptions?.noCache ?? false;
-    const cacheKey = endpoint;
+    const session = this.getToken();
+    if (this.cacheSession !== session) {
+      this.clearCache();
+      this.cacheSession = session;
+    }
+    const cacheKey = this.cacheEpoch + ":" + endpoint;
 
     // 1. Check in-memory cache if not bypassed
     if (!noCache) {
@@ -228,7 +242,7 @@ class ApiClient {
 
   private async fetchAndCache<T>(endpoint: string, cacheKey: string): Promise<ApiResponse<T>> {
     const res = await this.request<T>(endpoint, { method: 'GET' });
-    if (res.success && res.data !== undefined) {
+    if (res.success && res.data !== undefined && cacheKey.startsWith(this.cacheEpoch + ':')) {
       this.cache.set(cacheKey, { data: res, timestamp: Date.now() });
     }
     return res;
@@ -261,7 +275,15 @@ class ApiClient {
     return res;
   }
 
-  async upload<T>(endpoint: string, formData: FormData): Promise<ApiResponse<T>> {
+  async privateImage(endpoint:string,retry=true):Promise<Blob> {
+    const response=await fetch(API_BASE+endpoint,{headers:{Authorization:"Bearer "+this.getToken()},cache:"no-store"});
+    if(response.status===402) window.dispatchEvent(new Event("workspace:locked"));
+    if(response.status===401&&retry&&await this.tryRefreshToken())return this.privateImage(endpoint,false);
+    if(!response.ok||response.headers.get("content-type")!=="image/jpeg") throw new Error("Photo unavailable");
+    return response.blob();
+  }
+
+  async upload<T>(endpoint: string, formData: FormData,retry=true): Promise<ApiResponse<T>> {
     const token = this.getToken();
     const headers: Record<string, string> = {};
     if (token) {
@@ -273,6 +295,8 @@ class ApiClient {
       headers,
       body: formData,
     });
+    if(response.status===401&&retry&&await this.tryRefreshToken())return this.upload<T>(endpoint,formData,false);
+    if(response.status===402) window.dispatchEvent(new Event('workspace:locked'));
     
     const json = await response.json();
     if (!response.ok) {

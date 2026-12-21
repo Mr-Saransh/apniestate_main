@@ -9,7 +9,7 @@ export default function SubscriptionBanner() {
   const navigate = useNavigate();
   const [visible, setVisible] = useState(true);
 
-  if (!visible || !user || user.subscription_status !== 'EXPIRING_SOON') {
+  if (!visible || !user || !['BUILDER','ADMIN'].includes(user.role) || user.subscription_status !== 'EXPIRING_SOON') {
     return null;
   }
 

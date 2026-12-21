@@ -1,23 +1,21 @@
+import { allowAttempt } from "@/modules/auth/token.util";
 import { NextRequest } from "next/server";
 import { LoginSchema } from "@/modules/auth/auth.schema";
 import { loginUser } from "@/modules/auth/auth.service";
 import { validateBody } from "@/middleware/validate.middleware";
-import { ok, badRequest, unauthorized } from "@/lib/response";
+import { ok, unauthorized } from "@/lib/response";
 import { serialize } from "cookie";
-import { signAccessToken, signRefreshToken } from "@/lib/jwt";
-
-
 
 export async function POST(req: NextRequest) {
   const parsed = await validateBody(req, LoginSchema);
   if ("error" in parsed) return parsed.error;
 
-
   let result;
   try {
+    if (!await allowAttempt("login", parsed.data.identifier, 20)) return unauthorized();
     result = await loginUser(parsed.data);
   } catch (error: any) {
-    return badRequest(error.message);
+    return unauthorized();
   }
   
   if (!result) return unauthorized("Invalid ID or password");

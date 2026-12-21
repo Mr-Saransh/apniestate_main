@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { SubscriptionStatus } from "@prisma/client";
+import { SubscriptionStatus, type Subscription } from "@prisma/client";
 import { TtlMemoryCache } from "@/lib/memory-cache";
 
 const entitlementsCache = new TtlMemoryCache<any>(2000);
@@ -202,60 +202,23 @@ export function calculateSubscriptionPrice(
 export async function getCompanySubscription(companyId: string) {
   if (!companyId) return null;
 
-  // Fetch recent subscriptions in a single query, then prioritize ACTIVE/TRIAL_ACTIVE over expired states
-  const recentSubs = await prisma.subscription.findMany({
+  const sub = await prisma.subscription.findFirst({
     where: { company_id: companyId },
-    orderBy: { created_at: "desc" },
-    take: 10,
+    orderBy: [{ created_at: "desc" }, { id: "desc" }],
   });
+  return sub ? effectivePlan(sub) : null;
+}
 
-  let subscription =
-    recentSubs.find(
-      (s) =>
-        s.status === SubscriptionStatus.ACTIVE ||
-        s.status === SubscriptionStatus.TRIAL_ACTIVE ||
-        s.status === SubscriptionStatus.EXPIRING_SOON
-    ) ||
-    recentSubs.find(
-      (s) =>
-        s.status === SubscriptionStatus.PENDING_TRIAL ||
-        s.status === SubscriptionStatus.EXPIRED ||
-        s.status === SubscriptionStatus.TRIAL_EXPIRED
-    ) ||
-    null;
-
-  if (!subscription) return null;
-
-  // Check if expired (demo accounts and pending trials never expire)
-  const now = new Date();
-  const endDate = subscription.end_date || subscription.expires_at;
-  const isPendingTrial = subscription.status === SubscriptionStatus.PENDING_TRIAL;
-  const isExpired = !subscription.is_demo && !isPendingTrial && endDate ? (new Date(endDate).getTime() < now.getTime()) : false;
-
-  if (isExpired && subscription.status !== SubscriptionStatus.EXPIRED && subscription.status !== SubscriptionStatus.TRIAL_EXPIRED) {
-    const expiredStatus = subscription.type === "TRIAL" || subscription.status === SubscriptionStatus.TRIAL_ACTIVE
-      ? SubscriptionStatus.TRIAL_EXPIRED
-      : SubscriptionStatus.EXPIRED;
-
-    await prisma.subscription.update({
-      where: { id: subscription.id },
-      data: { status: expiredStatus },
-    }).catch((err) => console.warn("Failed to auto-update expired subscription status:", err));
-
-    if (subscription.user_id) {
-      await prisma.user.update({
-        where: { id: subscription.user_id },
-        data: { subscription_status: expiredStatus },
-      }).catch(() => {});
-    }
-
-    subscription.status = expiredStatus;
-  }
-
-  return {
-    ...subscription,
-    is_expired: isExpired,
-  };
+export function effectivePlan(sub:Subscription){
+  const now = Date.now();
+  const end = Math.min(sub.end_date.getTime(), sub.expires_at?.getTime() ?? Infinity);
+  const valid = ["ACTIVE","TRIAL_ACTIVE","EXPIRING_SOON"].includes(sub.status);
+  const expired = ["CANCELLED","EXPIRED","TRIAL_EXPIRED"].includes(sub.status)
+    || (valid && !sub.is_demo && end <= now);
+  const status = expired ? (sub.type === "TRIAL" || sub.status === "TRIAL_ACTIVE" || sub.status === "TRIAL_EXPIRED"
+    ? SubscriptionStatus.TRIAL_EXPIRED : SubscriptionStatus.EXPIRED) : sub.status;
+  return { ...sub, status, end_date: new Date(end), is_expired: expired,
+    is_active: valid && !expired && (sub.is_demo || sub.start_date.getTime() <= now) };
 }
 
 /**
@@ -264,42 +227,6 @@ export async function getCompanySubscription(companyId: string) {
  */
 export async function getCompanyEntitlements(companyId: string | null | undefined, fallbackUserId?: string) {
   let effectiveCompanyId = companyId;
-
-  // Self-heal: If no companyId was supplied, resolve from user or active membership
-  if (!effectiveCompanyId && fallbackUserId) {
-    const user = await prisma.user.findUnique({
-      where: { id: fallbackUserId },
-      select: { company_id: true, name: true, subscription_status: true },
-    });
-    if (user?.company_id) {
-      effectiveCompanyId = user.company_id;
-    } else if (user) {
-      const membership = await prisma.companyMembership.findFirst({
-        where: { user_id: fallbackUserId, status: "ACTIVE" },
-        select: { company_id: true },
-      });
-      if (membership?.company_id) {
-        effectiveCompanyId = membership.company_id;
-        await prisma.user.update({
-          where: { id: fallbackUserId },
-          data: { company_id: membership.company_id },
-        }).catch(() => {});
-      } else if (user.subscription_status === "TRIAL_ACTIVE" || user.subscription_status === "ACTIVE") {
-        // Auto-provision workspace for active trial or paid builder
-        const company = await prisma.company.create({
-          data: { name: `${user.name}'s Workspace` },
-        });
-        effectiveCompanyId = company.id;
-        await prisma.companyMembership.create({
-          data: { user_id: fallbackUserId, company_id: company.id, roles: ["BUILDER"], status: "ACTIVE" },
-        });
-        await prisma.user.update({
-          where: { id: fallbackUserId },
-          data: { company_id: company.id },
-        });
-      }
-    }
-  }
 
   if (!effectiveCompanyId) {
     return {
@@ -324,8 +251,8 @@ export async function getCompanyEntitlements(companyId: string | null | undefine
     };
   }
 
-  return entitlementsCache.getOrFetch(effectiveCompanyId, 20_000, async () => {
-    let [sub, activeProjectsCount] = await Promise.all([
+
+  const [sub, activeProjectsCount] = await Promise.all([
       getCompanySubscription(effectiveCompanyId!),
       prisma.project.count({
         where: {
@@ -335,24 +262,6 @@ export async function getCompanyEntitlements(companyId: string | null | undefine
       }),
     ]);
 
-    // Fallback: If company has no subscription record, check user-level subscription
-    if (!sub && fallbackUserId) {
-      const userSub = await prisma.subscription.findFirst({
-        where: {
-          user_id: fallbackUserId,
-          status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL_ACTIVE, SubscriptionStatus.EXPIRING_SOON, SubscriptionStatus.PENDING_TRIAL] },
-        },
-        orderBy: { created_at: "desc" },
-      });
-      if (userSub) {
-        await prisma.subscription.update({
-          where: { id: userSub.id },
-          data: { company_id: effectiveCompanyId! },
-        }).catch(() => {});
-        sub = { ...userSub, is_expired: false };
-      }
-    }
-
   const isDemo = !!sub?.is_demo;
   const isTrial = sub?.type === "TRIAL" || sub?.status === SubscriptionStatus.TRIAL_ACTIVE;
 
@@ -361,7 +270,7 @@ export async function getCompanyEntitlements(companyId: string | null | undefine
   const planKey = resolvePlanKey(rawPlanId);
   const plan = COMMERCIAL_PLANS[planKey];
 
-  const isActive = !!sub && !sub.is_expired && (sub.status === SubscriptionStatus.ACTIVE || sub.status === SubscriptionStatus.TRIAL_ACTIVE || isDemo);
+  const isActive = !!sub?.is_active;
   const isExpired = !!sub && sub.is_expired;
 
   let daysRemaining = 0;
@@ -418,8 +327,8 @@ export async function getCompanyEntitlements(companyId: string | null | undefine
     can_create_project_reason: canCreateProjectReason,
     has_crm: isActive && plan.hasCRM,
     has_construction: isActive && plan.hasConstruction,
+    server_time: new Date(),
   };
-  });
 }
 
 /**

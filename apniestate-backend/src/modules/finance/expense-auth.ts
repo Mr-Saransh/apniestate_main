@@ -39,7 +39,7 @@ export async function getAuthorizedProjectIdsForUser(user: JWTPayload): Promise<
       OR: [
         { builder_id: user.sub },
         { manager_id: user.sub },
-        { sites: { some: { supervisor_id: user.sub } } },
+        { sites: { some: { OR: [{ supervisor_id: user.sub }, { site_assignments: { some: { user_id: user.sub } } }] } } },
         { project_assignments: { some: { user_id: user.sub } } },
         { subcontractor_assignments: { some: { user_id: user.sub } } },
       ],
@@ -101,7 +101,7 @@ export async function assertProjectAccess(
       select: { id: true },
     }),
     prisma.site.findFirst({
-      where: { project_id: projectId, supervisor_id: user.sub },
+      where: { project_id: projectId, OR: [{ supervisor_id: user.sub }, { site_assignments: { some: { user_id: user.sub, company_id: companyId } } }] },
       select: { id: true },
     }),
   ]);

@@ -23,6 +23,7 @@ export const POST = withAuth(async (req, user) => {
     return ok(null, "All notifications marked as read");
   }
 
+  if (!["ADMIN", "BUILDER"].includes(user.role)) return Response.json({ success: false }, { status: 403 });
   // Create notification (admin/system use)
   const notif = await createNotification({
     user_id: body.user_id || user.sub,

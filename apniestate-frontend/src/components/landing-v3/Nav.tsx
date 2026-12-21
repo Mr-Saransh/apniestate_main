@@ -1,3 +1,4 @@
+import {useAuth} from "@/context/AuthContext";
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Logo from '@/components/shared/Logo';
@@ -6,6 +7,7 @@ export default function LandingNav() {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const {token}=useAuth();
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 30);
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -57,13 +59,13 @@ export default function LandingNav() {
 
         {/* Desktop CTAs */}
         <div className="ae-hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
-          <Link to="/login" style={{
+          <Link to={token?"/app":"/login"} style={{
             fontSize: 14, fontWeight: 700, color: '#0F172A',
             padding: '10px 20px', borderRadius: 10,
             fontFamily: 'var(--ae-font-display)',
             transition: 'color 0.2s',
           }}>
-            Log In
+            {token?"Open workspace":"Log In"}
           </Link>
           <Link to="/signup" className="ae-btn ae-btn-gold" style={{
             padding: '10px 24px', fontSize: 14,
@@ -117,8 +119,8 @@ export default function LandingNav() {
             </a>
           ))}
           <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <Link to="/login" onClick={() => setMenuOpen(false)} style={{ fontSize: 16, fontWeight: 700, color: '#0F172A', fontFamily: 'var(--ae-font-display)' }}>
-              Log In
+            <Link to={token?"/app":"/login"} onClick={() => setMenuOpen(false)} style={{ fontSize: 16, fontWeight: 700, color: '#0F172A', fontFamily: 'var(--ae-font-display)' }}>
+              {token?"Open workspace":"Log In"}
             </Link>
             <Link to="/signup" onClick={() => setMenuOpen(false)} className="ae-btn ae-btn-gold" style={{ textAlign: 'center' }}>
               Book a Demo

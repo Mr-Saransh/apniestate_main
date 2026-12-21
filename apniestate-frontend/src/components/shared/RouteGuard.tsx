@@ -9,10 +9,10 @@ interface RouteGuardProps {
 }
 
 export default function RouteGuard({ permission }: RouteGuardProps) {
-  const { hasPermission, isAuthenticated, user, isLoading } = useAuth();
+  const { hasPermission, permissionsReady, isAuthenticated, user, isLoading } = useAuth();
   const location = useLocation();
 
-  if (isLoading || !isAuthenticated) {
+  if (isLoading || !isAuthenticated || (permission && !permissionsReady)) {
     return (
       <div className="loading-page" style={{ minHeight: '100vh' }}>
         <div className="spinner spinner-lg" />
@@ -38,5 +38,6 @@ export default function RouteGuard({ permission }: RouteGuardProps) {
     }
   }
 
+  if (permission && !hasPermission(permission)) return <AccessDeniedPage />;
   return <Outlet />;
 }

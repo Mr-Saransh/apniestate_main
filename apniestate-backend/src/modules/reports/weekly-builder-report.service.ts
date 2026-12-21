@@ -1,3 +1,4 @@
+import { getCompanySubscription } from "../subscription/entitlement.service";
 import { prisma } from "@/lib/prisma";
 import { getCompanySettingJson, setCompanySettingJson } from "@/lib/company-settings";
 import { mailerService, type EmailDispatchOptions } from "@/modules/auth/mailer.service";
@@ -533,6 +534,7 @@ export async function runWeeklyBuilderReportsBatch(options?: {
     result.processed++;
 
     try {
+      if (!(await getCompanySubscription(companyId))?.is_active) continue;
       const prefs = await getBuilderWeeklyPreferences(companyId);
       if (!prefs.enabled) {
         result.disabled++;

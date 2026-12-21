@@ -17,7 +17,7 @@ async function main() {
     }
   });
 
-  const password_hash = bcrypt.hashSync('password123', 10);
+  const password_hash = bcrypt.hashSync((process.env.SEED_ACCOUNT_PASSWORD || (() => { throw new Error("Seed password required") })()), 10);
 
   // 2. Create Users
   const users = [
@@ -174,10 +174,6 @@ async function main() {
 
   console.log('Demo accounts and data seeded successfully.');
   console.log('Accounts created:');
-  console.log('- builder@apniestate.com (password123)');
-  console.log('- supervisor@apniestate.com (password123)');
-  console.log('- pm@apniestate.com (password123)');
-  console.log('- accountant@apniestate.com (password123)');
 }
 
 main()

@@ -2,12 +2,11 @@
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
-import { ok, created, badRequest } from "@/lib/response";
+import { ok, created, badRequest, forbidden, notFound } from "@/lib/response";
 
 // GET /api/approvals — Get pending approvals + chains
 export const GET = withAuth(async (req: NextRequest, user) => {
-  const dbUser = await prisma.user.findUnique({ where: { id: user.sub } });
-  const companyId = dbUser?.company_id;
+  const companyId = user.company_id;
   if (!companyId) return ok({ chains: [], pending: [], logs: [] });
 
   const { searchParams } = new URL(req.url);
@@ -25,7 +24,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
 
   if (type === "logs" && entityType && entityId) {
     const logs = await prisma.approvalLog.findMany({
-      where: { entity_type: entityType, entity_id: entityId },
+      where: { company_id: companyId, entity_type: entityType, entity_id: entityId },
       include: { user: { select: { name: true, email: true, role: true } } },
       orderBy: { created_at: "asc" }
     });
@@ -66,12 +65,12 @@ export const GET = withAuth(async (req: NextRequest, user) => {
 // POST /api/approvals — Create chain or process approval action
 export const POST = withAuth(async (req: NextRequest, user) => {
   const body = await req.json();
-  const dbUser = await prisma.user.findUnique({ where: { id: user.sub } });
-  const companyId = dbUser?.company_id;
+  const companyId = user.company_id;
   if (!companyId) return badRequest("Company not found");
 
   // Create or update approval chain
   if (body.action === "create_chain") {
+    if (!["ADMIN", "BUILDER"].includes(user.role)) return forbidden();
     const { entity_type, name, steps } = body;
     if (!entity_type || !name || !steps?.length) {
       return badRequest("entity_type, name, and steps are required");
@@ -112,62 +111,49 @@ export const POST = withAuth(async (req: NextRequest, user) => {
       return badRequest("entity_type and entity_id are required");
     }
 
-    // Get the approval chain
-    const chain = await prisma.approvalChain.findUnique({
-      where: { company_id_entity_type: { company_id: companyId, entity_type } },
-      include: { steps: { orderBy: { step_order: "asc" } } }
-    });
+    if (typeof entity_id !== "string" || typeof entity_type !== "string") return badRequest("Invalid entity");
+    return prisma.$transaction(async tx => {
+      const target = {
+        EXPENSE: tx.expense, PO: tx.purchaseOrder, LEAVE: tx.leave, MATERIAL_REQUEST: tx.materialRequest,
+      };
+      if (!Object.hasOwn(target, entity_type)) return badRequest("Unsupported approval type");
+      const table = target[entity_type];
+      const where = { id: entity_id, status: entity_type === "MATERIAL_REQUEST"
+        ? { in: ["SUBMITTED", "PENDING_APPROVAL"] } : "PENDING" };
+      if (!await table.findFirst({ where, select: { id: true } })) return notFound("Pending request");
 
-    // Get existing approval logs for this entity
-    const existingLogs = await prisma.approvalLog.findMany({
-      where: { entity_type, entity_id },
-      orderBy: { step_order: "desc" },
-      take: 1
-    });
+      const chain = await tx.approvalChain.findUnique({
+        where: { company_id_entity_type: { company_id: companyId, entity_type } },
+        include: { steps: { orderBy: { step_order: "asc" } } },
+      });
+      const previous = await tx.approvalLog.findFirst({
+        where: { company_id: companyId, entity_type, entity_id },
+        orderBy: { step_order: "desc" },
+      });
+      const currentStep = (previous?.step_order || 0) + 1;
+      const totalSteps = chain?.steps.length || 1;
+      const assigned = chain?.steps[currentStep - 1]?.role;
+      if (currentStep > totalSteps || (assigned ? user.role !== assigned :
+        !["BUILDER", "ADMIN"].includes(user.role))) return forbidden();
 
-    const currentStep = existingLogs.length > 0 ? existingLogs[0].step_order + 1 : 1;
-    const totalSteps = chain?.steps.length || 1;
-
-    // Create audit log
-    const log = await prisma.approvalLog.create({
-      data: {
-        entity_type,
-        entity_id,
-        step_order: currentStep,
-        role: dbUser?.role || "BUILDER",
-        action: body.action === "approve" ? "APPROVED" : "REJECTED",
-        user_id: user.sub,
-        comments: comments || null,
-        company_id: companyId
+      if (user.role === "BUILDER") {
+        const module = entity_type === "LEAVE" ? "leaves" : entity_type === "MATERIAL_REQUEST" ? "material-requests" : "finance";
+        if (!await tx.rolePermission.count({ where: { role: user.role, permission: { module, action: "approve" } } })) return forbidden();
       }
-    });
-
-    // If final step approved or rejected, update the entity status
-    const isFinal = currentStep >= totalSteps || body.action === "reject";
-    if (isFinal) {
-      const newStatus = body.action === "approve" ? "APPROVED" : "REJECTED";
-      
-      // Update entity status based on type
-      try {
-        if (entity_type === "EXPENSE") {
-          await prisma.expense.update({ where: { id: entity_id }, data: { status: newStatus } });
-        } else if (entity_type === "PO") {
-          await prisma.purchaseOrder.update({ where: { id: entity_id }, data: { status: newStatus } });
-        } else if (entity_type === "LEAVE") {
-          await prisma.leave.update({
-            where: { id: entity_id },
-            data: { status: newStatus, approved_by: user.sub, approved_at: new Date() }
-          });
-        } else if (entity_type === "MATERIAL_REQUEST") {
-          await prisma.materialRequest.update({ where: { id: entity_id }, data: { status: newStatus, approved_by: user.sub } });
-        }
-      } catch (err) {
-        console.error(`Failed to update ${entity_type} status:`, err);
+      const isFinal = currentStep === totalSteps || body.action === "reject";
+      const status = body.action === "approve" ? "APPROVED" : "REJECTED";
+      if (isFinal) {
+        const data = { status };
+        if (["LEAVE","MATERIAL_REQUEST"].includes(entity_type)) data.approved_by = user.sub;
+        if (entity_type === "LEAVE") data.approved_at = new Date();
+        await table.update({ where, data });
       }
-    }
-
-    return ok({ log, isFinal, currentStep, totalSteps });
+      const log = await tx.approvalLog.create({ data: {
+        company_id: companyId, entity_type, entity_id, step_order: currentStep,
+        role: user.role, action: status, user_id: user.sub, comments: comments || null,
+      } });
+      return ok({ log, isFinal, currentStep, totalSteps });
+    }, { isolationLevel: "Serializable" });
   }
-
-  return badRequest("Invalid action. Use 'create_chain', 'approve', or 'reject'");
+  return badRequest("Invalid action");
 });

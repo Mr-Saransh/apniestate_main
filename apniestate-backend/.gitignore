@@ -20,6 +20,9 @@
 # production
 /build
 
+# Never ship local encrypted database backups
+/.private-backups/
+
 # misc
 .DS_Store
 *.pem

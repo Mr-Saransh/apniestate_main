@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import {remember} from "@/field/offline";
+import {useAuth} from "@/context/AuthContext";
+import GroupPhotos,{today} from "@/field/GroupPhotos";
+import { useState, useEffect, useRef } from 'react';
 import { useProject } from '@/context/ProjectContext';
 import { Save, Plus, Minus, Calendar, AlertTriangle, Edit2, RotateCcw, Trash2, Download, ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiClient } from '@/api/client';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+
 
 interface LabourCategory {
   id: string;
@@ -33,12 +35,16 @@ const EMOJI_MAP: Record<string, string> = {
 };
 
 export default function LabourRegister() {
+  const {user}=useAuth();
   const { activeProject } = useProject();
-  const activeSiteId = activeProject?.sites?.[0]?.id;
+  const [chosenSite,choose]=useState("");
+  const activeSiteId=activeProject?.sites?.find(s=>s.id===chosenSite)?.id||activeProject?.sites?.[0]?.id;
+  const sequence=useRef(0);
+  const [failed,fail]=useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(today());
   const [categories, setCategories] = useState<LabourCategory[]>([]);
   const [entries, setEntries] = useState<Record<string, AttendanceEntry>>({});
 
@@ -52,14 +58,22 @@ export default function LabourRegister() {
 
   useEffect(() => {
     if (activeSiteId) fetchCategoriesAndLogs();
+    const reload=()=>void fetchCategoriesAndLogs();
+    window.addEventListener("field:synced",reload);
+    return ()=>{sequence.current++;window.removeEventListener("field:synced",reload);};
   }, [activeSiteId, date]);
 
   const fetchCategoriesAndLogs = async () => {
+    const current=++sequence.current;
+    fail(false);
     try {
       setLoading(true);
       const catRes = await apiClient.get<LabourCategory[]>('/labour-categories');
       const cats = catRes.data || [];
+      if(sequence.current!==current)return;
       setCategories(cats);
+      if(user)remember(user,{trades:cats.filter(c=>c.status==="ACTIVE").map(({id,name})=>({id,name})),
+        sites:(activeProject?.sites||[]).map(({id,name})=>({id,name}))});
 
       const logRes = await apiClient.get<any[]>(`/labour-logs?site_id=${activeSiteId}&date=${date}`);
       const newEntries: Record<string, AttendanceEntry> = {};
@@ -78,11 +92,11 @@ export default function LabourRegister() {
           newEntries[c.id] = { category_id: c.id, present_count: 0, half_day_count: 0, ot_hours: 0 };
         });
       }
-      setEntries(newEntries);
-    } catch (err) {
-      console.error(err);
+      if(sequence.current===current)setEntries(newEntries);
+    } catch {
+      if(sequence.current===current)fail(true);
     } finally {
-      setLoading(false);
+      if(sequence.current===current)setLoading(false);
     }
   };
 
@@ -209,6 +223,7 @@ export default function LabourRegister() {
     );
   }
 
+  if(failed)return <button className="p-4" onClick={fetchCategoriesAndLogs}>Unable to load the register. Retry</button>;
   if (loading) {
     return (
       <div className="flex h-[40vh] items-center justify-center">
@@ -219,7 +234,8 @@ export default function LabourRegister() {
 
   const unaddedCategories = categories.filter(c => !entries[c.id] && c.status !== 'INACTIVE');
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
+    const [{default:jsPDF},{default:autoTable}]=await Promise.all([import("jspdf"),import("jspdf-autotable")]);
     const doc = new jsPDF();
     doc.setFontSize(18);
     doc.text("Labour Attendance Register", 14, 20);
@@ -291,10 +307,10 @@ export default function LabourRegister() {
           >
             <ChevronRight size={14} />
           </button>
-          {date !== new Date().toISOString().split('T')[0] && (
+          {date !== today() && (
             <button
               type="button"
-              onClick={() => setDate(new Date().toISOString().split('T')[0])}
+              onClick={() => setDate(today())}
               className="text-[10px] font-bold px-2 py-1 bg-primary/10 text-primary hover:bg-primary/20 rounded-md transition-colors cursor-pointer"
             >
               Today
@@ -311,6 +327,12 @@ export default function LabourRegister() {
         </div>
       </div>
 
+      <label className="block text-sm font-semibold">Site
+        <select className="w-full rounded-lg border p-3 bg-white" value={activeSiteId} onChange={e=>choose(e.target.value)}>
+          {activeProject?.sites?.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </label>
+      <GroupPhotos key={activeSiteId+date} site={activeSiteId} date={date} entries={Object.values(entries)} busy={isSubmitting} setBusy={setIsSubmitting}/>
       <div className="space-y-3">
         {Object.values(entries).map(entry => {
           const cat = categories.find(c => c.id === entry.category_id);

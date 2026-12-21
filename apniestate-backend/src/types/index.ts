@@ -16,6 +16,7 @@ export type Role =
 export type CrmRole = "BUILDER" | "CRM_MANAGER" | "TELECALLER";
 
 export interface JWTPayload {
+  sid?: string;
   sub: string;      // user id
   email: string;
   role: Role;

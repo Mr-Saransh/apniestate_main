@@ -2,11 +2,7 @@ const { Client } = require('pg');
 const fs = require('fs');
 
 async function run() {
-  const connectionString = 'postgres://postgres.eerlsaaeldozxszefcwa:WQ1BzIBhOobqAQEd@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&supa=base-pooler.x';
-  const client = new Client({ 
-    connectionString,
-    ssl: { rejectUnauthorized: false } 
-  });
+  const client = new Client(require("./scripts/database-config.cjs")());
   try {
     await client.connect();
     console.log('Connected to Supabase via IPv4 Pooler');

@@ -1,3 +1,4 @@
+import { identityExists, validateAssignments } from "@/lib/tenant";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import type { Role } from "@/types";
@@ -45,13 +46,14 @@ export const getUsers = async (companyId?: string | null) => {
 
   return users.map((u) => {
     const mem = u.memberships[0];
-    const roles: string[] = mem ? mem.roles : [u.role];
+    const roles: string[] = mem ? mem.roles : [];
     const hasCrmManager = roles.includes("CRM_MANAGER");
     const hasTelecaller = roles.includes("TELECALLER") || roles.includes("SALES_EXECUTIVE");
     const crmRole = hasCrmManager ? "CRM_MANAGER" : hasTelecaller ? "TELECALLER" : null;
 
     return {
       ...u,
+      role: roles.includes(u.role) ? u.role : roles[0],
       company_roles: roles,
       crm_role: crmRole,
       has_crm_access: Boolean(crmRole || roles.includes("BUILDER") || roles.includes("ADMIN")),
@@ -75,8 +77,10 @@ export const getUserById = (id: string, companyId?: string | null) => {
 };
 
 export async function createUser(input: CreateUserInput, companyId?: string | null, assignerId?: string | null) {
-  const whereClause = input.email ? { email: input.email.toLowerCase().trim() } : { username: input.username?.trim() };
-  const existing = await prisma.user.findUnique({ where: whereClause as any });
+  if (!companyId || !assignerId) return null;
+  await validateAssignments(companyId, [...(input.project_ids || []), ...(input.assigned_project_id ? [input.assigned_project_id] : [])]);
+  const ids = [input.email, input.username].filter(Boolean).map(value => value!.trim());
+  if (await identityExists(ids)) return null;
   const password_hash = await bcrypt.hash(input.password, 12);
   const baseRole = (input.role || "SITE_SUPERVISOR") as Role;
   let crmRole = input.crm_role && input.crm_role !== "NONE" ? (input.crm_role as Role) : null;
@@ -109,101 +113,6 @@ export async function createUser(input: CreateUserInput, companyId?: string | nu
         inheritedSubStatus = companySub.status;
       }
     }
-  }
-
-  if (existing) {
-    // User already exists in Apni Estate
-    return prisma.$transaction(async (tx) => {
-      // Update password if provided
-      await tx.user.update({
-        where: { id: existing.id },
-        data: {
-          password_hash,
-          name: input.name || existing.name,
-          phone: input.phone || existing.phone,
-          ...(existing.subscription_status === "NONE" && inheritedSubStatus !== "NONE"
-            ? { subscription_status: inheritedSubStatus }
-            : {}),
-        },
-      });
-
-      if (companyId) {
-        // Upsert CompanyMembership
-        const mem = await tx.companyMembership.findUnique({
-          where: {
-            user_id_company_id: {
-              user_id: existing.id,
-              company_id: companyId,
-            },
-          },
-        });
-
-        if (mem) {
-          const mergedRoles = [...new Set([...mem.roles, ...targetRoles])] as Role[];
-          await tx.companyMembership.update({
-            where: { id: mem.id },
-            data: { roles: mergedRoles, status: "ACTIVE" },
-          });
-        } else {
-          await tx.companyMembership.create({
-            data: {
-              user_id: existing.id,
-              company_id: companyId,
-              roles: targetRoles,
-              status: "ACTIVE",
-            },
-          });
-        }
-      }
-
-      if (input.project_ids && input.project_ids.length > 0 && companyId && assignerId) {
-        await tx.projectAssignment.deleteMany({
-          where: { user_id: existing.id, company_id: companyId },
-        });
-        await tx.projectAssignment.createMany({
-          data: input.project_ids.map((pid) => ({
-            user_id: existing.id,
-            project_id: pid,
-            company_id: companyId,
-            role: baseRole as any,
-            assigned_by: assignerId,
-          })),
-        });
-      }
-
-      if (companyId) {
-        await syncUserToHrmEmployee(tx, {
-          companyId,
-          userId: existing.id,
-          name: input.name || existing.name,
-          email: existing.email,
-          phone: input.phone || existing.phone,
-          role: baseRole,
-          sourceSystem: crmRole && !["BUILDER", "ADMIN"].includes(baseRole) ? "CRM" : "ERP",
-          projectIds: input.project_ids,
-          employment: {
-            designation: input.designation,
-            department: input.department,
-            joining_date: input.joining_date,
-            employment_type: input.employment_type,
-            salary_amount: input.salary_amount,
-            salary_frequency: input.salary_frequency,
-            assigned_project_id: input.assigned_project_id,
-            payroll_eligible: input.payroll_eligible,
-          },
-        });
-      }
-
-      return {
-        id: existing.id,
-        name: existing.name,
-        email: existing.email,
-        username: existing.username,
-        role: baseRole,
-        crm_role: crmRole,
-        created_at: existing.created_at,
-      };
-    });
   }
 
   // New User creation
@@ -292,6 +201,8 @@ export const updateUser = async (id: string, data: UpdateUserInput, companyId?: 
   });
   if (!existing) return null;
 
+  if (data.assigned_project_id) await validateAssignments(companyId, [data.assigned_project_id]);
+  if (existing.company_id !== companyId || !await canManageAccount(id, companyId)) return null;
   const trimmedPassword = data.password ? String(data.password).trim() : "";
   const password_hash = trimmedPassword.length >= 6 ? await bcrypt.hash(trimmedPassword, 12) : undefined;
 
@@ -309,22 +220,23 @@ export const updateUser = async (id: string, data: UpdateUserInput, companyId?: 
       select: { id: true, name: true, email: true, role: true, phone: true, city: true, state: true },
     });
 
-    if (password_hash) {
+    if (password_hash || data.role || data.crm_role !== undefined) {
       await tx.refreshToken.updateMany({
         where: { user_id: id },
         data: { revoked: true },
-      }).catch(() => {});
+      });
     }
 
-    if (data.crm_role !== undefined && companyId) {
+    if (data.crm_role !== undefined || data.role) {
       const mem = await tx.companyMembership.findUnique({
         where: { user_id_company_id: { user_id: id, company_id: companyId } },
       });
       if (mem) {
         // Remove existing CRM roles
-        let roles = mem.roles.filter(
-          (r) => !["CRM_MANAGER", "TELECALLER", "SALES_EXECUTIVE"].includes(r)
-        );
+        const roles = mem.roles.filter(r =>
+          !(data.role && r === existing.role) &&
+          !(data.crm_role !== undefined && ["CRM_MANAGER", "TELECALLER", "SALES_EXECUTIVE"].includes(r)));
+        if (data.role && !roles.includes(data.role)) roles.push(data.role);
         if (data.crm_role && data.crm_role !== "NONE") {
           roles.push(data.crm_role as Role);
         }
@@ -394,7 +306,7 @@ export const deleteUser = async (id: string, companyId?: string | null) => {
       ],
     },
   });
-  if (!existing) return null;
+  if (!existing || existing.platform_controlled) return null;
 
   await prisma.$transaction(async (tx) => {
     await tx.companyMembership.updateMany({
@@ -402,7 +314,7 @@ export const deleteUser = async (id: string, companyId?: string | null) => {
       data: { status: "INACTIVE" },
     });
 
-    await tx.user.update({ where: { id }, data: { is_active: false } });
+    await tx.refreshToken.updateMany({ where: { user_id: id, company_id: companyId }, data: { revoked: true } });
     await deactivateHrmEmployeeForUser(tx, companyId, id);
   });
 
@@ -410,16 +322,13 @@ export const deleteUser = async (id: string, companyId?: string | null) => {
 };
 
 export const assignProjectsToUser = async (userId: string, projectIds: string[], assignerId: string, companyId: string) => {
-  const user = await prisma.user.findFirst({
-    where: {
-      id: userId,
-      OR: [
-        { company_id: companyId },
-        { memberships: { some: { company_id: companyId } } },
-      ],
-    },
+  await validateAssignments(companyId, projectIds);
+  const member = await prisma.companyMembership.findFirst({
+    where: { user_id: userId, company_id: companyId, status: "ACTIVE", user: { is_active: true } },
+    include: { user: { select: { role: true } } },
   });
-  if (!user) return null;
+  if (!member?.roles.length) return null;
+  const role = member.roles.includes(member.user.role) ? member.user.role : member.roles[0];
 
   return prisma.$transaction(async (tx) => {
     await tx.projectAssignment.deleteMany({
@@ -435,7 +344,7 @@ export const assignProjectsToUser = async (userId: string, projectIds: string[],
           user_id: userId,
           project_id: pid,
           company_id: companyId,
-          role: user.role,
+          role,
           assigned_by: assignerId,
         })),
       });
@@ -444,3 +353,11 @@ export const assignProjectsToUser = async (userId: string, projectIds: string[],
     return true;
   });
 };
+
+// A company administrator must never control credentials shared with another workspace.
+export async function canManageAccount(id: string, companyId: string) {
+  return !!await prisma.user.findFirst({
+    where: { id, company_id: companyId, memberships: { none: { company_id: { not: companyId } } } },
+    select: { id: true },
+  });
+}

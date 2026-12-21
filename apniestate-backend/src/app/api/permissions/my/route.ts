@@ -15,7 +15,15 @@ export const GET = withAuth(async (_req, user) => {
   }
 
   const perms = await getRolePermissions(user.role);
-  const permissionsList = perms.map((p) => `${p.permission.module}.${p.permission.action}`);
+  const permissionsList = perms.map(p => p.permission.module + "." + p.permission.action);
+  // Shared workspaces combine multiple modules. Keep the entry point visible
+  // when a role can use one of its tabs. Writes have their own API policy.
+  if (permissionsList.some(p => ["inventory.read","material-requests.read","vendors.read"].includes(p)))
+    permissionsList.push("materials.read");
+  if (user.role === "ACCOUNTANT" && permissionsList.includes("finance.read"))
+    permissionsList.push("projects.read", "documents.read");
+  if (user.role === "INVENTORY_MANAGER" && permissionsList.includes("inventory.read"))
+    permissionsList.push("projects.read");
   return ok({
     role: user.role,
     permissions: permissionsList,

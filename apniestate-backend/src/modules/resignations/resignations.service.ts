@@ -75,6 +75,9 @@ export async function reviewResignation(id: string, companyId: string, reviewerI
   });
 
   if (status === "APPROVED") {
+    await prisma.refreshToken.updateMany({
+      where: { user_id: resignation.user_id, company_id: companyId }, data: { revoked: true }
+    });
     // 1. Deactivate membership
     await prisma.companyMembership.update({
       where: { user_id_company_id: { user_id: resignation.user_id, company_id: companyId } },

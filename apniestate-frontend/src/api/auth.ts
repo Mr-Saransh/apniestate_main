@@ -80,7 +80,7 @@ export const authApi = {
   refreshToken: (token?: string) =>
     apiClient.post<AuthResponse>('/auth/refresh', { refreshToken: token }),
 
-  sendOtp: (email: string, type?: 'signup' | 'login') =>
+  sendOtp: (email: string, type?: 'signup' | 'login' | 'invitation') =>
     apiClient.post<{success: boolean, message: string}>('/auth/send-otp', { email, type }),
 
   switchWorkspace: (companyId: string, role: string) =>

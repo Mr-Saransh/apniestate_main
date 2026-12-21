@@ -4,26 +4,13 @@ import { ok, unauthorized } from "@/lib/response";
 import { serialize } from "cookie";
 
 export async function POST(req: NextRequest) {
-  // Check cookie, authorization header, or json body
-  let token = req.cookies.get("refresh_token")?.value;
-  
-  if (!token) {
-    try {
-      const body = await req.json();
-      token = body?.refreshToken;
-    } catch {}
-  }
+  // Explicit client tokens take priority. Never silently substitute a
+  // different cookie session when a client presents a revoked token.
+  const body = await req.json().catch(() => null);
+  const token = body?.refreshToken ?? req.cookies.get("refresh_token")?.value ??
+    /^Bearer (\S+)$/i.exec(req.headers.get("authorization") || "")?.[1];
 
-  if (!token) {
-    const authHeader = req.headers.get("authorization");
-    if (authHeader?.startsWith("Bearer ")) {
-      token = authHeader.substring(7);
-    }
-  }
-
-  if (!token) {
-    return unauthorized("No refresh token provided");
-  }
+  if (!token || typeof token !== "string") return unauthorized();
 
   const result = await refreshUserTokens(token);
   if (!result) {

@@ -105,7 +105,7 @@ export const subscriptionApi = {
     apiClient.get<SubscriptionStatus>('/subscription/status'),
 
   createRenewOrder: (plan_id: string = "BASIC", duration_months: number = 1) =>
-    apiClient.get<any>(`/subscription/renew?plan_id=${plan_id}&duration_months=${duration_months}`),
+    apiClient.get<any>(`/subscription/renew?plan_id=${plan_id}&duration_months=${duration_months}`, {noCache:true}),
 
   verifyRenewal: (data: PaymentVerification) =>
     apiClient.post<any>('/subscription/renew', data),

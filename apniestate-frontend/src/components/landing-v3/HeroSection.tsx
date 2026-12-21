@@ -1,3 +1,4 @@
+import {InstallApp} from "@/components/shared/InstallApp";
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Play } from 'lucide-react';
@@ -235,6 +236,7 @@ export default function HeroSection() {
                 <Play size={16} style={{ color: '#2648E7' }} />
                 <span>Watch Demo</span>
               </button>
+              <InstallApp landing/>
             </div>
 
             {/* Trust Badges */}

@@ -59,6 +59,7 @@ export const POST = withAuth(async (req, user) => {
   const body = await req.json();
   const { email, role, project_ids, site_ids } = body;
 
+  if (typeof email !== "string" || email.trim().toLowerCase() === user.email.toLowerCase()) return forbidden();
   if (!email || !role) return badRequest("Email and role are required");
 
   const targetRole = String(role).toUpperCase();

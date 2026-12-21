@@ -20,7 +20,7 @@ export const PATCH = withAuth(async (req: NextRequest, user, context?: any) => {
   if ("error" in parsed) return parsed.error;
 
   try {
-    const updated = await reviewSubContractorTask(taskId, parsed.data.action, user.sub);
+    const updated = await reviewSubContractorTask(taskId, parsed.data.action, user.sub, user.company_id!);
     return ok(
       updated,
       `Task ${parsed.data.action === "APPROVE" ? "approved" : "returned/rejected"} successfully`

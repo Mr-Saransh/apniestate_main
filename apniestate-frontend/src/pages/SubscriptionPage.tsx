@@ -1,3 +1,4 @@
+import { Navigate as BillingRedirect } from "react-router-dom";
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
@@ -25,7 +26,6 @@ declare global {
   }
 }
 
-const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_live_S5I6BaqdNg0Tjk';
 
 type PlanTier = 'BASIC' | 'PROFESSIONAL' | 'ENTERPRISE';
 type DurationOption = 1 | 4 | 6 | 12;
@@ -132,6 +132,7 @@ export default function SubscriptionPage() {
     return null;
   }
 
+  if (!user || !["ADMIN","BUILDER"].includes(user.role)) return <BillingRedirect to="/app" replace />;
   const formatINR = (amount: number) => {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
@@ -198,7 +199,7 @@ export default function SubscriptionPage() {
 
       // 2. Open Razorpay Checkout
       const options = {
-        key: RAZORPAY_KEY,
+        key: order.key_id,
         amount: order.amount,
         currency: order.currency || 'INR',
         name: 'Apni Estate',
@@ -218,7 +219,7 @@ export default function SubscriptionPage() {
               if (verifyRes.data.accessToken && verifyRes.data.user) {
                 setAuthSession(verifyRes.data.accessToken, verifyRes.data.user);
               }
-              navigate('/projects?create=true', { replace: true });
+              navigate(user?.company_id ? '/dashboard' : '/projects?create=true', { replace: true });
             } else {
               setError('Payment verification failed. Please contact support.');
             }
@@ -261,11 +262,8 @@ export default function SubscriptionPage() {
     try {
       const res = await subscriptionApi.requestTrial();
       if (res.success) {
-        if (res.data?.accessToken) {
-          localStorage.setItem('access_token', res.data.accessToken);
-        }
-        if (res.data?.user) {
-          updateUser(res.data.user);
+        if (res.data?.accessToken && res.data?.user) {
+          setAuthSession(res.data.accessToken,res.data.user);
         } else {
           updateUser({ ...user!, subscription_status: 'PENDING_TRIAL' });
         }
@@ -508,7 +506,7 @@ export default function SubscriptionPage() {
           💡 <strong>Transparent Billing:</strong> Setup cost is a one-time onboarding investment. Subsequent renewals will only charge the monthly subscription package with duration discounts applied.
         </div>
 
-        {/* Free trial footer */}
+        {user.subscription_status === 'NONE' && (
         <div className="max-w-xl mx-auto text-center p-6 rounded-2xl bg-white/[0.02] border border-white/10 backdrop-blur-xl">
           <div className="flex items-center justify-center gap-2 text-slate-300 text-sm font-semibold mb-2">
             <Gift size={16} className="text-[#FCC300]" />
@@ -526,7 +524,7 @@ export default function SubscriptionPage() {
             <Sparkles size={14} className="text-[#FCC300]" />
             <span>{requestingTrial ? 'Activating Enterprise Trial...' : 'Start 15-Day Enterprise Trial Free →'}</span>
           </button>
-        </div>
+        </div>)}
       </div>
     </div>
   );

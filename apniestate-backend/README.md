@@ -182,7 +182,7 @@ Request:
 ```json
 {
   "email": "admin@apniestate.com",
-  "password": "admin123"
+  "password": "<provided through SEED_ACCOUNT_PASSWORD>"
 }
 ```
 
@@ -333,7 +333,7 @@ Default development administrator:
 
 ```text
 Email: admin@apniestate.com
-Password: admin123
+Use the password privately configured during seeding.
 ```
 
 Change these credentials immediately in production.

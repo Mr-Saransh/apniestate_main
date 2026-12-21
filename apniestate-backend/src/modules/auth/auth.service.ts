@@ -1,8 +1,11 @@
+import { getCompanySubscription } from "@/modules/subscription/entitlement.service";
+import { randomUUID } from "node:crypto";
+import type { User, CompanyMembership, Company } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { Role } from "@/types";
 import { prisma } from "@/lib/prisma";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "@/lib/jwt";
-import { hashToken } from "./token.util";
+import { hashToken, consumeOtp } from "./token.util";
 import type { LoginInput } from "./auth.schema";
 
 export async function loginUser(input: LoginInput) {
@@ -18,14 +21,7 @@ export async function loginUser(input: LoginInput) {
   if (!user || !user.is_active) return null;
 
   if (input.otp) {
-    const cleanOtp = input.otp.trim();
-    const otpRecord = await prisma.otpVerification.findFirst({
-      where: { email: user.email!, otp: cleanOtp }
-    });
-    if (!otpRecord || otpRecord.expires_at < new Date()) {
-      throw new Error("Invalid or expired OTP");
-    }
-    await prisma.otpVerification.delete({ where: { id: otpRecord.id } });
+    if (!user.email || !await consumeOtp(user.email, "login", input.otp)) return null;
   } else if (input.password) {
     let valid = await bcrypt.compare(input.password, user.password_hash);
     if (!valid && input.password.trim() !== input.password) {
@@ -45,58 +41,16 @@ export async function loginUser(input: LoginInput) {
     include: { company: true }
   });
 
-  const currentMembership = memberships.find((m) => m.company_id === user.company_id);
-  const allCompanyRoles = currentMembership ? currentMembership.roles : [user.role];
-  const hasBuilder = allCompanyRoles.includes("BUILDER") || allCompanyRoles.includes("ADMIN") || user.role === "BUILDER" || user.role === "ADMIN";
-  const hasCrmRole = allCompanyRoles.includes("CRM_MANAGER") || allCompanyRoles.includes("TELECALLER") || allCompanyRoles.includes("SALES_EXECUTIVE") || user.role === "CRM_MANAGER" || user.role === "TELECALLER" || user.role === "SALES_EXECUTIVE";
-  const hasErpRole = allCompanyRoles.some((r) => ["BUILDER", "ADMIN", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "PROJECT_MANAGER", "WORKER"].includes(r)) || ["BUILDER", "ADMIN", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "PROJECT_MANAGER", "WORKER"].includes(user.role);
-
-  let activeCrmRole: "BUILDER" | "CRM_MANAGER" | "TELECALLER" | null = null;
-  if (hasBuilder) {
-    activeCrmRole = "BUILDER";
-  } else if (allCompanyRoles.includes("CRM_MANAGER") || user.role === "CRM_MANAGER") {
-    activeCrmRole = "CRM_MANAGER";
-  } else if (allCompanyRoles.includes("TELECALLER") || allCompanyRoles.includes("SALES_EXECUTIVE") || user.role === "TELECALLER" || user.role === "SALES_EXECUTIVE") {
-    activeCrmRole = "TELECALLER";
+  const current = memberships.find(m => m.company_id === user.company_id) || memberships[0];
+  if (!current && (user.company_id || user.role !== "BUILDER" ||
+    await prisma.companyMembership.count({ where: { user_id: user.id } }))) return null;
+  if (current && !current.roles.length) return null;
+  if (current && current.company_id !== user.company_id) {
+    user.company_id = current.company_id;
+    await prisma.user.update({ where: { id: user.id }, data: { company_id: current.company_id } });
   }
-
-  let activeRole = user.role;
-  if (hasBuilder) {
-    activeRole = "BUILDER" as any;
-  } else if (currentMembership && currentMembership.roles.length > 0) {
-    const erpRole = currentMembership.roles.find((r) => ["PROJECT_MANAGER", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "WORKER"].includes(r));
-    if (erpRole) {
-      activeRole = erpRole as any;
-    } else if (currentMembership.roles.includes("HR")) {
-      activeRole = "HR" as any;
-    } else {
-      activeRole = currentMembership.roles[0] as any;
-    }
-  }
-
-  const canSwitchMode = hasBuilder || (hasErpRole && Boolean(activeCrmRole));
-
-  // Issue token with active company role and CRM role
-  const accessToken = signAccessToken({
-    sub: user.id,
-    email: user.email || user.username || "",
-    role: activeRole as Role,
-    crm_role: activeCrmRole,
-    company_id: user.company_id,
-  });
-  const refreshToken = signRefreshToken(user.id);
-
-  const tokenHash = await hashToken(refreshToken);
-  await prisma.refreshToken.create({
-    data: {
-      user_id: user.id,
-      token_hash: tokenHash,
-      expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    },
-  });
-
-  const effectiveSubscriptionStatus = await getEffectiveSubscriptionStatus(user);
-
+  const activeRole = current && !current.roles.includes(user.role) ? current.roles[0] : user.role;
+  const session = await issueSession(user, memberships, activeRole);
   // Track login session activity
   await prisma.activityLog.create({
     data: {
@@ -108,7 +62,7 @@ export async function loginUser(input: LoginInput) {
       metadata: {
         login_at: new Date().toISOString(),
         user_name: user.name,
-        role: activeCrmRole || user.role,
+        role: activeRole,
       },
     },
   }).catch(() => {});
@@ -120,6 +74,41 @@ export async function loginUser(input: LoginInput) {
     }).catch(() => {});
   }
 
+  return session;
+}
+
+type Membership = CompanyMembership & { company: Company };
+
+export function crmRole(roles: Role[]): import('@/types').CrmRole | null {
+  if (roles.includes("BUILDER") || roles.includes("ADMIN")) return "BUILDER";
+  if (roles.includes("CRM_MANAGER")) return "CRM_MANAGER";
+  if (roles.includes("TELECALLER") || roles.includes("SALES_EXECUTIVE")) return "TELECALLER";
+  return null;
+}
+
+async function issueSession(user: User, memberships: Membership[], activeRole: Role,
+  prior?: { id: string; hash: string }) {
+  const sid = prior?.id || randomUUID();
+  const allCompanyRoles = memberships.find(m => m.company_id === user.company_id)?.roles || [];
+  const activeCrmRole = crmRole(allCompanyRoles);
+  const canSwitchMode = Boolean(activeCrmRole) && allCompanyRoles.some(r =>
+    ["BUILDER", "ADMIN", "PROJECT_MANAGER", "SITE_SUPERVISOR", "INVENTORY_MANAGER", "ACCOUNTANT", "WORKER"].includes(r));
+  const effectiveSubscriptionStatus = await getEffectiveSubscriptionStatus({ ...user, role: activeRole });
+  const accessToken = signAccessToken({ sid, sub: user.id, email: user.email || user.username || "",
+    role: activeRole, crm_role: activeCrmRole, company_id: user.company_id });
+  const refreshToken = signRefreshToken(user.id, sid);
+  const data = { token_hash: hashToken(refreshToken), active_role: activeRole, company_id: user.company_id,
+    expires_at: new Date(verifyRefreshToken(refreshToken)!.exp! * 1000) };
+  if (prior) {
+    const changed = await prisma.refreshToken.updateMany({
+      where: { id: sid, user_id: user.id, token_hash: prior.hash, revoked: false,
+        expires_at: { gt: new Date() }, active_role: activeRole, company_id: user.company_id, user: { is_active: true } },
+      data,
+    });
+    if (changed.count !== 1) return null;
+  } else {
+    await prisma.refreshToken.create({ data: { ...data, id: sid, user_id: user.id } });
+  }
   return {
     accessToken,
     refreshToken,
@@ -163,50 +152,14 @@ export async function getEffectiveSubscriptionStatus(user: {
   email?: string | null;
   username?: string | null;
 }): Promise<any> {
-  const identifier = (user.email || user.username || "").toLowerCase().trim();
-  const demoAccounts = ["admin@gmail.com", "site@gmail.com", "pm1@apniestate.com", "accounts@apniestate.com"];
-  if (demoAccounts.includes(identifier)) {
-    return "ACTIVE";
-  }
-
-  // If user is a builder or admin, their own subscription status applies
-  if (user.role === "BUILDER" || user.role === "ADMIN") {
-    return user.subscription_status;
-  }
-
-  // If user belongs to a company (e.g. TELECALLER, SITE_SUPERVISOR, ACCOUNTANT, PM)
-  if (user.company_id) {
-    // 1. Check company subscription
-    const companySub = await prisma.subscription.findFirst({
-      where: {
-        company_id: user.company_id,
-        status: { in: ["ACTIVE", "TRIAL_ACTIVE", "EXPIRING_SOON"] },
-      },
-      orderBy: { created_at: "desc" },
-    });
-    if (companySub) {
-      return companySub.status;
-    }
-
-    // 2. Or check the builder / owner of the company
-    const builder = await prisma.user.findFirst({
-      where: {
-        company_id: user.company_id,
-        role: "BUILDER",
-      },
-      orderBy: { created_at: "asc" },
-    });
-    if (builder && builder.subscription_status && builder.subscription_status !== "NONE") {
-      return builder.subscription_status;
-    }
-  }
-
-  return user.subscription_status;
+  if (!user.company_id) return "NONE";
+  const subscription = await getCompanySubscription(user.company_id);
+  return subscription?.status || "NONE";
 }
 
 export async function logoutUser(userId: string, tokenId?: string) {
   if (tokenId) {
-    await prisma.refreshToken.update({ where: { id: tokenId }, data: { revoked: true } });
+    await prisma.refreshToken.updateMany({ where: { id: tokenId, user_id: userId }, data: { revoked: true } });
   } else {
     await prisma.refreshToken.updateMany({ where: { user_id: userId }, data: { revoked: true } });
   }
@@ -230,110 +183,18 @@ export async function refreshUserTokens(token: string) {
   const payload = verifyRefreshToken(token);
   if (!payload || !payload.sub) return null;
 
-  const user = await prisma.user.findUnique({
-    where: { id: payload.sub },
-    include: {
-      memberships: {
-        where: { status: "ACTIVE" },
-        include: { company: true },
-      },
-    },
+  const hash = hashToken(token);
+  const session = await prisma.refreshToken.findFirst({
+    where: { id: payload.sid, token_hash: hash, user_id: payload.sub, revoked: false,
+      expires_at: { gt: new Date() }, user: { is_active: true } },
+    include: { user: { include: { memberships: { where: { status: "ACTIVE" }, include: { company: true } } } } },
   });
-
-  if (!user) return null;
-
-  const memberships = user.memberships || [];
-  const primaryMembership = user.company_id
-    ? memberships.find((m) => m.company_id === user.company_id)
-    : memberships[0];
-
-  const allCompanyRoles = primaryMembership ? primaryMembership.roles : [user.role];
-  const hasBuilder =
-    allCompanyRoles.includes("BUILDER") ||
-    allCompanyRoles.includes("ADMIN") ||
-    user.role === "BUILDER" ||
-    user.role === "ADMIN";
-  const hasErpRole =
-    allCompanyRoles.some((r) =>
-      ["BUILDER", "ADMIN", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "PROJECT_MANAGER", "WORKER"].includes(r)
-    ) ||
-    ["BUILDER", "ADMIN", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "PROJECT_MANAGER", "WORKER"].includes(user.role);
-
-  let activeCrmRole: "BUILDER" | "CRM_MANAGER" | "TELECALLER" | null = null;
-  if (hasBuilder) {
-    activeCrmRole = "BUILDER";
-  } else if (allCompanyRoles.includes("CRM_MANAGER") || user.role === "CRM_MANAGER") {
-    activeCrmRole = "CRM_MANAGER";
-  } else if (
-    allCompanyRoles.includes("TELECALLER") ||
-    allCompanyRoles.includes("SALES_EXECUTIVE") ||
-    user.role === "TELECALLER" ||
-    user.role === "SALES_EXECUTIVE"
-  ) {
-    activeCrmRole = "TELECALLER";
-  }
-
-  let activeRole = user.role;
-  if (hasBuilder) {
-    activeRole = "BUILDER" as any;
-  } else if (primaryMembership && primaryMembership.roles.length > 0) {
-    const erpRole = primaryMembership.roles.find((r) =>
-      ["PROJECT_MANAGER", "SITE_SUPERVISOR", "ACCOUNTANT", "INVENTORY_MANAGER", "WORKER"].includes(r)
-    );
-    if (erpRole) {
-      activeRole = erpRole as any;
-    } else if (primaryMembership.roles.includes("HR")) {
-      activeRole = "HR" as any;
-    } else {
-      activeRole = primaryMembership.roles[0] as any;
-    }
-  }
-
-  const canSwitchMode = hasBuilder || (hasErpRole && Boolean(activeCrmRole));
-
-  const accessToken = signAccessToken({
-    sub: user.id,
-    email: user.email || user.username || "",
-    role: activeRole as Role,
-    crm_role: activeCrmRole,
-    company_id: user.company_id,
-  });
-
-  const newRefreshToken = signRefreshToken(user.id);
-  const effectiveSubscriptionStatus = await getEffectiveSubscriptionStatus(user);
-
-  return {
-    accessToken,
-    refreshToken: newRefreshToken,
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email || user.username || "",
-      role: activeRole as Role,
-      crm_role: activeCrmRole,
-      company_roles: allCompanyRoles,
-      can_switch_mode: canSwitchMode,
-      company_id: user.company_id,
-      onboarded: user.onboarded,
-      profile_completed: user.profile_completed,
-      subscription_status: effectiveSubscriptionStatus,
-      phone: user.phone,
-      city: user.city,
-      state: user.state,
-    },
-    memberships: memberships.map(m => ({
-      id: m.id,
-      user_id: m.user_id,
-      company_id: m.company_id,
-      roles: m.roles,
-      status: m.status,
-      last_active_at: m.last_active_at,
-      company: {
-        id: m.company.id,
-        name: m.company.name,
-      }
-    })),
-  };
+  if (!session?.active_role || session.user.company_id !== session.company_id) return null;
+  const { user, active_role } = session;
+  if (!session.company_id && (user.memberships.length || user.role !== "BUILDER")) return null;
+  if (session.company_id && !user.memberships.some(m => m.company_id === session.company_id &&
+      m.roles.includes(active_role))) return null;
+  return issueSession(user, user.memberships, active_role, { id: session.id, hash });
 }
 
 export async function signupUser(input: import("./auth.schema").SignupInput) {
@@ -345,14 +206,7 @@ export async function signupUser(input: import("./auth.schema").SignupInput) {
     throw new Error("An account with this email already exists. Please sign in instead.");
   }
 
-  const cleanOtp = input.otp.trim();
-  const otpRecord = await prisma.otpVerification.findFirst({
-    where: { email: cleanEmail, otp: cleanOtp }
-  });
-  if (!otpRecord || otpRecord.expires_at < new Date()) {
-    throw new Error("Invalid or expired OTP");
-  }
-  await prisma.otpVerification.delete({ where: { id: otpRecord.id } });
+  if (!await consumeOtp(cleanEmail, "signup", input.otp)) throw new Error("Invalid or expired OTP");
 
   const passwordHash = await bcrypt.hash(input.password, 10);
   const name = cleanEmail.split("@")[0];
@@ -371,35 +225,5 @@ export async function signupUser(input: import("./auth.schema").SignupInput) {
     },
   });
 
-  const accessToken = signAccessToken({ sub: user.id, email: user.email || "", role: user.role as Role, company_id: null });
-  const refreshToken = signRefreshToken(user.id);
-
-  const tokenHash = await hashToken(refreshToken);
-  await prisma.refreshToken.create({
-    data: {
-      user_id: user.id,
-      token_hash: tokenHash,
-      expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    },
-  });
-
-  return {
-    accessToken,
-    refreshToken,
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email || "",
-      role: user.role as Role,
-      company_id: null,
-      onboarded: false,
-      last_workspace_id: null,
-      profile_completed: false,
-      subscription_status: "NONE" as const,
-      phone: null,
-      city: null,
-      state: null,
-    },
-    memberships: [],
-  };
+  return issueSession(user, [], "BUILDER");
 }

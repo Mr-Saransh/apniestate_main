@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "scripts": { "test": "cd .. && node tests/security.cjs" },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite-socket": "0.3.4"
+  }
+}

@@ -1,3 +1,4 @@
+import {InstallApp} from "@/components/shared/InstallApp";
 import React, { useState, type FormEvent } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { usersApi } from '@/api/users';
@@ -135,6 +136,7 @@ export default function SettingsPage() {
         </div>
       )}
 
+      <InstallApp/>
       {/* 1. Personal Profile Card */}
       <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-sm space-y-4">
         <div className="flex items-center justify-between">

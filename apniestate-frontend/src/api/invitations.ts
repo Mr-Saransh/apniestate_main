@@ -19,9 +19,9 @@ export interface Invitation {
 export const invitationsApi = {
   getCompanyInvitations: () => apiClient.get<Invitation[]>('/invitations'),
   getMyInvitations: () => apiClient.get<Invitation[]>('/invitations/my'),
-  create: (data: { email: string; role: Role; project_ids?: string[]; site_ids?: string[] }) => 
+  create: (data: { email: string; role: Role; project_ids?: string[]; site_ids?: string[] }) =>
     apiClient.post('/invitations', data),
-  action: (id: string, action: 'accept' | 'reject' | 'approve' | 'cancel' | 'resend') => 
-    apiClient.patch(`/invitations/${id}`, { action }),
+  action: (id: string, action: 'accept' | 'reject' | 'approve' | 'cancel' | 'resend', otp?: string) =>
+    apiClient.patch(`/invitations/${id}`, { action, otp }),
   delete: (id: string) => apiClient.delete(`/invitations/${id}`)
 };

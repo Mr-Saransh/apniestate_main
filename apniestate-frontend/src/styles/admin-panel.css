@@ -472,3 +472,14 @@
 .admin-empty p {
   font-size: 14px;
 }
+
+.trial-management { max-width: 1440px; }
+.trial-management input { color-scheme: dark; }
+.trial-management .admin-btn { min-height: 42px; }
+.trial-management button:disabled { opacity: .48; cursor: default; }
+@media (max-width: 680px) {
+  .admin-topbar, .admin-topbar-actions, .admin-topbar .admin-title { flex-wrap: wrap; gap: 8px; }
+  .admin-topbar { padding: 12px; }
+  .trial-management form { width: 100%; }
+  .trial-management article { overflow-wrap: anywhere; }
+}

@@ -1,3 +1,4 @@
+import {useAuth} from "@/context/AuthContext";
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -14,6 +15,7 @@ import Footer from '@/components/landing-v3/Footer';
 import '@/styles/landing-v3.css';
 
 export default function LandingPageV3() {
+  const {token}=useAuth();
   useEffect(() => {
     // Set meta for landing page
     document.title = 'Apni Estate — Construction Management ERP & Real Estate CRM';
@@ -52,14 +54,14 @@ export default function LandingPageV3() {
 
       {/* Mobile sticky CTA */}
       <div className="ae-sticky-cta">
-        <Link to="/login" style={{
+        <Link to={token?"/app":"/login"} style={{
           flex: 1, display: 'block', textAlign: 'center',
           background: '#0B132B', color: '#fff',
           padding: '12px', borderRadius: 12,
           fontSize: 14, fontWeight: 700, textDecoration: 'none',
           fontFamily: "'Plus Jakarta Sans', sans-serif",
         }}>
-          Log In
+          {token?"Open workspace":"Log In"}
         </Link>
         <Link to="/signup" style={{
           flex: 1, display: 'block', textAlign: 'center',

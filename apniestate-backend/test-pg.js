@@ -1,8 +1,6 @@
 const { Client } = require('pg');
 
-const client = new Client({
-  connectionString: 'postgres://961863b4a209628ca5f4cc52cd53ecd4867b8efd702f3faac442bddc8a968993:sk_HCPevs-xLS1qfZHlsrR79@db.prisma.io:5432/postgres?sslmode=require',
-});
+const client = new Client(require("./scripts/database-config.cjs")());
 
 client.connect()
   .then(() => {

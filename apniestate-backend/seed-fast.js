@@ -6,17 +6,14 @@ async function run() {
   const connectionString = process.env.DATABASE_URL;
   console.log(`Connecting to ${connectionString.split('@')[1]}...`);
 
-  const client = new Client({
-    connectionString,
-    ssl: { rejectUnauthorized: false }
-  });
+  const client = new Client(require("./scripts/database-config.cjs")());
 
   try {
     await client.connect();
     console.log('Connected to Supabase via pg!');
 
     // Passwords
-    const pass = await bcrypt.hash('admin123', 10);
+    const pass = await bcrypt.hash((process.env.SEED_ACCOUNT_PASSWORD || (() => { throw new Error("Seed password required") })()), 10);
 
     // 1. Company
     await client.query(`

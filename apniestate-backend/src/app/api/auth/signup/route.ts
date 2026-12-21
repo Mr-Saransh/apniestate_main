@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   try {
     result = await signupUser(parsed.data);
   } catch (error: any) {
-    return conflict(error.message);
+    return conflict("Unable to sign up. Check the code and account details.");
   }
   if (!result) return conflict("An account with this email already exists. Please sign in instead.");
 

@@ -1,7 +1,9 @@
 {
   "name": "Apni Estate",
   "short_name": "ApniEstate",
-  "description": "Premium Construction ERP — Project management, site supervision, workforce tracking, and financial management.",
+  "description": "Premium Construction ERP — Project management, site supervision, field attendance, and financial management.",
+  "id": "/",
+  "scope": "/",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F8FAFC",

@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  const hash = await bcrypt.hash("admin123", 12);
+  const hash = await bcrypt.hash((process.env.SEED_ACCOUNT_PASSWORD || (() => { throw new Error("Seed password required") })()), 12);
 
   const admin = await prisma.user.upsert({
     where: { email: "admin@apniestate.com" },

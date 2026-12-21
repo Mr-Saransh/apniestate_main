@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { allowedParent, canEditFile } from "@/modules/documents/access";
+import { forbidden } from "@/lib/response";
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
@@ -10,6 +12,8 @@ export const PATCH = withAuth(async (req: NextRequest, user, { params }: { param
 
   const attachment = await prisma.attachment.findUnique({ where: { id } });
   
+  if (attachment && (!await allowedParent(attachment.entity_type, attachment.entity_id, user) ||
+      (req.method !== "GET" && !canEditFile(user, attachment)))) return forbidden();
   if (!attachment) {
     return notFound("Attachment not found");
   }

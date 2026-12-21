@@ -1,3 +1,5 @@
+import { allowedParent, canEditFile } from "@/modules/documents/access";
+import { forbidden } from "@/lib/response";
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { validateBody } from "@/middleware/validate.middleware";
@@ -27,6 +29,7 @@ export const GET = withAuth(async (req, user) => {
 export const POST = withAuth(async (req, user) => {
   const parsed = await validateBody(req, CreateDocumentSchema);
   if ("error" in parsed) return parsed.error;
+  if (!await allowedParent(parsed.data.entity_type, parsed.data.entity_id, user)) return forbidden();
   const item = await createDocument(parsed.data, user.sub);
   return created(item, "Document created");
 });

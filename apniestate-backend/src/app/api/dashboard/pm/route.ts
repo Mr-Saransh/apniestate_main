@@ -24,7 +24,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
 
   // Projects managed by user or all in company for PM
   const projects = await prisma.project.findMany({
-    where: { company_id, OR: [{ manager_id: user.sub }, { builder_id: user.sub }] },
+    where: { company_id, OR: [{ manager_id: user.sub }, { builder_id: user.sub }, { project_assignments: { some: { user_id: user.sub, company_id } } }, { sites: { some: { site_assignments: { some: { user_id: user.sub, company_id } } } } }] },
     include: { sites: true }
   });
 

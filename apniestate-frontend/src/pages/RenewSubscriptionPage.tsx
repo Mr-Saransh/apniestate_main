@@ -1,3 +1,4 @@
+import { Navigate as BillingRedirect } from "react-router-dom";
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
@@ -12,7 +13,6 @@ declare global {
   }
 }
 
-const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_live_S5I6BaqdNg0Tjk';
 
 type PlanTier = 'BASIC' | 'PROFESSIONAL' | 'ENTERPRISE';
 type DurationOption = 1 | 4 | 6 | 12;
@@ -44,6 +44,7 @@ export default function RenewSubscriptionPage() {
   const discountAmount = Math.round(grossAmount * discountInfo.rate);
   const totalPrice = grossAmount - discountAmount;
 
+  if (!user || !["ADMIN","BUILDER"].includes(user.role)) return <BillingRedirect to="/app" replace />;
   const formatINR = (amount: number) => {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
@@ -88,7 +89,7 @@ export default function RenewSubscriptionPage() {
       const order = orderRes.data;
 
       const options = {
-        key: RAZORPAY_KEY,
+        key: order.key_id,
         amount: order.amount,
         currency: order.currency || 'INR',
         name: 'Apni Estate',

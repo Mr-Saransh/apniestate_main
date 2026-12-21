@@ -43,6 +43,10 @@ export const POST = withAuth(async (req, user) => {
     return badRequest("Missing required fields (user_id, type, entity_id, role)");
   }
 
+  const member = await prisma.companyMembership.findFirst({
+    where: { company_id: user.company_id, user_id, status: "ACTIVE", user: { is_active: true } },
+  });
+  if (!member?.roles.includes(role)) return badRequest("Invalid member or assignment role");
   try {
     if (type === "project") {
       const assignment = await prisma.projectAssignment.upsert({

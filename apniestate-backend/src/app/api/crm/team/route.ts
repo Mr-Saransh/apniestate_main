@@ -161,6 +161,7 @@ export const POST = withCrmAuth(async (req, user) => {
       user.sub
     );
 
+    if (!createdMember) return badRequest('Account already exists. Use an invitation instead.');
     if (createdMember?.id) {
       invalidateAuthUserCache(createdMember.id);
       invalidateCrmContextCache(createdMember.id, user.company_id);

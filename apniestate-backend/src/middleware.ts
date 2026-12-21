@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const FRONTEND_URL = process.env.FRONTEND_URL ?? "http://localhost:3000";
+const FRONTEND_URL = process.env.FRONTEND_URL ?? (process.env.NODE_ENV === "production" ? "https://build.apniestate.com" : "http://localhost:3000");
 
 export function middleware(req: NextRequest) {
   const res = NextResponse.next();
@@ -13,8 +13,7 @@ export function middleware(req: NextRequest) {
   const allowedOrigins = [
     cleanFrontendUrl, 
     cleanFrontendUrl + "/", 
-    "http://localhost:5173", 
-    "http://localhost:3000",
+    ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173", "http://localhost:3000"]),
     "https://build.apniestate.com"
   ];
   

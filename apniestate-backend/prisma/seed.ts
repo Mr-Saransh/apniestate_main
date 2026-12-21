@@ -284,26 +284,26 @@ async function main() {
     },
   });
 
-  const pass = await bcrypt.hash('admin123', 10);
-  const starterPass = await bcrypt.hash('starter123', 10);
-  const growthPass = await bcrypt.hash('growth123', 10);
+  const pass = await bcrypt.hash((process.env.SEED_ACCOUNT_PASSWORD || (() => { throw new Error("Seed password required") })()), 10);
+  const starterPass = await bcrypt.hash((process.env.SEED_ACCOUNT_PASSWORD || (() => { throw new Error("Seed password required") })()), 10);
+  const growthPass = await bcrypt.hash((process.env.SEED_ACCOUNT_PASSWORD || (() => { throw new Error("Seed password required") })()), 10);
 
   // ── Users ────────────────────────────────────────────────
-  // Demo 1: Premium Builder (admin@gmail.com / admin123)
+  // Credentials supplied by the seed operator.
   const builder = await prisma.user.upsert({
     where: { email: 'admin@gmail.com' },
     update: { role: Role.BUILDER, company_id: company.id, name: 'Aditya Sharma', phone: '+91-9820112233', city: 'Mumbai', state: 'Maharashtra', is_active: true, subscription_status: 'ACTIVE', onboarded: true },
     create: { name: 'Aditya Sharma', email: 'admin@gmail.com', password_hash: pass, role: Role.BUILDER, phone: '+91-9820112233', city: 'Mumbai', state: 'Maharashtra', is_active: true, company_id: company.id, subscription_status: 'ACTIVE', onboarded: true },
   });
 
-  // Demo 2: Starter Builder (starter@apniestate.com / starter123)
+  // Credentials supplied by the seed operator.
   const starterBuilder = await prisma.user.upsert({
     where: { email: 'starter@apniestate.com' },
     update: { role: Role.BUILDER, company_id: starterCompany.id, name: 'Suresh Patel', phone: '+91-9876543210', city: 'Gurugram', state: 'Haryana', is_active: true, subscription_status: 'ACTIVE', onboarded: true },
     create: { name: 'Suresh Patel', email: 'starter@apniestate.com', password_hash: starterPass, role: Role.BUILDER, phone: '+91-9876543210', city: 'Gurugram', state: 'Haryana', is_active: true, company_id: starterCompany.id, subscription_status: 'ACTIVE', onboarded: true },
   });
 
-  // Demo 3: Growth Builder (growth@apniestate.com / growth123)
+  // Credentials supplied by the seed operator.
   const growthBuilder = await prisma.user.upsert({
     where: { email: 'growth@apniestate.com' },
     update: { role: Role.BUILDER, company_id: growthCompany.id, name: 'Gaurav Singhal', phone: '+91-9876543220', city: 'Noida', state: 'Uttar Pradesh', is_active: true, subscription_status: 'ACTIVE', onboarded: true },
@@ -1041,21 +1041,16 @@ async function main() {
   console.log('===========================================================');
   console.log('1. DEMO 1 — PREMIUM (₹1,00,000 Plan):');
   console.log('   Email:       admin@gmail.com');
-  console.log('   Password:    admin123');
   console.log('   Plan:        ₹1,00,000 / month (12m Active Demo)');
   console.log('   CRM:         ENABLED (Leads, Deals, Followups)');
   console.log('   Projects:    UNLIMITED (5 seeded active projects)');
   console.log('');
   console.log('2. DEMO 2 — STARTER (₹30,000 Plan):');
-  console.log('   Email:       starter@apniestate.com');
-  console.log('   Password:    starter123');
   console.log('   Plan:        ₹30,000 / month (12m Active Demo)');
   console.log('   CRM:         DISABLED');
   console.log('   Projects:    1 Active Project (1/1 limit reached)');
   console.log('');
   console.log('3. DEMO 3 — GROWTH (₹50,000 Plan):');
-  console.log('   Email:       growth@apniestate.com');
-  console.log('   Password:    growth123');
   console.log('   Plan:        ₹50,000 / month (12m Active Demo)');
   console.log('   CRM:         DISABLED');
   console.log('   Projects:    3 Active Projects (3/3 limit reached)');

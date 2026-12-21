@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, created, badRequest } from "@/lib/response";
 
 export const GET = withAuth(async (req, user, { params }: any) => {
-  const rfqId = params.id;
+  const rfqId = (await params).id;
   const quotations = await prisma.quotation.findMany({
     where: { rfq_id: rfqId },
     include: {
@@ -19,7 +19,7 @@ export const GET = withAuth(async (req, user, { params }: any) => {
 });
 
 export const POST = withAuth(async (req, user, { params }: any) => {
-  const rfqId = params.id;
+  const rfqId = (await params).id;
   const body = await req.json();
   const { vendor_id, gst_amount, transportation, delivery_time, validity_days, terms, items } = body;
 

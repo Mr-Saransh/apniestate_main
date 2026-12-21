@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import type { StorageProvider } from "./storage.interface";
 
 export class S3StorageProvider implements StorageProvider {
@@ -19,6 +19,12 @@ export class S3StorageProvider implements StorageProvider {
       ContentType: mimeType,
     }));
     return this.getUrl(key);
+  }
+
+  async read(key:string){
+    const result=await this.client.send(new GetObjectCommand({Bucket:process.env.S3_BUCKET,Key:key}));
+    if(!result.Body) throw Error("Missing object");
+    return result.Body.transformToByteArray();
   }
 
   async delete(key: string): Promise<void> {

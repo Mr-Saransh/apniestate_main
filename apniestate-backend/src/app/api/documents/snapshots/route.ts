@@ -25,6 +25,9 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     const url = new URL(req.url);
     const docType = parseDocType(url.searchParams.get("doc_type"));
     const entityId = url.searchParams.get("entity_id");
+    const owner = ["BUILDER", "ADMIN"].includes(user.role);
+    const salary = user.role === "HR" || user.crm_role === "CRM_MANAGER";
+    if (!owner && docType && (docType === "SALARY_SLIP") !== salary) return forbidden();
 
     if (docType && entityId) {
       const [snapshot, defaultTemplate] = await Promise.all([
@@ -37,7 +40,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     const list = await prisma.documentSnapshot.findMany({
       where: {
         company_id: companyId,
-        ...(docType ? { doc_type: docType } : {}),
+        ...(docType ? { doc_type: docType } : owner ? {} : { doc_type: salary ? "SALARY_SLIP" : { not: "SALARY_SLIP" } }),
       },
       orderBy: { updated_at: "desc" },
       take: 50,

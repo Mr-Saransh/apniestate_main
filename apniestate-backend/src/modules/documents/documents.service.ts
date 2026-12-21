@@ -17,14 +17,8 @@ export async function getDocuments(
     select: { company_id: true },
   });
 
-  const where: any = {};
-
-  if (dbUser?.company_id) {
-    where.OR = [
-      { company_id: dbUser.company_id },
-      { company_id: null },
-    ];
-  }
+  if (!dbUser?.company_id) return [];
+  const where: any = { company_id: dbUser.company_id };
 
   if (filters?.category && filters.category !== 'ALL') {
     where.category = filters.category;

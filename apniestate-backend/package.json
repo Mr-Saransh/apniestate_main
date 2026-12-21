@@ -6,8 +6,8 @@
     "seed": "ts-node --project tsconfig.seed.json prisma/seed.ts"
   },
   "scripts": {
-    "dev": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 NODE_OPTIONS=--max-old-space-size=4096 next dev -p 3001",
-    "build": "prisma generate && prisma db push --accept-data-loss && next build",
+    "dev": "cross-env NODE_OPTIONS=--max-old-space-size=4096 next dev -p 3001",
+    "build": "prisma generate && next build",
     "start": "next start",
     "postinstall": "prisma generate"
   },
@@ -29,6 +29,7 @@
     "razorpay": "^2.9.6",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "sharp": "^0.34.5",
     "zod": "^4.4.3"
   },
   "devDependencies": {

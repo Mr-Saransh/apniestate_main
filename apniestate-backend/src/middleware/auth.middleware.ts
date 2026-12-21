@@ -4,94 +4,64 @@ import { unauthorized, forbidden } from "@/lib/response";
 import { prisma } from "@/lib/prisma";
 import type { JWTPayload } from "@/types";
 import { getRolePermissions } from "@/modules/permissions/permissions.service";
-import { canAccessCRM } from "@/modules/subscription/entitlement.service";
+import { canAccessCRM, getCompanySubscription } from "@/modules/subscription/entitlement.service";
 import { Role } from "@prisma/client";
-import { TtlMemoryCache } from "@/lib/memory-cache";
+import { inWorkspace, AccessDenied } from "@/lib/tenant";
+import { crmRole } from "@/modules/auth/auth.service";
+import { apiAccess } from "./policy";
+import { serverError, notFound, conflict } from "@/lib/response";
 
-type CachedAuthUser = {
-  company_id: string | null;
-  name: string;
-  role: string;
-  subscription_status: string | null;
-};
-
-const authUserCache = new TtlMemoryCache<CachedAuthUser | null>(2000);
-
-export function invalidateAuthUserCache(userId?: string) {
-  if (userId) authUserCache.delete(userId);
-  else authUserCache.clear();
-}
+// Existing mutation handlers call this hook. Session checks are now uncached.
+export function invalidateAuthUserCache(_userId?: string) {}
 
 type RouteHandler = (req: NextRequest, user: JWTPayload, context?: any) => Promise<Response>;
 
 export function withAuth(handler: RouteHandler) {
   return async (req: NextRequest, context?: any): Promise<Response> => {
-    const authHeader = req.headers.get("authorization");
-    const token = authHeader?.split(" ")[1];
-    if (!token) return unauthorized();
-
-    const payload = verifyAccessToken(token);
-    if (!payload) return unauthorized();
-
-    // Database validation to check if the user exists and retrieve company_id (cached 20s)
-    let dbUser: CachedAuthUser | null = null;
+    const token = /^Bearer (\S+)$/i.exec(req.headers.get("authorization") || "")?.[1];
+    const claims = token && verifyAccessToken(token);
+    if (!claims || !claims.sid) return unauthorized();
     try {
-      dbUser = await authUserCache.getOrFetch(payload.sub, 20_000, async () => {
-        const userRow = await prisma.user.findUnique({
-          where: { id: payload.sub },
-          select: { company_id: true, name: true, role: true, subscription_status: true },
-        });
-        if (!userRow) return null;
-
-        let resolvedCompanyId = userRow.company_id;
-        if (!resolvedCompanyId) {
-          // Check active membership
-          const membership = await prisma.companyMembership.findFirst({
-            where: { user_id: payload.sub, status: "ACTIVE" },
-            select: { company_id: true },
-          });
-          if (membership?.company_id) {
-            resolvedCompanyId = membership.company_id;
-            await prisma.user.update({
-              where: { id: payload.sub },
-              data: { company_id: membership.company_id },
-            }).catch(() => {});
-          } else if (userRow.subscription_status === "TRIAL_ACTIVE" || userRow.subscription_status === "ACTIVE") {
-            // Auto-provision workspace for active trial/paid builder
-            const company = await prisma.company.create({
-              data: { name: `${userRow.name || "User"}'s Workspace` },
-            });
-            resolvedCompanyId = company.id;
-            await prisma.companyMembership.create({
-              data: { user_id: payload.sub, company_id: company.id, roles: ["BUILDER"], status: "ACTIVE" },
-            });
-            await prisma.user.update({
-              where: { id: payload.sub },
-              data: { company_id: company.id },
-            });
-          }
-        }
-
-        return {
-          company_id: resolvedCompanyId,
-          name: userRow.name,
-          role: String(userRow.role),
-          subscription_status: userRow.subscription_status ? String(userRow.subscription_status) : null,
-        };
+      const session = await prisma.refreshToken.findFirst({
+        where: { id: claims.sid, user_id: claims.sub, revoked: false, expires_at: { gt: new Date() } },
+        select: { active_role: true, company_id: true, user: { select: {
+          email: true, is_active: true, company_id: true, role: true,
+          memberships: { select: { company_id: true, status: true, roles: true } },
+        } } },
       });
-    } catch (e) {
-      console.warn("Transient DB error in auth middleware", e);
-      dbUser = { company_id: payload.company_id || null, name: "User", role: payload.role, subscription_status: "NONE" };
+      if (!session?.user.is_active || !session.active_role || session.active_role !== claims.role ||
+          session.company_id !== claims.company_id || session.company_id !== session.user.company_id) return unauthorized();
+      const { user, company_id, active_role: role } = session;
+      const path = new URL(req.url).pathname.replace(/^\/api\//, "").replace(/\/+$/, "");
+      const member = user.memberships.find(m => m.company_id === company_id && m.status === "ACTIVE");
+      if (company_id ? !member?.roles.includes(role) :
+          ((user.memberships.length && !["auth/logout","auth/switch-workspace","users/me/role"].includes(path)) || role !== "BUILDER" || user.role !== "BUILDER")) return unauthorized();
+      const actor = { sub: claims.sub, sid: claims.sid, email: user.email || "", role, company_id,
+        crm_role: crmRole(member?.roles || []) };
+      const access = await apiAccess(path, req.method, actor, member?.roles || []);
+      if (!access) return forbidden();
+      if (access !== "account" && !path.startsWith("subscription/")) {
+        const sub = await getCompanySubscription(company_id!);
+        if (!sub?.is_active) return Response.json({ success: false,
+          error: { code: "SUBSCRIPTION_REQUIRED", message: "An active organization subscription is required." }
+        }, { status: 402, headers: { "Cache-Control": "private, no-store" } });
+      }
+      const run = () => handler(req, actor, context);
+      const response = await (access === "account" ? run() : inWorkspace(actor, run));
+      if (process.env.NODE_ENV === "production") {
+        if (response.status >= 500) return serverError();
+        if (response.status >= 400 && /prisma|invocation|password_hash|postgres(ql)?:|database_url/i.test(await response.clone().text()))
+          return serverError();
+      }
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    } catch (err: any) {
+      if (err instanceof AccessDenied) return forbidden();
+      if (err?.code === "P2025") return notFound();
+      if (err?.code === "P2002") return conflict("Record already exists");
+      if (process.env.NODE_ENV === "test") throw err;
+      return serverError();
     }
-
-    if (!dbUser && !payload.company_id) return unauthorized();
-
-    // Keep payload.company_id synced with DB record
-    if (dbUser?.company_id) {
-      payload.company_id = dbUser.company_id;
-    }
-
-    return handler(req, payload, context);
   };
 }
 

@@ -396,6 +396,7 @@ enum DueType {
 // ─── Core Models ─────────────────────────────────────────
 
 model User {
+  platform_controlled Boolean @default(false)
   id                  String             @id @default(cuid())
   name                String
   email               String?            @unique
@@ -481,7 +482,18 @@ model User {
   @@map("users")
 }
 
+model AuthRateLimit {
+  key String @id
+  attempts Int
+  reset_at DateTime
+
+  @@index([reset_at])
+  @@map("auth_rate_limits")
+}
+
 model RefreshToken {
+  company_id String?
+  active_role Role?
   id         String   @id @default(cuid())
   user_id    String
   token_hash String
@@ -603,6 +615,10 @@ model ProjectUnit {
 }
 
 model Site {
+  latitude Float?
+  longitude Float?
+  geofence_radius Int @default(150)
+  location_verification Boolean @default(false)
   id                  String     @id @default(cuid())
   project_id          String
   name                String
@@ -2369,6 +2385,7 @@ model Subscription {
   @@index([user_id], name: "idx_subscription_user_id")
   @@index([status], name: "idx_subscription_status")
   @@index([end_date], name: "idx_subscription_end_date")
+  @@index([company_id, created_at])
   @@map("subscriptions")
 }
 
@@ -2790,6 +2807,10 @@ model HrmEmployee {
 }
 
 model HrmAttendance {
+  checked_in_at DateTime?
+  checked_out_at DateTime?
+  check_in_key String?
+  check_out_key String?
   id          String      @id @default(cuid())
   company_id  String
   employee_id String
@@ -2937,3 +2958,103 @@ model EmailDeliveryLog {
   @@map("email_delivery_logs")
 }
 
+
+model BillingOrder {
+  id String @id
+  user_id String
+  company_id String?
+  plan String
+  duration_months Int
+  renewal Boolean
+  amount_paise Int
+  currency String
+  payment_id String? @unique
+  subscription_id String? @unique
+  created_at DateTime @default(now())
+  activated_at DateTime?
+  @@index([company_id, created_at])
+  @@map("billing_orders")
+}
+
+model FieldRequest {
+  id String @id @default(cuid())
+  company_id String
+  project_id String
+  site_id String
+  supervisor_id String
+  requester_id String
+  request_id String @unique
+  response_id String?
+  status String
+  created_at DateTime @default(now())
+  expires_at DateTime
+  @@unique([company_id, site_id, supervisor_id])
+  @@map("field_requests")
+}
+
+model FieldEvent {
+  id String @id @default(cuid())
+  company_id String
+  project_id String
+  site_id String
+  supervisor_id String
+  attendance_id String?
+  submission_id String
+  action String
+  latitude Float?
+  longitude Float?
+  accuracy Float?
+  captured_at DateTime
+  received_at DateTime
+  distance_m Float?
+  result String
+  review Boolean
+  reason String?
+  @@unique([company_id, site_id, supervisor_id])
+  @@map("field_events")
+}
+
+model LabourEvidence {
+  id String @id @default(cuid())
+  company_id String
+  project_id String
+  site_id String
+  date DateTime @db.Date
+  supervisor_id String
+  kind String
+  submission_id String
+  attachment_id String @unique
+  expires_at DateTime
+  purged_at DateTime?
+  latitude Float?
+  longitude Float?
+  accuracy Float?
+  captured_at DateTime
+  received_at DateTime
+  distance_m Float?
+  result String
+  review Boolean
+  reason String?
+  @@unique([company_id,site_id,date,kind])
+  @@unique([company_id,supervisor_id,submission_id])
+  @@index([purged_at,expires_at])
+  @@map("labour_evidence")
+}
+
+model PlatformAction {
+  id String @id @default(cuid())
+  operation_key String @unique
+  company_id String?
+  subscription_id String?
+  user_id String?
+  action String
+  actor String
+  reason String
+  previous_expiry DateTime?
+  new_expiry DateTime?
+  previous_status String?
+  new_status String?
+  created_at DateTime @default(now())
+  @@index([company_id,created_at])
+  @@map("platform_actions")
+}
