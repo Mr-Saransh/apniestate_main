@@ -8,8 +8,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import DateRangeFilter from '@/components/shared/DateRangeFilter';
 import { formatDateRangeDisplay } from '@/utils/dateFilter';
-
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+import { API_BASE } from '@/api/client';
 
 /* ─── Helpers ────────────────────────────────────────────── */
 

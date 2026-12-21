@@ -1,4 +1,13 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+export function resolveApiBase(rawUrl: string | undefined = import.meta.env.VITE_API_URL): string {
+  const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '/api';
+  if (/^https?:\/\//i.test(trimmed) && !trimmed.endsWith('/api')) {
+    return `${trimmed}/api`;
+  }
+  return trimmed;
+}
+
+export const API_BASE = resolveApiBase();
 
 interface ApiResponse<T = unknown> {
   success: boolean;

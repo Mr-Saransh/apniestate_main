@@ -2,9 +2,11 @@
  * Shared helper to upload an image/PDF receipt or logo via /cloudinary/upload,
  * falling back to a compressed Data URL when offline or if cloud upload is unavailable.
  */
+import { API_BASE } from '@/api/client';
+
 export async function uploadAssetFile(file: File): Promise<string> {
   const token = localStorage.getItem('access_token') || localStorage.getItem('token');
-  const apiBase = import.meta.env.VITE_API_URL || '/api';
+  const apiBase = API_BASE;
 
   try {
     const formData = new FormData();
