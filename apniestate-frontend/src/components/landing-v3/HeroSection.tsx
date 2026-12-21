@@ -243,7 +243,7 @@ export default function HeroSection({ onOpenDemo }: { onOpenDemo?: () => void })
                 </Link>
               )}
               <a
-                href="#pricing"
+                href="#platform"
                 className="ae-btn ae-btn-outline"
                 style={{
                   fontSize: 14.5,
@@ -260,7 +260,7 @@ export default function HeroSection({ onOpenDemo }: { onOpenDemo?: () => void })
                 }}
               >
                 <Play size={16} style={{ color: '#2648E7' }} />
-                <span>View Pricing</span>
+                <span>Watch Demo</span>
               </a>
               <InstallApp landing/>
             </div>

@@ -18,7 +18,6 @@ export default function LandingNav({ onOpenDemo }: { onOpenDemo?: () => void }) 
     { label: 'Features', href: '#features' },
     { label: 'Solutions', href: '#solutions' },
     { label: 'Platform', href: '#platform' },
-    { label: 'Pricing', href: '#pricing' },
   ];
 
   return (

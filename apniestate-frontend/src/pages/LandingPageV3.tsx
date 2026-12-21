@@ -8,7 +8,6 @@ import LifecycleSection from '@/components/landing-v3/LifecycleStepper';
 import StakeholderSection from '@/components/landing-v3/StakeholdersSection';
 import PlatformSection from '@/components/landing-v3/PlatformSection';
 import BenefitsSection from '@/components/landing-v3/BenefitsSection';
-import PricingSection from '@/components/landing-v3/PricingSection';
 import TrustSection from '@/components/landing-v3/TrustSection';
 import FinalCTA from '@/components/landing-v3/FinalCTA';
 import Footer from '@/components/landing-v3/Footer';
@@ -47,7 +46,7 @@ export default function LandingPageV3() {
     document.body.style.fontFamily = "'Inter', system-ui, sans-serif";
     document.body.style.overflowX = 'hidden';
 
-    // Show the 10-min demo form after 15 seconds on first unauthenticated landing visit
+    // Show the 10-min demo form after 5 seconds on first unauthenticated landing visit
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
       if (!token && !sessionStorage.getItem('ae_demo_prompted')) {
@@ -58,7 +57,7 @@ export default function LandingPageV3() {
             setDemoModalOpen(true);
             sessionStorage.setItem('ae_demo_prompted', '1');
           }
-        }, 15000);
+        }, 5000);
       }
     } catch {}
 
@@ -79,7 +78,6 @@ export default function LandingPageV3() {
       <StakeholderSection />
       <PlatformSection />
       <BenefitsSection />
-      <PricingSection onBookDemo={(planName) => openDemoModal('pricing-cta', planName)} />
       <TrustSection />
       <FinalCTA onOpenDemo={() => openDemoModal('final-cta')} />
       <Footer />
