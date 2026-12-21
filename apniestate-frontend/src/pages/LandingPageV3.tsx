@@ -47,16 +47,18 @@ export default function LandingPageV3() {
     document.body.style.fontFamily = "'Inter', system-ui, sans-serif";
     document.body.style.overflowX = 'hidden';
 
-    // Show the 10-min demo form once for first-time unauthenticated landing visitors
+    // Show the 10-min demo form after 15 seconds on first unauthenticated landing visit
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
       if (!token && !sessionStorage.getItem('ae_demo_prompted')) {
         timer = setTimeout(() => {
-          setDemoSource('landing-auto-visit');
-          setDemoPlanInterest(undefined);
-          setDemoModalOpen(true);
-          sessionStorage.setItem('ae_demo_prompted', '1');
-        }, 1200);
+          if (!sessionStorage.getItem('ae_demo_prompted')) {
+            setDemoSource('landing-auto-visit');
+            setDemoPlanInterest(undefined);
+            setDemoModalOpen(true);
+            sessionStorage.setItem('ae_demo_prompted', '1');
+          }
+        }, 15000);
       }
     } catch {}
 
