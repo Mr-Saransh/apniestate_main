@@ -12,23 +12,29 @@ import type { CompanyEntitlements } from "@/api/subscription";
 type License = CompanyEntitlements & { server_time?: string; actor_id?: string; role?: string };
 type Purchase = { id: string; plan: string; price: number; start_date: string; status: string };
 
+const scopeForUser = (user: ReturnType<typeof useAuth>["user"], reload: number) =>
+  `${user?.id || ""}:${user?.company_id || ""}:${user?.role || ""}:${reload}`;
+
 export default function SubscriptionGate({ children }: { children: ReactNode }) {
   const { user, token, logout, updateUser, isLoading } = useAuth();
   const location = useLocation();
-  const [state, set] = useState<{ token: string; license?: License; failed?: boolean; networkError?: boolean }>();
+  const [state, set] = useState<{ scope: string; license?: License; failed?: boolean; networkError?: boolean }>();
   const [reload, refresh] = useState(0);
   const [history, show] = useState<Purchase[]>();
   const [fullAppOffline, setFullAppOffline] = useState(false);
   const owner = ["BUILDER", "ADMIN"].includes(user?.role || "");
+  const scope = scopeForUser(user, reload);
+  const hasSession = Boolean(token && user);
 
   useEffect(() => {
-    if (!token) return;
+    if (!hasSession) return;
     let valid = true;
     let failed = false;
     let inactive = false;
     let cutoff = Infinity;
     let foreground = false;
     let timer: number;
+    let pollTimer: number;
     const lock = () => {
       if (user?.role === "SITE_SUPERVISOR") remember(user, { issued: 0, until: 0 });
       apiClient.clearCache();
@@ -52,7 +58,7 @@ export default function SubscriptionGate({ children }: { children: ReactNode }) 
       apiClient
         .get<License>("/subscription/entitlements", { noCache: true })
         .then(({ data }) => {
-          if (valid && (data?.is_active || failed)) lock();
+          if (valid && (data?.is_active || (failed && data))) lock();
         })
         .catch(() => {})
         .finally(() => {
@@ -81,8 +87,10 @@ export default function SubscriptionGate({ children }: { children: ReactNode }) 
           remember(user, { issued, until: ok && remaining > 0 ? issued + Math.min(remaining, 86400000) : 0 });
         }
         inactive = !data.is_active;
-        set({ token, license: data });
-        if (data.is_active && data.expires_at && !data.is_demo) {
+        set({ scope, license: data });
+        if (inactive) {
+          pollTimer = window.setInterval(resume, 30000);
+        } else if (data.is_active && data.expires_at && !data.is_demo) {
           const delay = Date.parse(data.expires_at) - Date.parse(data.server_time || new Date().toISOString());
           cutoff = Date.now() + delay;
           timer = window.setTimeout(lock, Math.min(2147483647, Math.max(100, delay)));
@@ -93,22 +101,23 @@ export default function SubscriptionGate({ children }: { children: ReactNode }) 
         failed = true;
         const networkError =
           !navigator.onLine || (err instanceof ApiError && err.status === 0) || err instanceof TypeError;
-        set({ token, failed: true, networkError });
+        set({ scope, failed: true, networkError });
       });
     return () => {
       valid = false;
       clearTimeout(timer);
+      clearInterval(pollTimer);
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("workspace:locked", lock);
       window.removeEventListener("online", reconnect);
       window.removeEventListener("pageshow", restore);
     };
-  }, [token, reload]);
+  }, [hasSession, scope]);
 
   if (isLoading) return null;
   if (!token || !user) return <Navigate to="/login" replace />;
-  if (!state || state.token !== token) return <main className="loading-page" role="status">Checking workspace access...</main>;
+  if (!state || state.scope !== scope) return <main className="loading-page" role="status">Checking workspace access...</main>;
   const license = state.license;
 
   // Preserve dedicated field desk on /operations offline for site supervisors (with one-tap toggle to full offline app),

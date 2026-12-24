@@ -16,9 +16,10 @@ export default function LoginPage() {
   const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password');
   const [otpSent, setOtpSent] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [justLoggedIn, setJustLoggedIn] = useState(false);
 
   const handleSendOtp = async () => {
     if (!navigator.onLine) {
@@ -49,8 +50,11 @@ export default function LoginPage() {
     );
   }
 
-  // Note: we removed the generic `if (isAuthenticated)` check here because we want
-  // to handle the post-login routing explicitly within `handleSubmit` now.
+  // Redirect already authenticated users immediately when opening /login
+  // (PWA restore / bookmark), while letting handleSubmit finish its post-login routing.
+  if (isAuthenticated && !loading && !justLoggedIn) {
+    return <Navigate to="/app" replace />;
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -88,6 +92,7 @@ export default function LoginPage() {
         ? { identifier: cleanIdentifier, password: cleanPassword } 
         : { identifier: cleanIdentifier, otp: cleanOtp };
       
+      setJustLoggedIn(true);
       const response = await login(credentials);
       
       const { user } = response;

@@ -1,9 +1,19 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { authApi, type AuthUser, type LoginCredentials, type SignupCredentials, type Membership, type AuthResponse } from '@/api/auth';
 import { permissionsApi } from '@/api/permissions';
-import {clearOffline} from "@/field/offline";
-import {loadOfflinePermissions, saveOfflinePermissions} from "@/lib/offlineSync";
+import { clearOffline } from "@/field/offline";
+import { loadOfflinePermissions, saveOfflinePermissions } from "@/lib/offlineSync";
 import { apiClient } from '@/api/client';
+import {
+  clearSessionStorage,
+  getTokenExpiryMs,
+  hasSessionHint,
+  hydrateSessionFromBackup,
+  isJwtExpiringSoon,
+  readLocalSession,
+  saveSessionStorage,
+  subscribeSessionSync,
+} from '@/lib/sessionStorage';
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -22,107 +32,197 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+const scopeKeyFor = (u: AuthUser | null) =>
+  u ? `${u.id}:${u.company_id || ''}:${u.role || ''}` : '';
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    const savedUser = localStorage.getItem('user');
-    if (savedUser) {
-      try {
-        return JSON.parse(savedUser);
-      } catch {
-        localStorage.removeItem('user');
-      }
-    }
-    return null;
-  });
-  const [token, setToken] = useState<string | null>(() => {
-    const savedToken = localStorage.getItem('access_token');
-    if (!savedToken) localStorage.removeItem('access_token');
-    return savedToken || null;
-  });
-  const [connection,recheck]=useState(0);
-  const [permissionsToken, setPermissionsToken] = useState<string | null>(null);
+  const initialLocal = readLocalSession();
+  const [user, setUser] = useState<AuthUser | null>(initialLocal.user);
+  const [token, setToken] = useState<string | null>(initialLocal.accessToken);
+  const [connection, recheck] = useState(0);
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    // Only block UI while booting if session appears incomplete or expired JWT needs silent refresh
+    if (initialLocal.accessToken && initialLocal.user && !isJwtExpiringSoon(initialLocal.accessToken, 90_000)) {
+      return false;
+    }
+    return hasSessionHint();
+  });
+  const bootStartedRef = useRef(false);
+  const refreshTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (token && !user) {
-      authApi.refreshToken(localStorage.getItem("refresh_token") || undefined).then((res) => {
-        if (res.data?.user) {
-          localStorage.setItem("access_token", res.data.accessToken);
-          if (res.data.refreshToken) localStorage.setItem("refresh_token", res.data.refreshToken);
-          setToken(res.data.accessToken);
-          setUser(res.data.user);
-          localStorage.setItem('user', JSON.stringify(res.data.user));
-        }
-      }).catch(() => {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        setToken(null);
-      }).finally(() => {
-        setIsLoading(false);
-      });
-      return;
-    }
-    if (!token && !user) {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('user');
-    }
-    setIsLoading(false);
-  }, [token, user]);
+    if (bootStartedRef.current) return;
+    bootStartedRef.current = true;
+    let mounted = true;
 
-  useEffect(()=>{
-    const reconnect=()=>{apiClient.clearCache();recheck(value=>value+1);};
-    window.addEventListener("online",reconnect);
-    return ()=>window.removeEventListener("online",reconnect);
-  },[]);
+    const initializeSession = async () => {
+      try {
+        const hydrated = await hydrateSessionFromBackup();
+        if (!mounted) return;
+
+        const needsRefresh =
+          ((!hydrated.accessToken || !hydrated.user) && (hydrated.refreshToken || hasSessionHint())) ||
+          (hydrated.accessToken && isJwtExpiringSoon(hydrated.accessToken, 120_000));
+
+        if (hydrated.accessToken && hydrated.user) {
+          setToken(hydrated.accessToken);
+          setUser(hydrated.user);
+          if (!needsRefresh) {
+            // Persist IDB backup cleanly for active sessions without racing boot refresh
+            void saveSessionStorage({
+              accessToken: hydrated.accessToken,
+              refreshToken: hydrated.refreshToken,
+              user: hydrated.user,
+            });
+          }
+        }
+
+        if (needsRefresh && (typeof navigator === 'undefined' || navigator.onLine)) {
+          const outcome = await apiClient.tryRefreshTokenWithStatus();
+          if (!mounted) return;
+          if (outcome.status === 'refreshed') {
+            const latest = readLocalSession();
+            if (latest.accessToken) setToken(latest.accessToken);
+            if (latest.user) setUser(latest.user);
+          } else if (outcome.status === 'invalid') {
+            setToken(null);
+            setUser(null);
+          }
+          // On 'transient' / offline error, preserve hydrated session so user is NOT logged out!
+        }
+      } finally {
+        if (mounted) setIsLoading(false);
+      }
+    };
+
+    void initializeSession();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Keep React auth state synchronized across silent background rotations and browser tabs
+  useEffect(() => {
+    return subscribeSessionSync(
+      (snapshot) => {
+        if (snapshot.accessToken) setToken(snapshot.accessToken);
+        if (snapshot.user) setUser(snapshot.user);
+      },
+      () => {
+        setToken(null);
+        setUser(null);
+        setPermissions([]);
+      }
+    );
+  }, []);
+
+  // Proactive background & lifecycle silent token refresh (PWA resume, focus, reconnect)
+  useEffect(() => {
+    if (refreshTimerRef.current) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+
+    if (token) {
+      const expMs = getTokenExpiryMs(token);
+      if (expMs !== null) {
+        const delayMs = Math.max(10_000, Math.min(2_147_483_647, expMs - Date.now() - 120_000));
+        refreshTimerRef.current = window.setTimeout(() => {
+          if (typeof navigator === 'undefined' || navigator.onLine) {
+            void apiClient.ensureFreshTokenIfNeeded(180_000);
+          }
+        }, delayMs);
+      }
+    }
+
+    const handleResumeOrFocus = () => {
+      if (document.hidden || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      void apiClient.ensureFreshTokenIfNeeded(180_000);
+    };
+
+    const handleOnline = () => {
+      apiClient.clearCache();
+      void apiClient.ensureFreshTokenIfNeeded(180_000).finally(() => {
+        recheck((value) => value + 1);
+      });
+    };
+
+    window.addEventListener('focus', handleResumeOrFocus);
+    document.addEventListener('visibilitychange', handleResumeOrFocus);
+    window.addEventListener('pageshow', handleResumeOrFocus);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      if (refreshTimerRef.current) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+      window.removeEventListener('focus', handleResumeOrFocus);
+      document.removeEventListener('visibilitychange', handleResumeOrFocus);
+      window.removeEventListener('pageshow', handleResumeOrFocus);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [token]);
+
+  const activeScope = scopeKeyFor(user);
+  const hasToken = Boolean(token);
 
   useEffect(() => {
     let current = true;
-    setPermissions([]);
-    setPermissionsToken(null);
-    if (token) {
-      permissionsApi.getMyPermissions().then(res => {
-        if (current && res.success && res.data) {
-          setPermissions(res.data.permissions);
-          if (user) saveOfflinePermissions(user, res.data.permissions);
-        }
-      }).catch(() => {
-        if (current && user) {
-          const cached = loadOfflinePermissions(user);
-          if (cached) setPermissions(cached);
-        }
-      }).finally(() => {
-        if (current) setPermissionsToken(token);
-      });
+    if (isLoading) return;
+    if (!hasToken || !user) {
+      setPermissions([]);
+      setLoadedScope(null);
+      return;
     }
+
+    const cached = loadOfflinePermissions(user);
+    if (cached && loadedScope !== activeScope) {
+      setPermissions(cached);
+    }
+
+    permissionsApi.getMyPermissions().then((res) => {
+      if (current && res.success && res.data) {
+        setPermissions(res.data.permissions);
+        saveOfflinePermissions(user, res.data.permissions);
+      }
+    }).catch(() => {
+      if (current && cached) {
+        setPermissions(cached);
+      }
+    }).finally(() => {
+      if (current) setLoadedScope(activeScope);
+    });
+
     return () => { current = false; };
-  }, [token,connection]);
+  }, [activeScope, hasToken, isLoading, connection]);
 
   useEffect(() => {
-    let timer: any = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const handleUnauthorized = () => {
       if (timer) return;
       timer = setTimeout(() => {
-        const latestToken = localStorage.getItem('access_token');
-        // If a token refresh happened concurrently, do not log out
-        if (latestToken && latestToken !== token) {
-          setToken(latestToken);
-          timer = null;
+        timer = null;
+        const latest = readLocalSession();
+        // Only treat as confirmed logout if tryRefreshTokenWithStatus cleared invalid credentials
+        if (latest.accessToken) {
+          setToken(latest.accessToken);
+          if (latest.user) setUser(latest.user);
           return;
         }
 
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('user');
+        void clearSessionStorage();
         setToken(null);
         setUser(null);
-        const publicPages = ['/login', '/signup', '/landing'];
-        if (!publicPages.includes(window.location.pathname)) {
+        setPermissions([]);
+        const path = window.location.pathname;
+        const publicPages = ['/login', '/signup', '/landing', '/'];
+        if (!publicPages.includes(path) && !path.startsWith('/apni-admin')) {
           window.location.href = '/login';
         }
-        timer = null;
-      }, 600);
+      }, 300);
     };
 
     window.addEventListener('auth:unauthorized', handleUnauthorized);
@@ -130,18 +230,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('auth:unauthorized', handleUnauthorized);
       if (timer) clearTimeout(timer);
     };
-  }, [token]);
+  }, []);
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     apiClient.clearCache();
     const response = await authApi.login(credentials);
     if (response.success && response.data) {
       const { accessToken, refreshToken, user: userData } = response.data;
+      await saveSessionStorage({
+        accessToken,
+        refreshToken: refreshToken ?? null,
+        user: userData,
+      });
       setToken(accessToken);
       setUser(userData);
-      localStorage.setItem('access_token', accessToken);
-      if (refreshToken) localStorage.setItem('refresh_token', refreshToken);
-      localStorage.setItem('user', JSON.stringify(userData));
     }
     return response.data as AuthResponse;
   }, []);
@@ -151,11 +253,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const response = await authApi.signup(credentials);
     if (response.success && response.data) {
       const { accessToken, refreshToken, user: userData } = response.data;
+      await saveSessionStorage({
+        accessToken,
+        refreshToken: refreshToken ?? null,
+        user: userData,
+      });
       setToken(accessToken);
       setUser(userData);
-      localStorage.setItem('access_token', accessToken);
-      if (refreshToken) localStorage.setItem('refresh_token', refreshToken);
-      localStorage.setItem('user', JSON.stringify(userData));
     }
     return response.data as AuthResponse;
   }, []);
@@ -164,24 +268,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     apiClient.clearCache();
     setToken(newToken);
     setUser(newUser);
-    localStorage.setItem('access_token', newToken);
-    localStorage.setItem('user', JSON.stringify(newUser));
+    void saveSessionStorage({ accessToken: newToken, user: newUser });
   }, []);
 
   const logout = useCallback(async () => {
-    await clearOffline().catch(()=>{});
+    await clearOffline().catch(() => {});
     try {
-      await authApi.logout();
+      await apiClient.post('/auth/logout', undefined, {
+        skipOfflineQueue: true,
+      });
     } catch {
+      // Proceed with local cleanup even if offline
     } finally {
       apiClient.clearCache();
+      await clearSessionStorage();
+      localStorage.removeItem('apniestate_app_mode');
       setToken(null);
       setUser(null);
       setPermissions([]);
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('user');
-      localStorage.removeItem('apniestate_app_mode');
+      setLoadedScope(null);
     }
   }, []);
 
@@ -192,7 +297,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateUser = useCallback((userData: AuthUser) => {
     setUser(userData);
-    localStorage.setItem('user', JSON.stringify(userData));
+    void saveSessionStorage({ user: userData });
   }, []);
 
   return (
@@ -203,7 +308,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: !!token && !!user,
         isLoading,
         permissions,
-        permissionsReady: permissionsToken === token,
+        permissionsReady: loadedScope === activeScope && Boolean(token && user),
         hasPermission,
         login,
         signup,

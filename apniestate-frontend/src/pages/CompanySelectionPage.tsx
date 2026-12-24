@@ -10,7 +10,7 @@ import {
 import '@/styles/company-selection.css';
 
 export default function CompanySelectionPage() {
-  const { user, isAuthenticated, isLoading, updateUser } = useAuth();
+  const { user, isAuthenticated, isLoading, setAuthSession, updateUser } = useAuth();
   const navigate = useNavigate();
 
   const [companies, setCompanies] = useState<CompanyInfo[]>([]);
@@ -71,9 +71,11 @@ export default function CompanySelectionPage() {
     try {
       const res = await companiesApi.selectCompany(selectedId);
       if (res.success && res.data) {
-        localStorage.setItem('access_token', res.data.accessToken);
-        localStorage.setItem('user', JSON.stringify(res.data.user));
-        updateUser(res.data.user);
+        if (res.data.accessToken && res.data.user) {
+          setAuthSession(res.data.accessToken, res.data.user);
+        } else if (res.data.user) {
+          updateUser(res.data.user);
+        }
         navigate('/dashboard');
       }
     } catch (err) {
@@ -91,9 +93,11 @@ export default function CompanySelectionPage() {
     try {
       const res = await companiesApi.createCompany(companyName.trim());
       if (res.success && res.data) {
-        localStorage.setItem('access_token', res.data.accessToken);
-        localStorage.setItem('user', JSON.stringify(res.data.user));
-        updateUser(res.data.user);
+        if (res.data.accessToken && res.data.user) {
+          setAuthSession(res.data.accessToken, res.data.user);
+        } else if (res.data.user) {
+          updateUser(res.data.user);
+        }
         navigate('/dashboard');
       }
     } catch (err) {

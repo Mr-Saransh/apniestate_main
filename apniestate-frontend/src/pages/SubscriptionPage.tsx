@@ -1,3 +1,4 @@
+import { apiClient } from '@/api/client';
 import { Navigate as BillingRedirect } from "react-router-dom";
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -123,10 +124,11 @@ export default function SubscriptionPage() {
             });
 
             if (verifyRes.success && verifyRes.data) {
+              apiClient.clearCache();
               if (verifyRes.data.accessToken && verifyRes.data.user) {
                 setAuthSession(verifyRes.data.accessToken, verifyRes.data.user);
               }
-              navigate(user?.company_id ? '/dashboard' : '/projects?create=true', { replace: true });
+              navigate((verifyRes.data.user?.company_id || user?.company_id) ? '/dashboard' : '/projects?create=true', { replace: true });
             } else {
               setError('Payment verification failed. Please contact support.');
             }

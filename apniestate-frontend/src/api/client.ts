@@ -9,6 +9,15 @@ import {
   type OutboxMutation,
   type SyncMethod,
 } from '@/lib/offlineSync';
+import {
+  broadcastSessionCleared,
+  broadcastSessionUpdated,
+  clearSessionStorage,
+  hydrateSessionFromBackup,
+  isJwtExpiringSoon,
+  saveSessionStorage,
+  withRefreshLock,
+} from '@/lib/sessionStorage';
 
 export function resolveApiBase(rawUrl: string | undefined = import.meta.env.VITE_API_URL): string {
   const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
@@ -20,6 +29,11 @@ export function resolveApiBase(rawUrl: string | undefined = import.meta.env.VITE
 }
 
 export const API_BASE = resolveApiBase();
+
+export interface RefreshOutcome {
+  token: string | null;
+  status: 'refreshed' | 'invalid' | 'transient';
+}
 
 interface ApiResponse<T = unknown> {
   success: boolean;
@@ -57,50 +71,117 @@ class ApiClient {
   private cache = new Map<string, CacheEntry<any>>();
   private inFlightRequests = new Map<string, Promise<ApiResponse<any>>>();
   private defaultTtl = 30000; // 30 seconds default in-memory cache
-  private refreshPromise: Promise<string | null> | null = null;
+  private refreshOutcomePromise: Promise<RefreshOutcome> | null = null;
+  private lastTransientRefreshFailAt = 0;
 
   private getToken(): string | null {
     return localStorage.getItem('access_token');
   }
 
-  private async tryRefreshToken(): Promise<string | null> {
-    if (this.refreshPromise) {
-      return this.refreshPromise;
+  async tryRefreshTokenWithStatus(): Promise<RefreshOutcome> {
+    if (this.refreshOutcomePromise) {
+      return this.refreshOutcomePromise;
     }
 
-    this.refreshPromise = (async () => {
-      try {
-        const storedRefreshToken = localStorage.getItem('refresh_token');
-        const res = await fetch(`${API_BASE}/auth/refresh`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(storedRefreshToken ? { 'Authorization': `Bearer ${storedRefreshToken}` } : {})
-          },
-          body: JSON.stringify({ refreshToken: storedRefreshToken || undefined }),
-          credentials: 'include',
-        });
+    const beforeAccess = localStorage.getItem('access_token');
+    const beforeRefresh = localStorage.getItem('refresh_token');
 
-        if (!res.ok) return null;
-        const json = await res.json();
+    this.refreshOutcomePromise = withRefreshLock<RefreshOutcome>(async () => {
+      try {
+        await hydrateSessionFromBackup();
+
+        const currentAccess = localStorage.getItem('access_token');
+        const currentRefresh = localStorage.getItem('refresh_token');
+
+        // Another tab or worker rotated the tokens while waiting on the lock.
+        if (
+          currentAccess &&
+          ((currentAccess !== beforeAccess && !isJwtExpiringSoon(currentAccess, 15_000)) ||
+            (beforeRefresh && currentRefresh && currentRefresh !== beforeRefresh))
+        ) {
+          this.lastTransientRefreshFailAt = 0;
+          return { token: currentAccess, status: 'refreshed' };
+        }
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          return { token: null, status: 'transient' };
+        }
+
+        let res: Response;
+        try {
+          res = await fetch(`${API_BASE}/auth/refresh`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              ...(currentRefresh ? { 'Authorization': `Bearer ${currentRefresh}` } : {}),
+            },
+            body: JSON.stringify(currentRefresh ? { refreshToken: currentRefresh } : {}),
+            credentials: 'include',
+          });
+        } catch {
+          this.lastTransientRefreshFailAt = Date.now();
+          return { token: null, status: 'transient' };
+        }
+
+        if (res.status === 401 || res.status === 403) {
+          const latestRefresh = localStorage.getItem('refresh_token');
+          const latestAccess = localStorage.getItem('access_token');
+          if (latestAccess && latestRefresh && latestRefresh !== currentRefresh) {
+            return { token: latestAccess, status: 'refreshed' };
+          }
+          await clearSessionStorage();
+          this.clearCache();
+          broadcastSessionCleared();
+          return { token: null, status: 'invalid' };
+        }
+
+        if (!res.ok) {
+          this.lastTransientRefreshFailAt = Date.now();
+          return { token: null, status: 'transient' };
+        }
+
+        const json = await res.json().catch(() => null);
         const newAccessToken = json?.data?.accessToken || json?.accessToken;
         const newRefreshToken = json?.data?.refreshToken || json?.refreshToken;
+        const refreshedUser = json?.data?.user || json?.user;
 
-        if (storedRefreshToken !== localStorage.getItem("refresh_token")) return this.getToken();
         if (newAccessToken) {
-          localStorage.setItem('access_token', newAccessToken);
-          if (newRefreshToken) localStorage.setItem('refresh_token', newRefreshToken);
-          return newAccessToken;
+          this.lastTransientRefreshFailAt = 0;
+          const snapshot = await saveSessionStorage({
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken ?? currentRefresh ?? null,
+            ...(refreshedUser ? { user: refreshedUser } : {}),
+          });
+          broadcastSessionUpdated(snapshot);
+          return { token: newAccessToken, status: 'refreshed' };
         }
-        return null;
-      } catch {
-        return null;
-      } finally {
-        this.refreshPromise = null;
-      }
-    })();
 
-    return this.refreshPromise;
+        // Handle non-session 200 mocks gracefully without logging out.
+        return { token: null, status: 'transient' };
+      } catch {
+        this.lastTransientRefreshFailAt = Date.now();
+        return { token: null, status: 'transient' };
+      } finally {
+        this.refreshOutcomePromise = null;
+      }
+    });
+
+    return this.refreshOutcomePromise;
+  }
+
+  private async tryRefreshToken(): Promise<string | null> {
+    const res = await this.tryRefreshTokenWithStatus();
+    return res.token;
+  }
+
+  async ensureFreshTokenIfNeeded(bufferMs = 90_000): Promise<void> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const token = this.getToken();
+    if (!token) return;
+    if (!isJwtExpiringSoon(token, bufferMs)) return;
+    if (Date.now() - this.lastTransientRefreshFailAt < 15_000) return;
+    await this.tryRefreshTokenWithStatus();
   }
 
   /**
@@ -135,6 +216,11 @@ class ApiClient {
     options: RequestInit = {},
     retries = 2
   ): Promise<ApiResponse<T>> {
+    const isAuthEndpoint = endpoint.startsWith('/auth/');
+    if (!isAuthEndpoint || endpoint.startsWith('/auth/logout')) {
+      await this.ensureFreshTokenIfNeeded();
+    }
+
     const token = this.getToken();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -150,6 +236,7 @@ class ApiClient {
       const response = await fetch(`${API_BASE}${endpoint}`, {
         ...options,
         headers,
+        credentials: isAuthEndpoint ? 'include' : options.credentials,
       });
 
       const methodUpper = (options.method || 'GET').toUpperCase();
@@ -179,20 +266,24 @@ class ApiClient {
       }
       if (!response.ok) {
         // Automatic silent token refresh & retry on 401
-        if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh') && retries > 0) {
-          const refreshedToken = await this.tryRefreshToken();
-          if (refreshedToken) {
+        if (
+          response.status === 401 &&
+          !endpoint.includes('/auth/login') &&
+          !endpoint.includes('/auth/signup') &&
+          !endpoint.includes('/auth/refresh') &&
+          !endpoint.includes('/auth/logout') &&
+          retries > 0
+        ) {
+          const refreshResult = await this.tryRefreshTokenWithStatus();
+          if (refreshResult.token) {
             const retriedOptions = {
               ...options,
               headers: {
                 ...headers,
-                'Authorization': `Bearer ${refreshedToken}`,
+                'Authorization': `Bearer ${refreshResult.token}`,
               },
             };
             return this.request<T>(endpoint, retriedOptions, retries - 1);
-          } else {
-            // Only fire unauthorized if silent refresh genuinely failed
-            window.dispatchEvent(new CustomEvent('auth:unauthorized'));
           }
         }
         let errorMsg =
@@ -425,30 +516,44 @@ class ApiClient {
     return this.mutate<T>('PUT', endpoint, body, mutationOptions);
   }
 
-  async privateImage(endpoint:string,retry=true):Promise<Blob> {
-    const response=await fetch(API_BASE+endpoint,{headers:{Authorization:"Bearer "+this.getToken()},cache:"no-store"});
-    if(response.status===402) window.dispatchEvent(new Event("workspace:locked"));
-    if(response.status===401&&retry&&await this.tryRefreshToken())return this.privateImage(endpoint,false);
-    if(!response.ok||response.headers.get("content-type")!=="image/jpeg") throw new Error("Photo unavailable");
-    return response.blob();
-  }
-
-  async upload<T>(endpoint: string, formData: FormData,retry=true): Promise<ApiResponse<T>> {
+  async fetchWithAuth(endpoint: string, options: RequestInit = {}, retry = true): Promise<Response> {
+    await this.ensureFreshTokenIfNeeded();
     const token = this.getToken();
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {
+      ...((options.headers as Record<string, string>) || {}),
+    };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
     const response = await fetch(`${API_BASE}${endpoint}`, {
-      method: 'POST',
+      ...options,
       headers,
-      body: formData,
     });
-    if(response.status===401&&retry&&await this.tryRefreshToken())return this.upload<T>(endpoint,formData,false);
-    if(response.status===402) window.dispatchEvent(new Event('workspace:locked'));
-    
-    const json = await response.json();
+    if (response.status === 402) {
+      this.clearCache();
+      window.dispatchEvent(new Event('workspace:locked'));
+    }
+    if (response.status === 401 && retry) {
+      const refreshResult = await this.tryRefreshTokenWithStatus();
+      if (refreshResult.token) {
+        return this.fetchWithAuth(endpoint, options, false);
+      }
+    }
+    return response;
+  }
+
+  async privateImage(endpoint: string, retry = true): Promise<Blob> {
+    const response = await this.fetchWithAuth(endpoint, { cache: 'no-store' }, retry);
+    if (!response.ok || response.headers.get('content-type') !== 'image/jpeg') {
+      throw new Error('Photo unavailable');
+    }
+    return response.blob();
+  }
+
+  async upload<T>(endpoint: string, formData: FormData, retry = true): Promise<ApiResponse<T>> {
+    const response = await this.fetchWithAuth(endpoint, { method: 'POST', body: formData }, retry);
+    const json = await response.json().catch(() => null);
     if (!response.ok) {
       const errorMsg =
         (typeof json?.error === 'string' ? json.error : json?.error?.message) ||

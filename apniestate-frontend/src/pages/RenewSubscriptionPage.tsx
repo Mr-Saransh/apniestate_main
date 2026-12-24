@@ -1,3 +1,4 @@
+import { apiClient } from '@/api/client';
 import { Navigate as BillingRedirect } from "react-router-dom";
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -24,7 +25,7 @@ declare global {
 
 export default function RenewSubscriptionPage() {
   const navigate = useNavigate();
-  const { user, logout, updateUser } = useAuth();
+  const { user, logout, updateUser, setAuthSession } = useAuth();
   const [selectedPlan, setSelectedPlan] = useState<PlanTier>('ENTERPRISE');
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(4);
   const [currency, setCurrency] = useState<CurrencyCode>('INR');
@@ -93,7 +94,13 @@ export default function RenewSubscriptionPage() {
             });
 
             if (verifyRes.success) {
-              updateUser({ ...user!, subscription_status: 'ACTIVE' });
+              apiClient.clearCache();
+              const data: any = verifyRes.data;
+              if (data?.accessToken && data?.user) {
+                setAuthSession(data.accessToken, data.user);
+              } else {
+                updateUser({ ...user!, subscription_status: 'ACTIVE' });
+              }
               navigate('/dashboard', { replace: true });
             } else {
               setError('Payment verification failed. Please contact support.');

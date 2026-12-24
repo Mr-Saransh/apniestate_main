@@ -22,19 +22,15 @@ export default function ExportAttendancePage() {
   }, [activeProject]);
 
   const handleDownload = () => {
-    let url = `/api/reports/labour-csv?start_date=${startDate}&end_date=${endDate}`;
+    let url = `/reports/labour-csv?start_date=${startDate}&end_date=${endDate}`;
     if (activeProject) url += `&project_id=${activeProject.id}`;
     if (selectedSite !== 'all') url += `&site_id=${selectedSite}`;
-    
-    const token = localStorage.getItem('access_token');
-    const baseUrl = import.meta.env.VITE_API_URL || '/api';
-    
-    fetch(`${baseUrl}${url}`, {
-        headers: {
-            'Authorization': `Bearer ${token}`
-        }
+
+    apiClient.fetchWithAuth(url)
+    .then(res => {
+      if (!res.ok) throw new Error('Export failed');
+      return res.blob();
     })
-    .then(res => res.blob())
     .then(blob => {
         const _url = window.URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -43,6 +39,7 @@ export default function ExportAttendancePage() {
         document.body.appendChild(link);
         link.click();
         link.remove();
+        window.URL.revokeObjectURL(_url);
     }).catch(console.error);
   };
 

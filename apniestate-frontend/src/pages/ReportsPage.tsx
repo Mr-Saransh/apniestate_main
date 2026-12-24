@@ -8,37 +8,29 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import DateRangeFilter from '@/components/shared/DateRangeFilter';
 import { formatDateRangeDisplay } from '@/utils/dateFilter';
-import { API_BASE } from '@/api/client';
+import { apiClient } from '@/api/client';
 
 /* ─── Helpers ────────────────────────────────────────────── */
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
 async function fetchReportData(type: string, projectId: string, from?: string, to?: string) {
-  const token = getToken();
-  let url = `${API_BASE}/reports?type=${encodeURIComponent(type)}&project_id=${projectId}`;
+  let url = `/reports?type=${encodeURIComponent(type)}&project_id=${projectId}`;
   if (from) url += `&from=${encodeURIComponent(from)}&start_date=${encodeURIComponent(from)}`;
   if (to) url += `&to=${encodeURIComponent(to)}&end_date=${encodeURIComponent(to)}`;
   url += `&_t=${Date.now()}`;
 
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}`, 'Cache-Control': 'no-cache' }
-  });
+  const res = await apiClient.fetchWithAuth(url, { headers: { 'Cache-Control': 'no-cache' } });
   if (!res.ok) throw new Error('Failed to fetch report data');
   const json = await res.json();
   return json.data ?? json;
 }
 
 async function downloadCsv(type: string, projectId: string, from?: string, to?: string) {
-  const token = getToken();
-  let url = `${API_BASE}/reports/download?project_id=${projectId}&type=${encodeURIComponent(type)}`;
+  let url = `/reports/download?project_id=${projectId}&type=${encodeURIComponent(type)}`;
   if (from) url += `&from=${encodeURIComponent(from)}&start_date=${encodeURIComponent(from)}`;
   if (to) url += `&to=${encodeURIComponent(to)}&end_date=${encodeURIComponent(to)}`;
   url += `&_t=${Date.now()}`;
 
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await apiClient.fetchWithAuth(url);
   if (!res.ok) throw new Error('Download failed');
   const filename =
     res.headers.get('Content-Disposition')?.split('filename=')[1]?.replace(/"/g, '') ||

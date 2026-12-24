@@ -4,7 +4,7 @@ import { LoginSchema } from "@/modules/auth/auth.schema";
 import { loginUser } from "@/modules/auth/auth.service";
 import { validateBody } from "@/middleware/validate.middleware";
 import { ok, serverError, unauthorized } from "@/lib/response";
-import { serialize } from "cookie";
+import { serializeRefreshCookie } from "@/modules/auth/cookie.util";
 
 export async function POST(req: NextRequest) {
   const parsed = await validateBody(req, LoginSchema);
@@ -31,13 +31,7 @@ export async function POST(req: NextRequest) {
   
   if (!result) return unauthorized("Invalid ID or password");
 
-  const refreshCookie = serialize("refresh_token", result.refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/api/auth",
-    maxAge: 30 * 24 * 60 * 60,
-  });
+  const refreshCookie = serializeRefreshCookie(req, result.refreshToken);
 
   const response = ok(
     {
