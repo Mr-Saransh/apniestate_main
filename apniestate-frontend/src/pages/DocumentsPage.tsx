@@ -27,6 +27,18 @@ import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import UnifiedDocumentEditorModal from '@/components/documents/UnifiedDocumentEditorModal';
 import type { UnifiedDocType } from '@/api/documents';
+import { uploadFileSmart } from '@/utils/fileUpload';
+
+function isImageDoc(doc: DocumentItem) {
+  const cleanUrl = (doc.file_url || '').split('?')[0];
+  return /\.(jpg|jpeg|png|gif|webp|svg|bmp|heic|heif)$/i.test(cleanUrl) ||
+    /\.(jpg|jpeg|png|gif|webp|svg|bmp|heic|heif)$/i.test(doc.name || '');
+}
+
+function isPdfDoc(doc: DocumentItem) {
+  const cleanUrl = (doc.file_url || '').split('?')[0];
+  return /\.pdf$/i.test(cleanUrl) || /\.pdf$/i.test(doc.name || '');
+}
 
 export interface DocumentItem {
   id: string;
@@ -162,6 +174,9 @@ export default function DocumentsPage() {
   // Modals
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null);
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   // Upload Form State
   const [name, setName] = useState('');
@@ -204,6 +219,52 @@ export default function DocumentsPage() {
     }
   }, [activeProjectId]);
 
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+
+    setPreviewBlobUrl(null);
+    setPreviewError(null);
+
+    if (!previewDoc) {
+      setPreviewLoading(false);
+      return;
+    }
+
+    if (!isImageDoc(previewDoc) && !isPdfDoc(previewDoc)) {
+      setPreviewLoading(false);
+      return;
+    }
+
+    (async () => {
+      try {
+        setPreviewLoading(true);
+        const res = await apiClient.fetchWithAuth(`/documents/${previewDoc.id}/file`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (!active) return;
+        createdUrl = URL.createObjectURL(blob);
+        setPreviewBlobUrl(createdUrl);
+      } catch {
+        if (!active) return;
+        if (isImageDoc(previewDoc) && previewDoc.file_url) {
+          setPreviewBlobUrl(previewDoc.file_url);
+        } else {
+          setPreviewError('Could not load inline preview. Click Download to open.');
+        }
+      } finally {
+        if (active) setPreviewLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [previewDoc]);
+
   const handleFileSelect = (selectedFile: File) => {
     setFile(selectedFile);
     setFormError('');
@@ -229,20 +290,11 @@ export default function DocumentsPage() {
     setFormError('');
 
     try {
-      // 1. Upload file in ANY format to /api/documents/upload
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const uploadRes = await apiClient.upload<{
-        file_url: string;
-        file_name: string;
-        file_size: number;
-        mime_type: string;
-      }>('/documents/upload', formData);
-
-      const uploadedUrl = uploadRes.data?.file_url;
+      // 1. Upload via direct Cloudinary signature (with server fallback + image compression)
+      const uploaded = await uploadFileSmart(file, { scope: 'documents' });
+      const uploadedUrl = uploaded.secureUrl;
       if (!uploadedUrl) {
-        throw new Error(uploadRes.message || 'File upload failed to return a URL.');
+        throw new Error('File upload failed to return a URL.');
       }
 
       // 2. Register document record in database
@@ -252,7 +304,7 @@ export default function DocumentsPage() {
         file_url: uploadedUrl,
         entity_type: targetProjectId ? 'PROJECT' : 'COMPANY',
         entity_id: targetProjectId || 'company-vault',
-        file_size: file.size,
+        file_size: uploaded.fileSize || file.size,
       });
 
       // 3. Reset form and refresh list
@@ -272,11 +324,7 @@ export default function DocumentsPage() {
 
   const handleDownload = async (doc: DocumentItem) => {
     try {
-      const fullUrl = doc.file_url.startsWith('http')
-        ? doc.file_url
-        : `${window.location.origin}${doc.file_url}`;
-
-      const response = await fetch(fullUrl);
+      const response = await apiClient.fetchWithAuth(`/documents/${doc.id}/file?download=1`);
       if (!response.ok) throw new Error('Download request failed');
 
       const blob = await response.blob();
@@ -297,9 +345,8 @@ export default function DocumentsPage() {
       link.click();
       document.body.removeChild(link);
       window.URL.revokeObjectURL(blobUrl);
-    } catch (err) {
-      // Fallback: direct window open for external/cross-origin files
-      window.open(doc.file_url, '_blank');
+    } catch {
+      window.open(doc.file_url, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -649,6 +696,7 @@ export default function DocumentsPage() {
                       if (e.target.files && e.target.files[0]) {
                         handleFileSelect(e.target.files[0]);
                       }
+                      e.target.value = '';
                     }}
                   />
 
@@ -792,15 +840,34 @@ export default function DocumentsPage() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 bg-slate-50 flex items-center justify-center min-h-[350px]">
-              {previewDoc.file_url.match(/\.(jpg|jpeg|png|gif|webp|svg)$/i) ? (
+              {previewLoading ? (
+                <div className="text-center p-8 text-xs text-muted-foreground font-medium">
+                  Loading document preview...
+                </div>
+              ) : previewError ? (
+                <div className="text-center p-8 max-w-sm">
+                  <div className="size-16 rounded-2xl bg-slate-200/80 flex items-center justify-center mx-auto mb-3 text-slate-600">
+                    <File size={32} />
+                  </div>
+                  <h4 className="text-sm font-bold text-foreground">Inline Preview Unavailable</h4>
+                  <p className="text-xs text-muted-foreground mt-1">{previewError}</p>
+                  <button
+                    onClick={() => handleDownload(previewDoc)}
+                    className="mt-4 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+                    style={{ backgroundColor: '#2648E7' }}
+                  >
+                    <Download size={14} /> Download File
+                  </button>
+                </div>
+              ) : isImageDoc(previewDoc) && previewBlobUrl ? (
                 <img
-                  src={previewDoc.file_url}
+                  src={previewBlobUrl}
                   alt={previewDoc.name}
                   className="max-h-[65vh] max-w-full rounded-xl object-contain shadow-sm"
                 />
-              ) : previewDoc.file_url.match(/\.pdf$/i) ? (
+              ) : isPdfDoc(previewDoc) && previewBlobUrl ? (
                 <iframe
-                  src={previewDoc.file_url}
+                  src={previewBlobUrl}
                   title={previewDoc.name}
                   className="w-full h-[65vh] rounded-xl border border-border bg-white"
                 />

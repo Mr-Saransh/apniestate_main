@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Flag, Calendar, AlertTriangle, CheckCircle2, Plus, X, Loader2 } from 'lucide-react';
+import { Flag, Calendar, AlertTriangle, CheckCircle2, Plus, X, Loader2, Paperclip } from 'lucide-react';
 import { PH, Card, Chip, SrchBar, Button } from '@/components/shared/FigmaComponents';
 import { apiClient } from '@/api/client';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
+import AttachmentUploader from '@/components/shared/AttachmentUploader';
 import { useProject } from '@/context/ProjectContext';
 import { getScheduleStatus } from '@/utils/schedule';
 import { milestonesApi } from '@/api/milestones';
@@ -22,6 +23,7 @@ export default function MilestonesPage() {
   const [mAreaUnit, setMAreaUnit] = useState('sq m');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [attachmentMilestone, setAttachmentMilestone] = useState<any | null>(null);
 
   const fetchMilestones = async () => {
     if (!activeProjectId) {
@@ -147,14 +149,23 @@ export default function MilestonesPage() {
                   </div>
                 </div>
                 
-                <div className="mt-auto pt-3 border-t border-border flex items-center justify-between text-xs font-medium text-muted-foreground">
+                <div className="mt-auto pt-3 border-t border-border flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
                   <div className="flex items-center gap-1.5">
                     <Calendar size={13} className="text-muted-foreground" />
                     <span>Target: {schedule.plannedEnd}</span>
                   </div>
-                  {schedule.status === 'DELAYED' && <span className="text-rose-600 font-bold flex items-center gap-1"><AlertTriangle size={13} /> Delayed</span>}
-                  {schedule.status === 'AHEAD' && <span className="text-emerald-600 font-bold flex items-center gap-1"><CheckCircle2 size={13} /> Ahead</span>}
-                  {schedule.status === 'ON_TIME' && <span className="text-emerald-600 font-bold flex items-center gap-1"><CheckCircle2 size={13} /> On Time</span>}
+                  <div className="flex items-center gap-2">
+                    {schedule.status === 'DELAYED' && <span className="text-rose-600 font-bold flex items-center gap-1"><AlertTriangle size={13} /> Delayed</span>}
+                    {schedule.status === 'AHEAD' && <span className="text-emerald-600 font-bold flex items-center gap-1"><CheckCircle2 size={13} /> Ahead</span>}
+                    {schedule.status === 'ON_TIME' && <span className="text-emerald-600 font-bold flex items-center gap-1"><CheckCircle2 size={13} /> On Time</span>}
+                    <button
+                      type="button"
+                      onClick={() => setAttachmentMilestone(m)}
+                      className="text-xs font-semibold text-slate-700 hover:bg-slate-100 px-2.5 py-1 rounded-lg border border-border flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Paperclip size={12} /> Files
+                    </button>
+                  </div>
                 </div>
               </div>
             </Card>
@@ -256,6 +267,34 @@ export default function MilestonesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Milestone Files & Photos Modal */}
+      {attachmentMilestone && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-start gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-foreground">{attachmentMilestone.name}</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Photos & documents attached to this milestone
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAttachmentMilestone(null)}
+                className="p-1.5 hover:bg-muted rounded-lg text-muted-foreground cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <AttachmentUploader
+              entityType="MILESTONE"
+              entityId={attachmentMilestone.id}
+              category="Milestone Photo / Doc"
+            />
           </div>
         </div>
       )}

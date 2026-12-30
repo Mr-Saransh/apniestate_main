@@ -54,8 +54,13 @@ export interface OrgExpenseSummaryResponse {
 }
 
 export const expensesApi = {
-  getExpenses: (projectId?: string) =>
-    apiClient.get<Expense[]>(`/expenses${projectId ? `?project_id=${projectId}` : ''}`),
+  getExpenses: (projectId?: string, date?: string) => {
+    const params = new URLSearchParams();
+    if (projectId) params.set('project_id', projectId);
+    if (date) params.set('date', date);
+    const qs = params.toString();
+    return apiClient.get<Expense[]>(`/expenses${qs ? `?${qs}` : ''}`);
+  },
 
   createExpense: (data: Partial<Expense>) =>
     apiClient.post<Expense>('/expenses', data),

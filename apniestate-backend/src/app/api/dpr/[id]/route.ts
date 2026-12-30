@@ -18,7 +18,6 @@ export const PATCH = withAuth(async (req: NextRequest, user, { params }: { param
   
   const parsed = await validateBody(req, UpdateDprSchema);
   if ("error" in parsed) return parsed.error;
-  if (user.role === "SITE_SUPERVISOR" && ["APPROVED", "REJECTED"].includes(parsed.data.status || "")) return forbidden();
 
   if (!isWorkspaceAdminRole(user.role)) {
     const existing = await getDprById(id, user.company_id || undefined);

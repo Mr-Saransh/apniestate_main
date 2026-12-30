@@ -45,7 +45,6 @@ export const GET = withAuth(async (req, user) => {
 export const POST = withAuth(async (req, user) => {
   const parsed = await validateBody(req, CreateDprSchema);
   if ("error" in parsed) return parsed.error;
-  if (user.role === "SITE_SUPERVISOR" && ["APPROVED", "REJECTED"].includes(parsed.data.status || "")) return forbidden();
 
   try {
     const report = await createDpr(parsed.data, user.sub, user.company_id || undefined);

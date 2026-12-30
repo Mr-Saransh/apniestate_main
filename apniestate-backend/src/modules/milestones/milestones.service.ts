@@ -75,17 +75,23 @@ export async function getMilestoneById(id: string) {
   };
 }
 
+function parseOptionalDate(val: unknown): Date | null {
+  if (!val || typeof val !== "string" || !val.trim()) return null;
+  const d = new Date(val.trim());
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export async function createMilestone(data: z.infer<typeof CreateMilestoneSchema>) {
   const rawPlannedEnd = data.planned_end_date || data.plannedEndDate || data.target_date;
   const rawPlannedStart = data.planned_start_date || data.plannedStartDate;
   const rawActualStart = data.actual_start_date || data.actualStartDate;
   const rawActualEnd = data.actual_end_date || data.actualEndDate;
 
-  const plannedEndDate = rawPlannedEnd ? new Date(rawPlannedEnd) : new Date();
-  const plannedStartDate = rawPlannedStart ? new Date(rawPlannedStart) : null;
-  
-  let actualStartDate: Date | null = rawActualStart ? new Date(rawActualStart) : null;
-  let actualEndDate: Date | null = rawActualEnd ? new Date(rawActualEnd) : null;
+  const plannedEndDate = parseOptionalDate(rawPlannedEnd) || new Date();
+  const plannedStartDate = parseOptionalDate(rawPlannedStart);
+
+  let actualStartDate: Date | null = parseOptionalDate(rawActualStart);
+  let actualEndDate: Date | null = parseOptionalDate(rawActualEnd);
 
   const totalArea = Number(data.total_area) || 0;
   const completedArea = Number(data.completed_area) || 0;
@@ -186,7 +192,7 @@ export async function updateMilestone(id: string, data: z.infer<typeof UpdateMil
   // Planned dates update
   const rawPlannedEnd = data.planned_end_date ?? data.plannedEndDate ?? data.target_date;
   if (rawPlannedEnd !== undefined) {
-    const parsed = rawPlannedEnd ? new Date(rawPlannedEnd) : null;
+    const parsed = parseOptionalDate(rawPlannedEnd);
     if (parsed) {
       updateData.planned_end_date = parsed;
       updateData.target_date = parsed;
@@ -195,18 +201,18 @@ export async function updateMilestone(id: string, data: z.infer<typeof UpdateMil
 
   const rawPlannedStart = data.planned_start_date ?? data.plannedStartDate;
   if (rawPlannedStart !== undefined) {
-    updateData.planned_start_date = rawPlannedStart ? new Date(rawPlannedStart) : null;
+    updateData.planned_start_date = parseOptionalDate(rawPlannedStart);
   }
 
   // Explicit actual dates if provided
   const rawActualStart = data.actual_start_date ?? data.actualStartDate;
   if (rawActualStart !== undefined) {
-    updateData.actual_start_date = rawActualStart ? new Date(rawActualStart) : null;
+    updateData.actual_start_date = parseOptionalDate(rawActualStart);
   }
 
   const rawActualEnd = data.actual_end_date ?? data.actualEndDate;
   if (rawActualEnd !== undefined) {
-    const parsed = rawActualEnd ? new Date(rawActualEnd) : null;
+    const parsed = parseOptionalDate(rawActualEnd);
     updateData.actual_end_date = parsed;
     updateData.actual_date = parsed;
   }

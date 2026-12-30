@@ -7,6 +7,7 @@ import {
   getAuthorizedProjectIdsForUser,
   isCompanyOwnerRole,
   isOrgFinanceRole,
+  resolveSingleDayWindow,
   resolveUserCompanyId,
 } from "@/modules/finance/expense-auth";
 import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
@@ -15,11 +16,17 @@ export const GET = withPermission("finance.read", async (req: NextRequest, user)
   const url = new URL(req.url);
   const projectId = url.searchParams.get("project_id");
   const scope = url.searchParams.get("scope");
+  const dateParam = url.searchParams.get("date");
 
   const companyId = await resolveUserCompanyId(user);
   if (!companyId) {
     return forbidden("Organization workspace is required.");
   }
+
+  const enforceSingleDay =
+    user.role === "SITE_SUPERVISOR" || Boolean(dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam));
+  const dayWindow = enforceSingleDay ? resolveSingleDayWindow(dateParam) : null;
+  const dateFilter = dayWindow ? { date: { gte: dayWindow.dayStart, lt: dayWindow.nextDayStart } } : {};
 
   if (scope === "org") {
     if (!isOrgFinanceRole(user.role)) {
@@ -48,13 +55,14 @@ export const GET = withPermission("finance.read", async (req: NextRequest, user)
   }
 
   if (!projectId) {
-    // Non-org users get only expenses from their assigned projects
+    // Non-org users get only expenses from their assigned projects (single day for Site Supervisor)
     const allowedProjectIds = await getAuthorizedProjectIdsForUser(user);
     if (allowedProjectIds.length === 0) return ok([]);
     const expenses = await prisma.expense.findMany({
       where: {
         project_id: { in: allowedProjectIds },
         OR: [{ company_id: companyId }, { company_id: null }],
+        ...dateFilter,
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -72,11 +80,13 @@ export const GET = withPermission("finance.read", async (req: NextRequest, user)
     return Response.json({ success: false, message: access.error }, { status: access.status });
   }
 
+  const includePoMirror = isOrgFinanceRole(user.role);
   const [expenses, pos] = await Promise.all([
     prisma.expense.findMany({
       where: {
         project_id: projectId,
         OR: [{ company_id: companyId }, { company_id: null }],
+        ...dateFilter,
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -85,14 +95,16 @@ export const GET = withPermission("finance.read", async (req: NextRequest, user)
       },
       orderBy: [{ date: "desc" }, { created_at: "desc" }],
     }),
-    prisma.purchaseOrder.findMany({
-      where: {
-        project_id: projectId,
-        status: { in: ["APPROVED", "SENT"] },
-      },
-      orderBy: { created_at: "desc" },
-      include: { vendor: true, items: { include: { material: true } } },
-    }),
+    includePoMirror
+      ? prisma.purchaseOrder.findMany({
+          where: {
+            project_id: projectId,
+            status: { in: ["APPROVED", "SENT"] },
+          },
+          orderBy: { created_at: "desc" },
+          include: { vendor: true, items: { include: { material: true } } },
+        })
+      : Promise.resolve([]),
   ]);
 
   const mappedPOs = pos.map((po) => {

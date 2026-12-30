@@ -5,12 +5,14 @@ import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service
 import {
   assertProjectAccess,
   isOrgFinanceRole,
+  resolveSingleDayWindow,
   resolveUserCompanyId,
 } from "@/modules/finance/expense-auth";
 import { ok, created, forbidden } from "@/lib/response";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
   const url = new URL(req.url);
+  const dateParam = url.searchParams.get("date") || undefined;
   const startDate = url.searchParams.get("start_date") || undefined;
   const endDate = url.searchParams.get("end_date") || undefined;
   const siteId = url.searchParams.get("site_id") || undefined;
@@ -23,6 +25,26 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     }
   } else if (!isOrgFinanceRole(user.role)) {
     return forbidden("Project selection is required for your role.");
+  }
+
+  // Non-org roles (e.g. Site Supervisor, PM) only get single-day cashbook entries, never full project history or overall balances
+  if (!isOrgFinanceRole(user.role)) {
+    const { dayStr, dayStart, nextDayStart } = resolveSingleDayWindow(dateParam || startDate);
+    const data = await getCashbook(
+      dayStart.toISOString(),
+      new Date(nextDayStart.getTime() - 1).toISOString(),
+      siteId,
+      projectId
+    );
+    return ok({
+      openingBalance: 0,
+      cashReceived: data.cashReceived,
+      cashSpent: data.cashSpent,
+      currentBalance: data.cashReceived - data.cashSpent,
+      entries: data.entries,
+      dailyOnly: true,
+      selectedDate: dayStr,
+    });
   }
 
   const data = await getCashbook(startDate, endDate, siteId, projectId);

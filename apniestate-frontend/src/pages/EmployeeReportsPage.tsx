@@ -23,6 +23,7 @@ import {
   type EmployeeReportStatus,
 } from '@/api/employeeReports';
 import { apiClient } from '@/api/client';
+import { uploadFileSmart } from '@/utils/fileUpload';
 import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/context/ProjectContext';
 import { isAdminRole } from '@/utils/rbac';
@@ -146,10 +147,8 @@ export default function EmployeeReportsPage() {
     try {
       let attachmentUrl = existingAttachmentUrl;
       if (attachmentFile) {
-        const fd = new FormData();
-        fd.append('file', attachmentFile);
-        const upRes: any = await apiClient.upload('/cloudinary/upload', fd);
-        attachmentUrl = upRes?.result?.secure_url || upRes?.data?.secure_url || upRes?.url || attachmentUrl;
+        const uploaded = await uploadFileSmart(attachmentFile, { scope: 'reports' });
+        attachmentUrl = uploaded.secureUrl || attachmentUrl;
       }
 
       if (editingReport) {

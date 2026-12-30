@@ -18,6 +18,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { apiClient } from '@/api/client';
+import { uploadFileSmart } from '@/utils/fileUpload';
 import { companiesApi, type QuotationBranding } from '@/api/companies';
 import { useProject } from '@/context/ProjectContext';
 import {
@@ -144,18 +145,12 @@ function amountToIndianWords(num: number): string {
 }
 
 async function uploadFileOrDataUrl(fileOrBlob: File | Blob, fileName: string): Promise<string> {
-  const formData = new FormData();
-  formData.append('file', fileOrBlob, fileName);
-  const token = localStorage.getItem('access_token') || localStorage.getItem('token');
-  const API_BASE = import.meta.env.VITE_API_URL || '/api';
-  const res = await fetch(`${API_BASE}/cloudinary/upload`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData,
-  });
-  if (!res.ok) throw new Error('Upload failed');
-  const json = await res.json();
-  return json.result?.secure_url || '';
+  const file =
+    fileOrBlob instanceof File
+      ? fileOrBlob
+      : new File([fileOrBlob], fileName, { type: fileOrBlob.type || 'image/png' });
+  const uploaded = await uploadFileSmart(file, { scope: 'quotations' });
+  return uploaded.secureUrl || '';
 }
 
 async function loadImageAsPngDataUrl(src: string): Promise<{ dataUrl: string; width: number; height: number } | null> {

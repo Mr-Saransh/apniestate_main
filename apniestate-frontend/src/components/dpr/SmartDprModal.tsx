@@ -20,6 +20,7 @@ import {
   Building,
 } from 'lucide-react';
 import { apiClient } from '@/api/client';
+import { uploadFileSmart } from '@/utils/fileUpload';
 import {
   dprApi,
   type CreateDprData,
@@ -289,7 +290,7 @@ export default function SmartDprModal({
 }: SmartDprModalProps) {
   // Form Basic Fields
   const [formSiteId, setFormSiteId] = useState('');
-  const [formDate, setFormDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [formDate, setFormDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   
   // Single Unified Textarea (serves as both Site Work Report and Executive Summary)
   const [workReport, setWorkReport] = useState('');
@@ -300,6 +301,8 @@ export default function SmartDprModal({
 
   const [photos, setPhotos] = useState<string[]>([]);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
@@ -372,6 +375,22 @@ export default function SmartDprModal({
       setFormSiteId(sites[0].id);
     }
   }, [sites, formSiteId]);
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      setFormDate(new Date().toLocaleDateString('en-CA'));
+      setWorkReport('');
+      setFormWorkCompletedArea('');
+      setPhotos([]);
+      setPhotoError(null);
+      setFormError(null);
+      setConsumedMaterials([]);
+      setUnmatchedMaterials([]);
+      setInventorySearch('');
+      setFormMilestoneId(initialMilestone?.id || '');
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen, initialMilestone]);
 
   useEffect(() => {
     if (initialMilestone) {
@@ -670,23 +689,34 @@ export default function SmartDprModal({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    setPhotoError(null);
+    setIsUploadingPhoto(true);
     try {
-      setIsUploadingPhoto(true);
+      const results = await Promise.allSettled(
+        Array.from(files).map((file) => uploadFileSmart(file, { scope: 'dpr' }))
+      );
 
-      const uploadPromises = Array.from(files).map(async (file) => {
-        const formData = new FormData();
-        formData.append('file', file);
-        const res: any = await apiClient.upload('/cloudinary/upload', formData);
-        const url = res?.result?.secure_url || res?.data?.secure_url;
-        return res?.success && url ? (url as string) : null;
+      const uploadedUrls: string[] = [];
+      const failures: string[] = [];
+
+      results.forEach((res, idx) => {
+        if (res.status === 'fulfilled' && res.value?.secureUrl) {
+          uploadedUrls.push(res.value.secureUrl);
+        } else if (res.status === 'rejected') {
+          failures.push(
+            `${files[idx]?.name || 'Photo'}: ${res.reason?.message || 'Upload failed'}`
+          );
+        }
       });
 
-      const uploadedUrls = (await Promise.all(uploadPromises)).filter(Boolean) as string[];
       if (uploadedUrls.length > 0) {
         setPhotos((prev) => [...prev, ...uploadedUrls]);
       }
-    } catch (err) {
-      alert('Failed to upload site photo');
+      if (failures.length > 0) {
+        setPhotoError(failures[0]);
+      }
+    } catch (err: any) {
+      setPhotoError(err?.message || 'Failed to upload site photo. Please try again.');
     } finally {
       setIsUploadingPhoto(false);
       if (e.target) e.target.value = '';
@@ -749,7 +779,7 @@ export default function SmartDprModal({
       const payload: CreateDprData = {
         project_id: projectId,
         site_id: formSiteId,
-        date: formDate ? new Date(formDate).toISOString() : new Date().toISOString(),
+        date: formDate || new Date().toLocaleDateString('en-CA'),
         summary: workReport.trim(),
         work_completed: workReport.trim(),
         milestone_id: formMilestoneId || undefined,
@@ -1197,6 +1227,23 @@ export default function SmartDprModal({
                       <span>Choose from Gallery</span>
                     </button>
                   </div>
+
+                  {photoError && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[11px] font-medium">
+                      <span className="flex items-center gap-1.5">
+                        <AlertCircle size={13} className="shrink-0" />
+                        {photoError}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPhotoError(null)}
+                        className="text-red-700 hover:text-red-900 cursor-pointer"
+                        aria-label="Dismiss photo error"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
 
                   {/* Uploaded Photos Preview Grid */}
                   {photos.length > 0 && (

@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
 import { Users, Plus, Minus, CheckCircle2, Wrench, Fuel } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import LabourRegister from '@/components/operations/LabourRegister';
+import LabourPhotosGallery from '@/components/operations/LabourPhotosGallery';
 const EquipmentRegister=React.lazy(()=>import('@/components/operations/EquipmentRegister'));
 
 interface LabourRow {
@@ -28,8 +30,10 @@ const LABOUR_INIT: LabourRow[] = [
 
 export default function OperationsWorkspace() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
   const { activeProject, activeProjectId } = useProject();
   const tab = searchParams.get('tab') || 'labour';
+  const canViewLabourPhotos = ['ADMIN', 'BUILDER', 'SITE_SUPERVISOR'].includes(user?.role || '');
   
   const [labour, setLabour] = useState<LabourRow[]>(LABOUR_INIT);
   const [saved, setSaved] = useState(false);
@@ -61,15 +65,16 @@ export default function OperationsWorkspace() {
       {/* Tabs */}
       <div className="bg-white border-b border-border px-4 pt-4 pb-0 shrink-0 sticky top-0 z-10">
         <h2 className="text-base font-bold text-foreground mb-3" style={{ fontFamily: "var(--font-display)" }}>Operations</h2>
-        <div className="flex gap-0">
+        <div className="flex gap-0 overflow-x-auto hide-scrollbar">
           {[
             { id: "labour", label: "Labour Register" },
+            ...(canViewLabourPhotos ? [{ id: "photos", label: "Labour Photos" }] : []),
             { id: "equipment", label: "Equipment" }
           ].map(({ id, label }) => (
             <button
               key={id}
               onClick={() => setSearchParams({ tab: id }, { replace: true })}
-              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
+              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 tab === id ? "border-[#2648E7] text-[#2648E7]" : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -81,6 +86,7 @@ export default function OperationsWorkspace() {
 
       <div className="flex-1 overflow-y-auto">
         {tab === "labour" && <LabourRegister />}
+        {tab === "photos" && canViewLabourPhotos && <LabourPhotosGallery />}
         {tab === "equipment" && <EquipmentRegister />}
       </div>
     </div>

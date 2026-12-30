@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/middleware/auth.middleware';
 import { calculateProjectCategorySpending } from '@/modules/budgets/budgets.service';
-import { assertProjectAccess, isOrgFinanceRole } from '@/modules/finance/expense-auth';
+import { assertProjectAccess, isDailyFinanceRole, isOrgFinanceRole } from '@/modules/finance/expense-auth';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -563,7 +563,9 @@ export const GET = withAuth(async (request: Request, user: any) => {
       time: new Date(c.date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     }));
 
-    const safeReceived = canSeeFinance
+    const canAttachEntryAmounts = isDailyFinanceRole(user.role);
+
+    const safeReceived = canAttachEntryAmounts
       ? formattedGrns
       : formattedGrns.map((g) => ({
           ...g,
@@ -607,7 +609,7 @@ export const GET = withAuth(async (request: Request, user: any) => {
           due: null,
         }));
 
-    const safeCatalog = canSeeFinance
+    const safeCatalog = canAttachEntryAmounts
       ? materialsCatalog
       : materialsCatalog.map((c) => ({ ...c, lastRate: 0 }));
 

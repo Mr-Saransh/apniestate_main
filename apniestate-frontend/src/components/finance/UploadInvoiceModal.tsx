@@ -5,6 +5,7 @@ import { vendorsApi, type Vendor } from '@/api/vendors';
 import { duesApi } from '@/api/dues';
 import { apiClient } from '@/api/client';
 import ChallanCameraUpload from '@/components/shared/ChallanCameraUpload';
+import { uploadFileSmart } from '@/utils/fileUpload';
 
 interface UploadInvoiceModalProps {
   isOpen: boolean;
@@ -86,29 +87,10 @@ export default function UploadInvoiceModal({
     setError('');
 
     try {
-      // 1. Upload to Cloudinary
-      const uploadData = new FormData();
-      uploadData.append('file', file);
-      const token = localStorage.getItem('access_token') || localStorage.getItem('token');
-      const API_BASE = import.meta.env.VITE_API_URL || '/api';
-
-      const uploadRes = await fetch(`${API_BASE}/cloudinary/upload`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
-        body: uploadData
-      });
-
-      if (!uploadRes.ok) {
-        const errText = await uploadRes.text();
-        throw new Error(`Cloudinary upload failed: ${errText || uploadRes.statusText}`);
-      }
-
-      const cloudData = await uploadRes.json();
-      const uploadedResult = cloudData.result || cloudData;
-      const secureUrl = uploadedResult.secure_url;
-      const publicId = uploadedResult.public_id;
+      // 1. Compress & upload invoice via direct Cloudinary signature (with server fallback)
+      const uploaded = await uploadFileSmart(file, { scope: 'receipts' });
+      const secureUrl = uploaded.secureUrl;
+      const publicId = uploaded.publicId;
 
       let targetInvoiceId = selectedInvoiceId;
       const parsedAmount = parseFloat(amount);
@@ -168,12 +150,12 @@ export default function UploadInvoiceModal({
         entity_type: 'INVOICE',
         entity_id: targetInvoiceId,
         category: 'Invoice Document',
-        file_name: file.name,
+        file_name: uploaded.fileName || file.name,
         original_name: file.name,
-        mime_type: file.type || 'application/pdf',
-        file_size: file.size,
+        mime_type: uploaded.mimeType,
+        file_size: uploaded.fileSize || file.size,
         secure_url: secureUrl,
-        cloudinary_public_id: publicId
+        cloudinary_public_id: publicId || null
       });
 
       onSuccess();

@@ -1133,10 +1133,11 @@ export const POST = withAuth(async (request: Request, user: any) => {
         for (const it of validRawItems) {
           const cleanName = String(it.materialName).trim();
           const rawQty = Number(it.quantity) || 0;
-          const rawRate = financePrivileged ? Math.max(0, Number(it.rate) || 0) : 0;
-          const rawTotalInput = financePrivileged ? (it.totalAmount ?? it.amount ?? it.total) : undefined;
+          const canAttachAmount = financePrivileged || field;
+          const rawRate = canAttachAmount ? Math.max(0, Number(it.rate) || 0) : 0;
+          const rawTotalInput = canAttachAmount ? (it.totalAmount ?? it.amount ?? it.total) : undefined;
           const hasExplicitTotal =
-            financePrivileged &&
+            canAttachAmount &&
             rawTotalInput !== undefined &&
             rawTotalInput !== null &&
             String(rawTotalInput).trim() !== '' &&

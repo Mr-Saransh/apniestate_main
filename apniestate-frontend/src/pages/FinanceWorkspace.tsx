@@ -16,9 +16,10 @@ export default function FinanceWorkspace() {
   const { activeProjectId } = useProject();
   const { user } = useAuth();
   const canSeeFinance = canViewCriticalFinance(user);
-  const rawTab = searchParams.get('tab') || (canSeeFinance ? 'cashbook' : 'expenses');
-  const tab = canSeeFinance ? rawTab : 'expenses';
-  
+  const rawTab = searchParams.get('tab') || 'cashbook';
+  const allowedDailyTabs = ['cashbook', 'expenses'];
+  const tab = canSeeFinance ? rawTab : allowedDailyTabs.includes(rawTab) ? rawTab : 'cashbook';
+
   const tabs = canSeeFinance
     ? [
         { id: 'cashbook', label: 'Cashbook' },
@@ -28,14 +29,17 @@ export default function FinanceWorkspace() {
         { id: 'budgets', label: 'Budgets' },
         { id: 'dues', label: 'Dues' },
       ]
-    : [{ id: 'expenses', label: 'Daily Expenses' }];
+    : [
+        { id: 'cashbook', label: 'Daily Transactions' },
+        { id: 'expenses', label: 'Daily Expenses' },
+      ];
 
   if (!activeProjectId) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center">
         <Wallet size={48} className="text-muted-foreground opacity-40 mb-4" />
         <h2 className="text-xl font-bold text-foreground">No Project Selected</h2>
-        <p className="text-sm text-muted-foreground mt-2 max-w-xs">Please select a project from the top bar to view {canSeeFinance ? 'finance operations' : 'daily expenses'}.</p>
+        <p className="text-sm text-muted-foreground mt-2 max-w-xs">Please select a project from the top bar to view {canSeeFinance ? 'finance operations' : 'daily finance'}.</p>
       </div>
     );
   }
@@ -44,7 +48,7 @@ export default function FinanceWorkspace() {
     <div className="flex flex-col h-full bg-background relative">
       <div className="bg-white border-b border-border px-4 pt-4 pb-0 shrink-0 sticky top-0 z-10">
         <h2 className="text-base font-bold text-foreground mb-3" style={{ fontFamily: "var(--font-display)" }}>
-          {canSeeFinance ? 'Finance' : 'Daily Site Expenses'}
+          {canSeeFinance ? 'Finance' : 'Daily Finance'}
         </h2>
         <div className="flex gap-0 overflow-x-auto hide-scrollbar">
           {tabs.map((t) => (
@@ -62,7 +66,7 @@ export default function FinanceWorkspace() {
       </div>
 
       <div className="flex-1 w-full">
-        {canSeeFinance && tab === 'cashbook' && <CashbookPage />}
+        {tab === 'cashbook' && <CashbookPage />}
         {tab === 'expenses' && (
           <div className="max-w-5xl mx-auto px-4 py-5"><ExpensesPage /></div>
         )}

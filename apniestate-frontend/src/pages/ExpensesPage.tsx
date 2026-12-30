@@ -12,6 +12,8 @@ import {
   Building2,
   Lock,
   FileText,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { PH, Card, Chip, SrchBar } from '@/components/shared/FigmaComponents';
 import { expensesApi, type Expense, type OrgExpenseSummaryResponse } from '@/api/expenses';
@@ -31,6 +33,8 @@ export default function ExpensesPage() {
   const { user } = useAuth();
   const isOrgViewer = user?.role === 'BUILDER' || user?.role === 'ADMIN' || user?.role === 'ACCOUNTANT';
   const canApprove = user?.role === 'BUILDER' || user?.role === 'ADMIN';
+  const isSupervisorDaily = user?.role === 'SITE_SUPERVISOR';
+  const [selectedDate, setSelectedDate] = useState(() => new Date().toLocaleDateString('en-CA'));
 
   // View scope for Builders/Accountants vs strictly project-scoped for PMs/Supervisors
   const [scope, setScope] = useState<'project' | 'org'>('project');
@@ -71,7 +75,7 @@ export default function ExpensesPage() {
     if (scope === 'project' && activeProjectId) {
       fetchProjectExpenses();
     }
-  }, [activeProjectId, scope]);
+  }, [activeProjectId, scope, selectedDate, isSupervisorDaily]);
 
   useEffect(() => {
     const onDataUpdated = () => {
@@ -84,7 +88,7 @@ export default function ExpensesPage() {
       window.removeEventListener('apni:data-updated', onDataUpdated);
       window.removeEventListener('focus', onDataUpdated);
     };
-  }, [activeProjectId, scope, isOrgViewer]);
+  }, [activeProjectId, scope, isOrgViewer, selectedDate]);
 
   useEffect(() => {
     if (scope === 'org' && isOrgViewer) {
@@ -95,7 +99,7 @@ export default function ExpensesPage() {
   const fetchProjectExpenses = async () => {
     try {
       setLoading(true);
-      const res = await expensesApi.getExpenses(activeProjectId!);
+      const res = await expensesApi.getExpenses(activeProjectId!, isSupervisorDaily ? selectedDate : undefined);
       setExpenses(res.data || []);
     } catch (err) {
       console.error(err);
@@ -161,7 +165,7 @@ export default function ExpensesPage() {
     setAmount('');
     setCategory('Materials');
     setDescription('');
-    setDate(new Date().toLocaleDateString('en-CA'));
+    setDate(isSupervisorDaily ? selectedDate : new Date().toLocaleDateString('en-CA'));
     setReceiptFile(null);
     setReceiptUrl(null);
     setShowModal(true);
@@ -185,7 +189,7 @@ export default function ExpensesPage() {
       setSubmitting(true);
       let finalReceiptUrl = receiptUrl;
       if (receiptFile) {
-        finalReceiptUrl = await uploadAssetFile(receiptFile);
+        finalReceiptUrl = await uploadAssetFile(receiptFile, { scope: 'receipts' });
       }
 
       if (editingExpense) {
@@ -390,16 +394,22 @@ export default function ExpensesPage() {
 
       {scope === 'project' ? (
         <>
-          {/* Compact Daily & Filtered Summary */}
-          <div className="grid grid-cols-3 gap-2.5">
+          {/* Compact Daily Summary */}
+          <div className={`grid ${isSupervisorDaily ? 'grid-cols-2' : 'grid-cols-3'} gap-2.5`}>
             <Card className="p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Today&apos;s Total</p>
-              <p className="text-base sm:text-lg font-black text-foreground mt-0.5">{formatMoney(dailySummary.todayTotal)}</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                {isSupervisorDaily ? 'Day Total' : "Today's Total"}
+              </p>
+              <p className="text-base sm:text-lg font-black text-foreground mt-0.5">
+                {formatMoney(isSupervisorDaily ? dailySummary.filteredTotal : dailySummary.todayTotal)}
+              </p>
             </Card>
-            <Card className="p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Filtered Total</p>
-              <p className="text-base sm:text-lg font-black text-[#2648E7] mt-0.5">{formatMoney(dailySummary.filteredTotal)}</p>
-            </Card>
+            {!isSupervisorDaily && (
+              <Card className="p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Filtered Total</p>
+                <p className="text-base sm:text-lg font-black text-[#2648E7] mt-0.5">{formatMoney(dailySummary.filteredTotal)}</p>
+              </Card>
+            )}
             <Card className="p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Entries</p>
               <p className="text-base sm:text-lg font-black text-foreground mt-0.5">{dailySummary.count}</p>
@@ -430,15 +440,65 @@ export default function ExpensesPage() {
             </button>
           </div>
 
-          <DateRangeFilter
-            fromDate={fromDate}
-            toDate={toDate}
-            onChange={(from, to) => {
-              setFromDate(from);
-              setToDate(to);
-            }}
-            label="Filter Expenses by Date"
-          />
+          {isSupervisorDaily ? (
+            <div className="flex items-center justify-between gap-2 bg-white border border-border rounded-xl px-3 py-2">
+              <span className="text-xs font-semibold text-muted-foreground">Selected Date</span>
+              <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-lg border border-border">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const d = new Date(`${selectedDate}T12:00:00`);
+                    d.setDate(d.getDate() - 1);
+                    setSelectedDate(d.toLocaleDateString('en-CA'));
+                  }}
+                  className="p-1 hover:bg-white rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                  title="Previous Day"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <div className="flex items-center gap-1.5 px-2">
+                  <Calendar size={13} className="text-[#2648E7]" />
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+                    className="text-xs font-bold text-foreground bg-transparent focus:outline-none cursor-pointer"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const d = new Date(`${selectedDate}T12:00:00`);
+                    d.setDate(d.getDate() + 1);
+                    setSelectedDate(d.toLocaleDateString('en-CA'));
+                  }}
+                  className="p-1 hover:bg-white rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                  title="Next Day"
+                >
+                  <ChevronRight size={14} />
+                </button>
+                {selectedDate !== todayStr && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(todayStr)}
+                    className="text-[10px] font-bold px-2 py-0.5 bg-[#2648E7]/10 text-[#2648E7] rounded cursor-pointer"
+                  >
+                    Today
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <DateRangeFilter
+              fromDate={fromDate}
+              toDate={toDate}
+              onChange={(from, to) => {
+                setFromDate(from);
+                setToDate(to);
+              }}
+              label="Filter Expenses by Date"
+            />
+          )}
 
           {loading ? (
             <div className="py-12 flex justify-center">

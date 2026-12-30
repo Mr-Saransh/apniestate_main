@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Plus, X, Truck, FileText, TrendingUp, IndianRupee, ArrowDownLeft, ArrowUpRight, Wallet, PieChart, Pencil, Trash2 } from 'lucide-react';
+import { Plus, X, FileText, IndianRupee, ArrowDownLeft, ArrowUpRight, Wallet, Pencil, Trash2, Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { expensesApi, type Expense } from '@/api/expenses';
 import { duesApi, type DuesSummary } from '@/api/dues';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
-import { isAdminRole } from '@/utils/rbac';
+import { canViewCriticalFinance, isAdminRole } from '@/utils/rbac';
 import UploadInvoiceModal from '@/components/finance/UploadInvoiceModal';
 
 interface CashbookEntry {
@@ -64,9 +64,11 @@ export default function FinancePage() {
   const { activeProjectId } = useProject();
   const { user } = useAuth();
   const isAdmin = isAdminRole(user);
+  const canSeeOverallFinance = canViewCriticalFinance(user);
   const location = useLocation();
   const navigate = useNavigate();
 
+  const [dailyDate, setDailyDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [data, setData] = useState<CashbookData | null>(null);
   const [summary, setSummary] = useState<FinanceSummary | null>(null);
   const [duesSummary, setDuesSummary] = useState<DuesSummary | null>(null);
@@ -86,6 +88,14 @@ export default function FinancePage() {
   const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [txFilter, setTxFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
 
+  const shiftDailyDate = (delta: number) => {
+    const d = new Date(`${dailyDate}T12:00:00`);
+    d.setDate(d.getDate() + delta);
+    const nextStr = d.toLocaleDateString('en-CA');
+    setDailyDate(nextStr);
+    setDate(nextStr);
+  };
+
   const loadData = async () => {
     if (!activeProjectId) {
       setData(null);
@@ -98,16 +108,28 @@ export default function FinancePage() {
       setLoading(true);
     }
     try {
-      const [cashRes, summaryRes, expRes, duesRes] = await Promise.all([
-        apiClient.get<CashbookData>(`/cashbook?project_id=${activeProjectId}`),
-        apiClient.get<FinanceSummary>(`/finance/summary?project_id=${activeProjectId}`),
-        expensesApi.getExpenses(activeProjectId),
-        duesApi.getDues({ project_id: activeProjectId }).catch(() => ({ data: null }))
-      ]);
-      if (cashRes.data) setData(cashRes.data);
-      if (summaryRes.data) setSummary(summaryRes.data);
-      if (expRes.data) setExpenses(expRes.data);
-      if (duesRes.data?.summary) setDuesSummary(duesRes.data.summary);
+      if (canSeeOverallFinance) {
+        const [cashRes, summaryRes, expRes, duesRes] = await Promise.all([
+          apiClient.get<CashbookData>(`/cashbook?project_id=${activeProjectId}`),
+          apiClient.get<FinanceSummary>(`/finance/summary?project_id=${activeProjectId}`),
+          expensesApi.getExpenses(activeProjectId),
+          duesApi.getDues({ project_id: activeProjectId }).catch(() => ({ data: null }))
+        ]);
+        if (cashRes.data) setData(cashRes.data);
+        if (summaryRes.data) setSummary(summaryRes.data);
+        if (expRes.data) setExpenses(expRes.data);
+        if (duesRes.data?.summary) setDuesSummary(duesRes.data.summary);
+      } else {
+        // Daily-only roles (Site Supervisor / PM): fetch ONLY the selected single day's transactions
+        const [cashRes, expRes] = await Promise.all([
+          apiClient.get<CashbookData>(`/cashbook?project_id=${activeProjectId}&date=${dailyDate}`),
+          expensesApi.getExpenses(activeProjectId, dailyDate),
+        ]);
+        setSummary(null);
+        setDuesSummary(null);
+        if (cashRes.data) setData(cashRes.data);
+        if (expRes.data) setExpenses(expRes.data);
+      }
     } catch (err) {
       console.error('Failed to load finance data', err);
     } finally {
@@ -115,7 +137,7 @@ export default function FinancePage() {
     }
   };
 
-  useEffect(() => { loadData(); }, [activeProjectId]);
+  useEffect(() => { loadData(); }, [activeProjectId, dailyDate, canSeeOverallFinance]);
 
   useEffect(() => {
     const onDataUpdated = () => loadData();
@@ -125,7 +147,7 @@ export default function FinancePage() {
       window.removeEventListener('apni:data-updated', onDataUpdated);
       window.removeEventListener('focus', onDataUpdated);
     };
-  }, [activeProjectId]);
+  }, [activeProjectId, dailyDate, canSeeOverallFinance]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -261,9 +283,16 @@ export default function FinancePage() {
     { label: "Direct & Site Expenses", amount: directExpensesCost, color: "bg-emerald-600", dotColor: "bg-emerald-600" },
   ];
 
+  const todayIso = new Date().toLocaleDateString('en-CA');
+  const dayCashIn = data?.cashReceived || 0;
+  const dayDirectExpOut = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const dayCashOut = (data?.cashSpent || 0) + (canSeeOverallFinance ? 0 : dayDirectExpOut);
+  const dayNet = dayCashIn - dayCashOut;
+
   return (
     <div className="flex flex-col h-full bg-background">
-      {/* Hero */}
+      {/* Hero (Overall Project Budget visible to Builder/Admin/Accountant only) */}
+      {canSeeOverallFinance && (
       <div className="px-4 py-6 text-white shrink-0" style={{ backgroundColor: "#2648E7" }}>
         <div className="max-w-2xl mx-auto">
           <div className="flex justify-between items-end mb-1">
@@ -291,12 +320,67 @@ export default function FinancePage() {
           </div>
         </div>
       </div>
+      )}
 
       <div className="flex-1">
         <div className="max-w-2xl mx-auto px-4 py-5 space-y-6">
+          {/* Daily Date Selector for non-overall-finance roles */}
+          {!canSeeOverallFinance && (
+            <div className="flex items-center justify-between gap-2 bg-white border border-border rounded-2xl p-3 shadow-2xs flex-wrap">
+              <div>
+                <p className="text-xs font-bold text-foreground">Daily Transactions</p>
+                <p className="text-[11px] text-muted-foreground">Showing activity for selected day only</p>
+              </div>
+              <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-border">
+                <button
+                  type="button"
+                  onClick={() => shiftDailyDate(-1)}
+                  className="p-1.5 hover:bg-white rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                  title="Previous Day"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <div className="flex items-center gap-1.5 px-2">
+                  <Calendar size={14} className="text-[#2648E7]" />
+                  <input
+                    type="date"
+                    value={dailyDate}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setDailyDate(e.target.value);
+                        setDate(e.target.value);
+                      }
+                    }}
+                    className="text-xs font-bold text-foreground focus:outline-none bg-transparent cursor-pointer"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => shiftDailyDate(1)}
+                  className="p-1.5 hover:bg-white rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                  title="Next Day"
+                >
+                  <ChevronRight size={14} />
+                </button>
+                {dailyDate !== todayIso && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDailyDate(todayIso);
+                      setDate(todayIso);
+                    }}
+                    className="text-[10px] font-bold px-2 py-1 bg-[#2648E7]/10 text-[#2648E7] rounded-md cursor-pointer"
+                  >
+                    Today
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Prominent Money In, Money Out, Net Balance */}
           <div>
-            <SectionLabel>Cash Flow Overview</SectionLabel>
+            <SectionLabel>{canSeeOverallFinance ? 'Cash Flow Overview' : `Day Summary (${new Date(`${dailyDate}T12:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })})`}</SectionLabel>
             <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
               <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-2xl p-3.5 flex flex-col justify-between shadow-sm">
                 <div className="flex items-center justify-between mb-1.5">
@@ -307,9 +391,9 @@ export default function FinancePage() {
                 </div>
                 <div>
                   <p className="text-sm sm:text-base font-bold text-emerald-800" style={{ fontFamily: "var(--font-display)" }}>
-                    +{fmt(moneyIn)}
+                    +{fmt(canSeeOverallFinance ? moneyIn : dayCashIn)}
                   </p>
-                  <p className="text-[10px] text-emerald-600 font-medium">Credits / Receipts</p>
+                  <p className="text-[10px] text-emerald-600 font-medium">{canSeeOverallFinance ? 'Credits / Receipts' : 'Day Credits'}</p>
                 </div>
               </div>
 
@@ -322,48 +406,53 @@ export default function FinancePage() {
                 </div>
                 <div>
                   <p className="text-sm sm:text-base font-bold text-red-800" style={{ fontFamily: "var(--font-display)" }}>
-                    -{fmt(moneyOut)}
+                    -{fmt(canSeeOverallFinance ? moneyOut : dayCashOut)}
                   </p>
-                  <p className="text-[10px] text-red-600 font-medium">Debits / Outflow</p>
+                  <p className="text-[10px] text-red-600 font-medium">{canSeeOverallFinance ? 'Debits / Outflow' : 'Day Outflow'}</p>
                 </div>
               </div>
 
               <div className="bg-blue-50/80 border border-blue-200/80 rounded-2xl p-3.5 flex flex-col justify-between shadow-sm">
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[#2648E7]">Balance</span>
+                  <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[#2648E7]">{canSeeOverallFinance ? 'Balance' : 'Day Net'}</span>
                   <div className="size-6 rounded-full bg-blue-100 flex items-center justify-center text-[#2648E7]">
                     <Wallet size={13} />
                   </div>
                 </div>
                 <div>
-                  <p className={`text-sm sm:text-base font-bold ${netBalance >= 0 ? 'text-[#2648E7]' : 'text-red-600'}`} style={{ fontFamily: "var(--font-display)" }}>
-                    {fmt(netBalance)}
+                  <p className={`text-sm sm:text-base font-bold ${(canSeeOverallFinance ? netBalance : dayNet) >= 0 ? 'text-[#2648E7]' : 'text-red-600'}`} style={{ fontFamily: "var(--font-display)" }}>
+                    {fmt(canSeeOverallFinance ? netBalance : dayNet)}
                   </p>
-                  <p className="text-[10px] text-blue-600 font-medium">Net Available</p>
+                  <p className="text-[10px] text-blue-600 font-medium">{canSeeOverallFinance ? 'Net Available' : 'Day Flow'}</p>
                 </div>
               </div>
             </div>
           </div>
 
           {/* Actions */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className={`grid ${canSeeOverallFinance ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
             <button
-              onClick={() => setShowModal(true)}
+              onClick={() => {
+                if (!canSeeOverallFinance) setDate(dailyDate);
+                setShowModal(true);
+              }}
               className="rounded-2xl p-4 flex justify-center items-center gap-2 font-bold text-sm text-center shadow-sm hover:shadow-md transition-shadow text-white cursor-pointer active:scale-98"
               style={{ backgroundColor: "#2648E7" }}
             >
-              <Plus size={20} /> Add Entry
+              <Plus size={20} /> {canSeeOverallFinance ? 'Add Entry' : 'Add Daily Transaction'}
             </button>
-            <button
-              onClick={() => setShowUploadModal(true)}
-              className="rounded-2xl p-4 flex justify-center items-center gap-2 font-bold text-sm text-center shadow-sm hover:shadow-md transition-shadow bg-white border border-border hover:border-[#2648E7] text-[#2648E7] cursor-pointer active:scale-98"
-            >
-              <FileText size={20} /> Upload Invoice
-            </button>
+            {canSeeOverallFinance && (
+              <button
+                onClick={() => setShowUploadModal(true)}
+                className="rounded-2xl p-4 flex justify-center items-center gap-2 font-bold text-sm text-center shadow-sm hover:shadow-md transition-shadow bg-white border border-border hover:border-[#2648E7] text-[#2648E7] cursor-pointer active:scale-98"
+              >
+                <FileText size={20} /> Upload Invoice
+              </button>
+            )}
           </div>
 
-          {/* Outstanding Dues Banner */}
-          {duesSummary && duesSummary.total_due_amount > 0 && (
+          {/* Outstanding Dues Banner (Overall finance roles only) */}
+          {canSeeOverallFinance && duesSummary && duesSummary.total_due_amount > 0 && (
             <div className="bg-gradient-to-br from-red-50 via-red-50/80 to-orange-50/60 border border-red-200/90 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md transition-all">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                 <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -400,7 +489,8 @@ export default function FinancePage() {
             </div>
           )}
 
-          {/* Where Did The Money Go? Category Outflow Breakdown */}
+          {/* Where Did The Money Go? Category Outflow Breakdown (Overall finance roles only) */}
+          {canSeeOverallFinance && (
           <div>
             <div className="flex items-center justify-between mb-2">
               <SectionLabel>Category Outflow Breakdown</SectionLabel>
@@ -445,6 +535,7 @@ export default function FinancePage() {
               </div>
             </Card>
           </div>
+          )}
 
           {/* Recent Transactions (Money In & Money Out) */}
           <div>
@@ -652,12 +743,14 @@ export default function FinancePage() {
         </div>
       )}
 
-      <UploadInvoiceModal
-        isOpen={showUploadModal}
-        onClose={() => setShowUploadModal(false)}
-        onSuccess={() => { loadData(); }}
-        projectId={activeProjectId}
-      />
+      {canSeeOverallFinance && (
+        <UploadInvoiceModal
+          isOpen={showUploadModal}
+          onClose={() => setShowUploadModal(false)}
+          onSuccess={() => { loadData(); }}
+          projectId={activeProjectId}
+        />
+      )}
     </div>
   );
 }

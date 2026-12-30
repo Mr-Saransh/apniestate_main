@@ -18,6 +18,43 @@ export function isOrgFinanceRole(role?: string | null): boolean {
   return role === "BUILDER" || role === "ADMIN" || role === "ACCOUNTANT";
 }
 
+export function isDailyFinanceRole(role?: string | null): boolean {
+  return (
+    isOrgFinanceRole(role) ||
+    role === "PROJECT_MANAGER" ||
+    role === "SITE_SUPERVISOR"
+  );
+}
+
+/**
+ * Resolves a single IST calendar date window [dayStart, nextDayStart) for daily-scoped views.
+ */
+export function resolveSingleDayWindow(rawDate?: string | null): {
+  dayStr: string;
+  dayStart: Date;
+  nextDayStart: Date;
+} {
+  if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+    const dayStr = rawDate.trim();
+    const dayStart = new Date(dayStr);
+    if (!isNaN(dayStart.getTime())) {
+      return {
+        dayStr,
+        dayStart,
+        nextDayStart: new Date(dayStart.getTime() + 86_400_000),
+      };
+    }
+  }
+  const istShifted = new Date(Date.now() + 330 * 60_000);
+  const dayStr = istShifted.toISOString().slice(0, 10);
+  const dayStart = new Date(dayStr);
+  return {
+    dayStr,
+    dayStart,
+    nextDayStart: new Date(dayStart.getTime() + 86_400_000),
+  };
+}
+
 /**
  * Returns the IDs of all projects the user is authorized to access within their organization.
  */

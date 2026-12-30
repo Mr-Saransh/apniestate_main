@@ -619,38 +619,60 @@ export default function DprPage() {
                 {loadingGroupPhotos && <span className="text-xs text-slate-400">Loading...</span>}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {groupPhotos.map((item) => (
-                  <div key={item.id} className="border border-slate-200 rounded-xl p-2 bg-slate-50">
-                    {item.blobUrl ? (
-                      <img
-                        src={item.blobUrl}
-                        alt={item.kind}
-                        loading="lazy"
-                        onClick={() =>
-                          setLightbox({
-                            photos: groupPhotos
-                              .filter((g) => g.blobUrl)
-                              .map((g) => ({
-                                url: g.blobUrl!,
-                                name: `${g.kind} Photo`,
-                                meta: `${new Date(g.captured_at).toLocaleString()} · ${g.result.replace(/_/g, ' ')}`,
-                              })),
-                            index: groupPhotos.filter((g) => g.blobUrl).findIndex((g) => g.id === item.id),
-                          })
-                        }
-                        className="w-full h-28 object-cover rounded-lg cursor-pointer hover:opacity-90"
-                      />
-                    ) : (
-                      <div className="w-full h-28 rounded-lg bg-slate-200 flex items-center justify-center text-xs text-slate-500">
-                        Photo unavailable
+                {groupPhotos.map((item) => {
+                  const onSite = item.result === 'ON_SITE';
+                  return (
+                    <div key={item.id} className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+                      {item.blobUrl ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightbox({
+                              photos: groupPhotos
+                                .filter((g) => g.blobUrl)
+                                .map((g) => ({
+                                  url: g.blobUrl!,
+                                  name: `${g.kind} Photo`,
+                                  meta: `${new Date(g.captured_at).toLocaleString()} · ${g.result.replace(/_/g, ' ')}`,
+                                })),
+                              index: groupPhotos.filter((g) => g.blobUrl).findIndex((g) => g.id === item.id),
+                            })
+                          }
+                          className="relative w-full h-28 block cursor-pointer group"
+                        >
+                          <img
+                            src={item.blobUrl}
+                            alt={item.kind}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:opacity-90"
+                          />
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-bold uppercase">
+                            {item.kind}
+                          </span>
+                          <span
+                            className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              onSite
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {onSite ? 'On Site' : item.result.replace(/_/g, ' ')}
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="w-full h-28 bg-slate-200 flex items-center justify-center text-xs text-slate-500">
+                          Photo unavailable
+                        </div>
+                      )}
+                      <div className="px-2.5 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
+                        <span className="font-semibold text-slate-800">
+                          {new Date(item.captured_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                        {item.distance_m != null && <span>{Math.round(item.distance_m)}m from site</span>}
                       </div>
-                    )}
-                    <div className="mt-1.5 flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-800">{item.kind}</span>
-                      <span className="text-slate-500">{item.result.replace(/_/g, ' ')}</span>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </Card>
           )}
@@ -1245,6 +1267,15 @@ export default function DprPage() {
                   entityId={selectedDpr.id}
                   category="Progress Photo"
                   readOnly={selectedDpr.status === 'APPROVED' && !isAdmin}
+                  onChanged={() => {
+                    void loadDprs();
+                    void dprApi
+                      .getById(selectedDpr.id)
+                      .then((fresh) => {
+                        if (fresh.data) setSelectedDpr(fresh.data);
+                      })
+                      .catch(() => {});
+                  }}
                 />
               </div>
             </div>

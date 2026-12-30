@@ -240,7 +240,7 @@ export default function UnifiedDocumentEditorModal({
     const file = e.target.files?.[0];
     if (!file || !config) return;
     try {
-      const url = await uploadAssetFile(file);
+      const url = await uploadAssetFile(file, { scope: 'branding', allowDataUrlFallback: true });
       commitConfig({ ...config, logoUrl: url });
     } catch {
       alert('Failed to read logo file.');

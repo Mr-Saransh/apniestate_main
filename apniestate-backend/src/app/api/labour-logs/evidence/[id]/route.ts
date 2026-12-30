@@ -5,7 +5,9 @@ import {privatePhotos} from "@/storage/evidence";
 
 export const GET=withAuth(async(req,user,ctx)=>{
   if(!["ADMIN","BUILDER","SITE_SUPERVISOR"].includes(user.role)) return forbidden();
-  const record=await prisma.labourEvidence.findFirst({where:{id:(await ctx.params).id,expires_at:{gt:new Date()},purged_at:null}});
+  const record=await prisma.labourEvidence.findFirst({
+    where:{id:(await ctx.params).id,company_id:user.company_id||undefined,expires_at:{gt:new Date()},purged_at:null},
+  });
   if(!record||!await prisma.site.count({where:{id:record.site_id,project_id:record.project_id}})) return notFound();
   const file=await prisma.attachment.findFirstOrThrow({where:{id:record.attachment_id,entity_type:"LABOUR_EVIDENCE",
     entity_id:record.id,deleted_at:null}});

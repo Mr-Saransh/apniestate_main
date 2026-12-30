@@ -5,7 +5,8 @@ export async function getExpenses(
   projectId?: string,
   siteId?: string,
   companyId?: string | null,
-  authorizedProjectIds?: string[]
+  authorizedProjectIds?: string[],
+  dayWindow?: { dayStart: Date; nextDayStart: Date }
 ) {
   const where: any = {};
   if (companyId) where.company_id = companyId;
@@ -15,6 +16,9 @@ export async function getExpenses(
     where.project_id = { in: authorizedProjectIds.length > 0 ? authorizedProjectIds : ["__NONE__"] };
   }
   if (siteId) where.site_id = siteId;
+  if (dayWindow) {
+    where.date = { gte: dayWindow.dayStart, lt: dayWindow.nextDayStart };
+  }
 
   return prisma.expense.findMany({
     where,

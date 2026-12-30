@@ -13,6 +13,7 @@ import StatusBadge from '@/components/shared/StatusBadge';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import Modal from '@/components/shared/Modal';
 import EmptyState from '@/components/shared/EmptyState';
+import AttachmentUploader from '@/components/shared/AttachmentUploader';
 import {
   ArrowLeft,
   Calendar,
@@ -32,7 +33,8 @@ import {
   TrendingDown,
   Timer,
   AlertTriangle,
-  UserPlus
+  UserPlus,
+  Paperclip
 } from 'lucide-react';
 
 const tabs = ['Overview', 'Milestones', 'Sites', 'Tasks', 'Finance', 'Timeline', 'Units'];
@@ -59,6 +61,7 @@ export default function ProjectDetailPage() {
   // Modals
   const [showEditProjectModal, setShowEditProjectModal] = useState(false);
   const [showAddMilestoneModal, setShowAddMilestoneModal] = useState(false);
+  const [attachmentMilestone, setAttachmentMilestone] = useState<Milestone | null>(null);
   const [showAddSiteModal, setShowAddSiteModal] = useState(false);
   const [showAddTaskModal, setShowAddTaskModal] = useState(false);
   const [showAddBudgetModal, setShowAddBudgetModal] = useState(false);
@@ -914,6 +917,14 @@ export default function ProjectDetailPage() {
                     <span className={`badge ${m.status === 'COMPLETED' ? 'badge-active' : m.status === 'DELAYED' ? 'badge-cancelled' : 'badge-pending'}`} style={{ textTransform: 'capitalize' }}>
                       {m.status.toLowerCase().replace('_', ' ')} {m.progress_percentage !== undefined ? `(${m.progress_percentage}%)` : ''}
                     </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setAttachmentMilestone(m)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <Paperclip size={14} /> Files
+                    </button>
                     <button className="btn btn-ghost btn-sm text-danger btn-icon" onClick={() => handleDeleteMilestone(m.id)}>
                       <Trash2 size={16} color="#EF4444" />
                     </button>
@@ -1581,6 +1592,26 @@ export default function ProjectDetailPage() {
             <input id="u-client" type="text" className="form-input" placeholder="e.g. John Doe" value={uClientName} onChange={(e) => setUClientName(e.target.value)} />
           </div>
         </form>
+      </Modal>
+
+      {/* Milestone Photos & Files Modal */}
+      <Modal
+        isOpen={!!attachmentMilestone}
+        onClose={() => setAttachmentMilestone(null)}
+        title={attachmentMilestone ? `${attachmentMilestone.name} — Photos & Files` : 'Milestone Files'}
+        footer={
+          <button className="btn btn-secondary" onClick={() => setAttachmentMilestone(null)}>
+            Close
+          </button>
+        }
+      >
+        {attachmentMilestone && (
+          <AttachmentUploader
+            entityType="MILESTONE"
+            entityId={attachmentMilestone.id}
+            category="Milestone Photo / Doc"
+          />
+        )}
       </Modal>
     </div>
   );

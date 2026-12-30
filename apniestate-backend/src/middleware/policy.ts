@@ -27,7 +27,9 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
     (await getRolePermissions(role)).some(p=>p.permission.module==="attendance" && p.permission.action===(read?"read":"create")));
   if (group === "permissions") return owner && read;
   if (group === "companies") return read || owner;
-  if (group === "notifications" || group === "resignations" || group === "employee-reports") return true;
+  if (group === "notifications" || group === "resignations" || group === "employee-reports" || group === "cloudinary") return true;
+  if (path === "documents/upload" && method === "POST") return true;
+  if (group === "attachments" && (read || method === "POST" || method === "PATCH" || method === "DELETE")) return true;
   if (group === "invitations") return owner || actor.crm_role === "CRM_MANAGER";
   if (group === "crm") return section === "hrm" ? roles.includes("HR") || ["BUILDER","CRM_MANAGER"].includes(actor.crm_role || "") : !!actor.crm_role;
   if (group === "subcontractors") return owner || role === "SUB_CONTRACTOR" || role === "PROJECT_MANAGER" || (read && role === "ACCOUNTANT");
@@ -59,7 +61,8 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
     case "activities": case "search": case "calendar": case "timeline": return read;
     case "reports": return read && !inventory;
     case "budgets": return accountant;
-    case "payroll": case "payments": case "invoices": case "cashbook": return accountant;
+    case "payroll": case "payments": case "invoices": return accountant;
+    case "cashbook": return accountant || field;
     case "leaves": return read && !inventory || method === "POST" && field;
     case "attendance": case "labour-logs": return field || read && accountant;
     case "labour-categories": return read && !inventory;
@@ -67,7 +70,7 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
     case "milestones": case "project-intelligence": return pm || read && !inventory;
     case "cost-intelligence": return accountant;
     case "workers": return read && !inventory;
-    case "attachments": case "cloudinary": return !inventory || group === "attachments";
+    case "attachments": case "cloudinary": return true;
     case "documents": return !inventory;
     case "finance": {
       if (accountant) return true;
@@ -105,6 +108,7 @@ function requiredGrant(group: string, method: string, role: Role): string | unde
   const builder = role === "BUILDER";
   const accountant = role === "ACCOUNTANT";
   if (group === "budgets") return "budgets." + (read ? "read" : method === "POST" ? "create" : "update");
+  if (group === "cashbook") return read ? "finance.read" : "finance.create";
   if (group === "payroll") return "finance.read";
   if (group === "leaves") return read ? (field || accountant ? "attendance.read" : "leaves.read") :
     method === "POST" ? "attendance.read" : "leaves.approve";

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
-import cloudinary, { configureCloudinary } from "@/lib/cloudinary";
+import cloudinary, { configureCloudinary, isAllowedUpload, isImageUpload } from "@/lib/cloudinary";
 
 export const POST = withAuth(async (req: NextRequest, user) => {
   try {
@@ -12,78 +12,60 @@ export const POST = withAuth(async (req: NextRequest, user) => {
       return NextResponse.json({ success: false, error: "No file provided" }, { status: 400 });
     }
 
-    if (file.size > 10 * 1024 * 1024 || !/^(image\/(png|jpeg|webp|gif)|application\/(pdf|msword|vnd\.[\w.-]+)|text\/plain)$/.test(file.type)) {
-      return NextResponse.json({ success: false, error: "Invalid upload" }, { status: 400 });
+    if (!isAllowedUpload(file.name, file.type, 20 * 1024 * 1024, file.size)) {
+      return NextResponse.json(
+        { success: false, error: "Unsupported file type or file size exceeds 20 MB." },
+        { status: 400 }
+      );
     }
+
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
+    const folder = `apniestate/${user.company_id || "shared"}/documents`;
+    const isImage = isImageUpload(file.name, file.type);
 
-    let secureUrl: string | null = null;
-
-    // 1. Try Cloudinary if credentials exist
-    {
-      try {
-        const cloudRes: any = await new Promise((resolve, reject) => {
-          const uploadStream = cloudinary.uploader.upload_stream(
-            {
-              folder: "apniestate/" + user.company_id + "/documents",
-              resource_type: "auto",
-              use_filename: true,
-              unique_filename: true,
-            },
-            (err, res) => {
-              if (err) reject(err);
-              else resolve(res);
-            }
-          );
-          uploadStream.end(buffer);
-        });
-
-        if (cloudRes?.secure_url) {
-          secureUrl = cloudRes.secure_url;
-        }
-      } catch (cloudErr) {
-        console.warn("Cloudinary upload with auto resource_type failed, attempting raw:", cloudErr);
-        try {
-          const rawRes: any = await new Promise((resolve, reject) => {
-            const uploadStream = cloudinary.uploader.upload_stream(
-              {
-                folder: "apniestate/" + user.company_id + "/documents",
-                resource_type: "raw",
-                use_filename: true,
-                unique_filename: true,
-              },
-              (err, res) => {
-                if (err) reject(err);
-                else resolve(res);
-              }
-            );
-            uploadStream.end(buffer);
-          });
-
-          if (rawRes?.secure_url) {
-            secureUrl = rawRes.secure_url;
+    const uploadWithType = (resourceType: "image" | "raw" | "auto") =>
+      new Promise<any>((resolve, reject) => {
+        const uploadStream = cloudinary.uploader.upload_stream(
+          {
+            folder,
+            resource_type: resourceType,
+            use_filename: true,
+            unique_filename: true,
+          },
+          (err, res) => {
+            if (err) reject(err);
+            else resolve(res);
           }
-        } catch (rawErr) {
-          console.warn("Cloudinary upload failed completely:", rawErr);
-        }
-      }
+        );
+        uploadStream.end(buffer);
+      });
+
+    let cloudRes: any = null;
+    try {
+      cloudRes = await uploadWithType(isImage ? "image" : "raw");
+    } catch (primaryErr) {
+      console.warn("Primary document Cloudinary upload failed, trying auto fallback:", primaryErr);
+      cloudRes = await uploadWithType("auto");
     }
 
-    if (!secureUrl) throw new Error("Upload unavailable");
+    if (!cloudRes?.secure_url) throw new Error("Upload unavailable");
+
     return NextResponse.json({
       success: true,
       data: {
-        file_url: secureUrl,
+        file_url: cloudRes.secure_url,
         file_name: file.name,
-        file_size: file.size,
+        file_size: cloudRes.bytes ?? file.size,
         mime_type: file.type || "application/octet-stream",
+        public_id: cloudRes.public_id,
+        resource_type: cloudRes.resource_type,
       },
     });
   } catch (err: any) {
     console.error("Document upload route error:", err);
     return NextResponse.json(
-      { success: false, error: "Failed to process document upload" },
+      { success: false, error: err?.message || "Failed to process document upload" },
       { status: 500 }
     );
   }

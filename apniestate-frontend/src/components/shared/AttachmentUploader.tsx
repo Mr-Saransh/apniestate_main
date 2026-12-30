@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Paperclip, Upload, File, Image as ImageIcon, FileText, Download, Eye, Trash2, Camera, RefreshCw } from 'lucide-react';
+import { Paperclip, Upload, File, Image as ImageIcon, FileText, Download, Trash2, Camera, RefreshCw, AlertCircle, X } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import Modal from './Modal';
-import imageCompression from 'browser-image-compression';
+import { uploadFileSmart, isImageFile, inferMimeType } from '@/utils/fileUpload';
 
 interface Attachment {
   id: string;
@@ -21,11 +21,13 @@ interface AttachmentUploaderProps {
   entityId: string;
   category?: string;
   readOnly?: boolean;
+  onChanged?: () => void;
 }
 
-function getFileIcon(mimeType: string) {
-  if (mimeType.startsWith('image/')) return <ImageIcon size={20} color="#3B82F6" />;
-  if (mimeType === 'application/pdf') return <FileText size={20} color="#EF4444" />;
+function getFileIcon(mimeType: string, fileName?: string) {
+  const resolved = inferMimeType(fileName || '', mimeType);
+  if (resolved.startsWith('image/')) return <ImageIcon size={20} color="#3B82F6" />;
+  if (resolved === 'application/pdf') return <FileText size={20} color="#EF4444" />;
   return <File size={20} color="#6B7280" />;
 }
 
@@ -36,20 +38,31 @@ function formatFileSize(bytes?: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function isImageType(mimeType: string) {
-  return mimeType.startsWith('image/');
+function isImageType(mimeType: string, fileName?: string) {
+  if (mimeType?.startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|gif|heic|heif|bmp|svg)$/i.test(fileName || '');
 }
 
-export default function AttachmentUploader({ entityType, entityId, category, readOnly = false }: AttachmentUploaderProps) {
+function isPdfType(mimeType: string, fileName?: string, url?: string) {
+  if (mimeType === 'application/pdf') return true;
+  const cleanUrl = (url || '').split('?')[0];
+  return /\.pdf$/i.test(fileName || '') || /\.pdf$/i.test(cleanUrl);
+}
+
+export default function AttachmentUploader({ entityType, entityId, category, readOnly = false, onChanged }: AttachmentUploaderProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState<{ id: string, name: string, progress: number }[]>([]);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewName, setPreviewName] = useState('');
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const previewBlobRef = useRef<string | null>(null);
 
   const loadAttachments = useCallback(async () => {
     if (!entityId) return;
@@ -69,88 +82,132 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
     loadAttachments();
   }, [loadAttachments]);
 
+  useEffect(() => {
+    return () => {
+      if (previewBlobRef.current) {
+        URL.revokeObjectURL(previewBlobRef.current);
+      }
+    };
+  }, []);
+
+  const closePreview = () => {
+    if (previewBlobRef.current) {
+      URL.revokeObjectURL(previewBlobRef.current);
+      previewBlobRef.current = null;
+    }
+    setPreviewAttachment(null);
+    setPreviewSrc(null);
+    setPreviewError(null);
+    setPreviewLoading(false);
+  };
+
+  const fetchAuthenticatedBlob = async (attId: string) => {
+    const res = await apiClient.fetchWithAuth(`/attachments/${attId}/file`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    if (previewBlobRef.current) {
+      URL.revokeObjectURL(previewBlobRef.current);
+    }
+    const objUrl = URL.createObjectURL(blob);
+    previewBlobRef.current = objUrl;
+    return objUrl;
+  };
+
+  const openPreview = async (att: Attachment) => {
+    closePreview();
+    setPreviewAttachment(att);
+    const isImg = isImageType(att.mime_type, att.file_name);
+    const isPdf = isPdfType(att.mime_type, att.file_name, att.secure_url);
+
+    if (isImg && (att.secure_url.startsWith('http') || att.secure_url.startsWith('data:'))) {
+      setPreviewSrc(att.secure_url);
+      return;
+    }
+
+    if (!isImg && !isPdf) {
+      setPreviewSrc(att.secure_url);
+      return;
+    }
+
+    try {
+      setPreviewLoading(true);
+      const objUrl = await fetchAuthenticatedBlob(att.id);
+      setPreviewSrc(objUrl);
+    } catch {
+      setPreviewError('Could not load preview inline. Click Download File to open.');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleDownloadAttachment = async (att: Attachment) => {
+    try {
+      const res = await apiClient.fetchWithAuth(`/attachments/${att.id}/file?download=1`);
+      if (!res.ok) throw new Error('Download request failed');
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objUrl;
+      link.download = att.file_name || 'attachment';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      window.open(att.secure_url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const processAndUploadFile = async (file: File) => {
     const uploadId = Math.random().toString(36).substring(7);
-    setUploadingFiles(prev => [...prev, { id: uploadId, name: file.name, progress: 0 }]);
-    
+    setUploadError(null);
+    setUploadingFiles(prev => [...prev, { id: uploadId, name: file.name, progress: 5 }]);
+
     try {
-      let processedFile = file;
-      
-      // Compress image before upload if it's an image
-      if (isImageType(file.type)) {
-        setUploadingFiles(prev => prev.map(u => u.id === uploadId ? { ...u, progress: 10 } : u));
-        
-        const options = {
-          maxSizeMB: 1, // Max size 1MB
-          maxWidthOrHeight: 1920, // Resize large images
-          useWebWorker: true,
-        };
-        processedFile = await imageCompression(file, options);
-      }
-      
-      setUploadingFiles(prev => prev.map(u => u.id === uploadId ? { ...u, progress: 30 } : u));
-      
-      // Get signature from our backend
-      const folderPath = `ApniEstate/${entityType}/${entityId}`;
-      const sigRes = await apiClient.post('/attachments/signature', { folder: folderPath });
-      const { signature, timestamp, folder, cloudName, apiKey } = sigRes.data as any;
-      
-      setUploadingFiles(prev => prev.map(u => u.id === uploadId ? { ...u, progress: 50 } : u));
-      
-      // Upload directly to Cloudinary
-      const formData = new FormData();
-      formData.append('file', processedFile);
-      formData.append('api_key', apiKey);
-      formData.append('timestamp', timestamp.toString());
-      formData.append('signature', signature);
-      formData.append('folder', folder);
-      
-      const cloudinaryUrl = `https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`;
-      
-      const uploadRes = await fetch(cloudinaryUrl, {
-        method: 'POST',
-        body: formData,
+      const uploaded = await uploadFileSmart(file, {
+        entityType,
+        entityId,
+        onProgress: (progress) => {
+          setUploadingFiles(prev => prev.map(u => u.id === uploadId ? { ...u, progress } : u));
+        },
       });
-      
-      if (!uploadRes.ok) {
-        throw new Error('Cloudinary upload failed');
-      }
-      
-      const cloudinaryData = await uploadRes.json();
-      
-      setUploadingFiles(prev => prev.map(u => u.id === uploadId ? { ...u, progress: 90 } : u));
-      
+
+      setUploadingFiles(prev => prev.map(u => u.id === uploadId ? { ...u, progress: 92 } : u));
+
+      const normalizedMime = isImageFile(file)
+        ? (uploaded.mimeType || inferMimeType(uploaded.fileName, file.type))
+        : inferMimeType(file.name, uploaded.mimeType || file.type);
+
       // Save metadata to our backend
       await apiClient.post('/attachments', {
         entity_type: entityType,
         entity_id: entityId,
         category: category || null,
-        file_name: processedFile.name,
+        file_name: uploaded.fileName || file.name,
         original_name: file.name,
-        mime_type: processedFile.type || cloudinaryData.resource_type + '/' + cloudinaryData.format,
-        file_size: cloudinaryData.bytes,
-        image_width: cloudinaryData.width || null,
-        image_height: cloudinaryData.height || null,
-        cloudinary_public_id: cloudinaryData.public_id,
-        secure_url: cloudinaryData.secure_url,
-        // Optional: Cloudinary transforms can be used for thumbnail, but we can also just use the secure_url
-        thumbnail_url: cloudinaryData.secure_url, 
+        mime_type: normalizedMime,
+        file_size: uploaded.fileSize || file.size,
+        image_width: uploaded.width ?? null,
+        image_height: uploaded.height ?? null,
+        cloudinary_public_id: uploaded.publicId || null,
+        secure_url: uploaded.secureUrl,
+        thumbnail_url: uploaded.secureUrl,
       });
-      
+
       setUploadingFiles(prev => prev.filter(u => u.id !== uploadId));
-      loadAttachments();
-    } catch (error) {
+      await loadAttachments();
+      onChanged?.();
+    } catch (error: any) {
       console.error('Upload failed:', error);
-      // In a real app, mark it as failed instead of just removing
       setUploadingFiles(prev => prev.filter(u => u.id !== uploadId));
+      setUploadError(error?.message || `Failed to upload "${file.name}". Please check your connection and try again.`);
     }
   };
 
   const handleUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    
-    // We process each file sequentially or could do Promise.all for parallelism.
-    // For mobile, sequential might be safer for memory.
+
+    // Sequential processing is safer for mobile memory
     for (const file of Array.from(files)) {
       await processAndUploadFile(file);
     }
@@ -161,8 +218,10 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
     try {
       await apiClient.delete(`/attachments/${id}`);
       setAttachments(prev => prev.filter(a => a.id !== id));
-    } catch (err) {
+      onChanged?.();
+    } catch (err: any) {
       console.error('Failed to delete attachment:', err);
+      setUploadError(err?.message || 'Failed to delete attachment.');
     }
   };
 
@@ -235,7 +294,10 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
             accept="image/*"
             capture="environment"
             style={{ display: 'none' }}
-            onChange={(e) => handleUpload(e.target.files)}
+            onChange={(e) => {
+              void handleUpload(e.target.files);
+              e.target.value = '';
+            }}
           />
 
           {/* Regular Upload Button */}
@@ -263,9 +325,12 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/*,.pdf,.doc,.docx,.xlsx,.xls"
+              accept="image/*,.pdf,.doc,.docx,.xlsx,.xls,.csv,.txt,.dwg,.dxf,.zip"
               style={{ display: 'none' }}
-              onChange={(e) => handleUpload(e.target.files)}
+              onChange={(e) => {
+                void handleUpload(e.target.files);
+                e.target.value = '';
+              }}
             />
             <Upload size={20} color="var(--color-text-muted)" style={{ margin: '0 auto 4px' }} />
             <p style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text)', margin: 0 }}>
@@ -275,6 +340,39 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
               Drag & drop or click
             </p>
           </div>
+        </div>
+      )}
+
+      {/* Upload Error Alert */}
+      {uploadError && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '12px',
+            padding: '10px 12px',
+            borderRadius: '10px',
+            background: '#FEF2F2',
+            border: '1px solid #FECACA',
+            color: '#B91C1C',
+            fontSize: '12px',
+            fontWeight: 500,
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AlertCircle size={15} style={{ flexShrink: 0 }} />
+            {uploadError}
+          </span>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            style={{ background: 'none', border: 'none', color: '#B91C1C', cursor: 'pointer', padding: '2px' }}
+            aria-label="Dismiss upload error"
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
 
@@ -323,10 +421,10 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
                 transition: 'transform 0.2s',
                 cursor: 'pointer'
               }}
-              onClick={() => { setPreviewUrl(att.secure_url); setPreviewName(att.file_name); }}
+              onClick={() => void openPreview(att)}
             >
               {/* Thumbnail */}
-              {isImageType(att.mime_type) ? (
+              {isImageType(att.mime_type, att.file_name) ? (
                 <div
                   style={{
                     width: '100%',
@@ -347,7 +445,7 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
                     background: 'var(--color-bg)',
                   }}
                 >
-                  {getFileIcon(att.mime_type)}
+                  {getFileIcon(att.mime_type, att.file_name)}
                 </div>
               )}
               
@@ -385,11 +483,9 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
                 }}
                 onClick={e => e.stopPropagation()} // Prevent preview when clicking actions
               >
-                <a
-                  href={att.secure_url}
-                  download={att.file_name}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadAttachment(att)}
                   style={{
                     width: '28px',
                     height: '28px',
@@ -401,13 +497,12 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    textDecoration: 'none',
                     color: 'var(--color-text)'
                   }}
                   title="Download"
                 >
                   <Download size={14} />
-                </a>
+                </button>
                 {!readOnly && (
                   <button
                     onClick={(e) => { e.stopPropagation(); handleDelete(att.id); }}
@@ -437,28 +532,55 @@ export default function AttachmentUploader({ entityType, entityId, category, rea
 
       {/* Preview Modal */}
       <Modal
-        isOpen={!!previewUrl}
-        onClose={() => { setPreviewUrl(null); setPreviewName(''); }}
-        title={previewName}
+        isOpen={!!previewAttachment}
+        onClose={closePreview}
+        title={previewAttachment?.file_name || 'Attachment Preview'}
         footer={
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button className="btn btn-secondary" onClick={() => { setPreviewUrl(null); setPreviewName(''); }}>
+            <button className="btn btn-secondary" onClick={closePreview}>
               Close
             </button>
-            {previewUrl && (
-              <a href={previewUrl} download={previewName} target="_blank" rel="noreferrer" className="btn btn-primary" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {previewAttachment && (
+              <button
+                type="button"
+                onClick={() => void handleDownloadAttachment(previewAttachment)}
+                className="btn btn-primary"
+                style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+              >
                 <Download size={16} /> Download File
-              </a>
+              </button>
             )}
           </div>
         }
       >
-        {previewUrl && (
+        {previewAttachment && (
           <div style={{ textAlign: 'center', padding: '16px 0' }}>
-            {previewUrl.match(/\.(jpg|jpeg|png|gif|webp)/i) || previewUrl.startsWith('data:image/') || previewUrl.includes('cloudinary.com') ? (
-              <img src={previewUrl} alt={previewName} style={{ maxWidth: '100%', maxHeight: '65vh', borderRadius: '8px', objectFit: 'contain' }} />
-            ) : previewUrl.match(/\.pdf$/i) || previewUrl.startsWith('data:application/pdf') ? (
-              <iframe src={previewUrl} title={previewName} style={{ width: '100%', height: '65vh', border: '1px solid var(--color-border)', borderRadius: '8px' }} />
+            {previewLoading ? (
+              <div style={{ padding: '48px', color: 'var(--color-text-muted)', fontSize: '13px' }}>
+                Loading preview...
+              </div>
+            ) : previewError ? (
+              <div style={{ padding: '48px', color: 'var(--color-text-muted)', background: 'var(--color-bg)', borderRadius: '12px' }}>
+                <File size={48} style={{ margin: '0 auto 16px', display: 'block', opacity: 0.5 }} />
+                <p style={{ fontSize: '14px', fontWeight: 500, color: 'var(--color-text)' }}>{previewError}</p>
+              </div>
+            ) : isImageType(previewAttachment.mime_type, previewAttachment.file_name) && previewSrc ? (
+              <img
+                src={previewSrc}
+                alt={previewAttachment.file_name}
+                style={{ maxWidth: '100%', maxHeight: '65vh', borderRadius: '8px', objectFit: 'contain' }}
+                onError={() => {
+                  if (previewSrc === previewAttachment.secure_url) {
+                    setPreviewLoading(true);
+                    void fetchAuthenticatedBlob(previewAttachment.id)
+                      .then((objUrl) => setPreviewSrc(objUrl))
+                      .catch(() => setPreviewError('Image preview unavailable. Click Download File to view.'))
+                      .finally(() => setPreviewLoading(false));
+                  }
+                }}
+              />
+            ) : isPdfType(previewAttachment.mime_type, previewAttachment.file_name, previewAttachment.secure_url) && previewSrc ? (
+              <iframe src={previewSrc} title={previewAttachment.file_name} style={{ width: '100%', height: '65vh', border: '1px solid var(--color-border)', borderRadius: '8px' }} />
             ) : (
               <div style={{ padding: '60px', color: 'var(--color-text-muted)', background: 'var(--color-bg)', borderRadius: '12px' }}>
                 <File size={64} style={{ margin: '0 auto 24px', display: 'block', opacity: 0.5 }} />

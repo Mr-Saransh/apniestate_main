@@ -5,6 +5,7 @@ import {
   type SubContractorExpense,
 } from '@/api/subcontractors';
 import { apiClient } from '@/api/client';
+import { uploadFileSmart } from '@/utils/fileUpload';
 import {
   Receipt,
   Plus,
@@ -141,10 +142,8 @@ export default function SubContractorExpensesPage() {
       // Upload bill if attached
       if (billFile) {
         setUploading(true);
-        const formData = new FormData();
-        formData.append('file', billFile);
-        const uploadRes = await apiClient.upload<any>('/documents/upload', formData);
-        billUrl = uploadRes.data?.file_url || (uploadRes as any).file_url || (uploadRes as any).url || null;
+        const uploaded = await uploadFileSmart(billFile, { scope: 'receipts' });
+        billUrl = uploaded.secureUrl || null;
         setUploading(false);
       }
 

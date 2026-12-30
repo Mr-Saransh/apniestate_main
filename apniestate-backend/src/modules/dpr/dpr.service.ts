@@ -317,11 +317,92 @@ export async function getCombinedDprReport(filters?: {
   };
 }
 
+function parseReportCalendarDate(raw?: string | null): Date {
+  if (!raw) {
+    const now = new Date();
+    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    return d;
+  }
+  const isoDay = String(raw).slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoDay)) {
+    const parsed = new Date(`${isoDay}T00:00:00.000Z`);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  const d = new Date(raw);
+  if (!Number.isNaN(d.getTime())) {
+    d.setUTCHours(0, 0, 0, 0);
+    return d;
+  }
+  const now = new Date();
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+}
+
+async function attachResolvedPhotos(dpr: any) {
+  if (!dpr) return dpr;
+  const attRows = await prisma.attachment.findMany({
+    where: {
+      entity_type: "DPR",
+      entity_id: dpr.id,
+      deleted_at: null,
+    },
+    select: {
+      id: true,
+      entity_id: true,
+      category: true,
+      file_name: true,
+      original_name: true,
+      mime_type: true,
+      secure_url: true,
+      thumbnail_url: true,
+      created_at: true,
+    },
+    orderBy: { created_at: "desc" },
+  });
+
+  const seenUrls = new Set<string>();
+  const resolvedPhotos: ResolvedDprPhoto[] = [];
+
+  for (const att of attRows) {
+    if (att.mime_type?.startsWith("image/") && att.secure_url && !seenUrls.has(att.secure_url)) {
+      seenUrls.add(att.secure_url);
+      resolvedPhotos.push({
+        id: att.id,
+        url: att.secure_url,
+        thumbnail_url: att.thumbnail_url || att.secure_url,
+        name: att.original_name || att.file_name,
+        category: att.category || "Progress Photo",
+        created_at: att.created_at.toISOString(),
+      });
+    }
+  }
+
+  const legacyUrls = normalizeLegacyPhotoUrls(dpr.photos);
+  legacyUrls.forEach((url, idx) => {
+    if (!seenUrls.has(url)) {
+      seenUrls.add(url);
+      resolvedPhotos.push({
+        id: `legacy-${dpr.id}-${idx}`,
+        url,
+        thumbnail_url: url,
+        name: `Photo ${idx + 1}`,
+        category: "Progress Photo",
+        created_at: new Date(dpr.report_date).toISOString(),
+      });
+    }
+  });
+
+  return {
+    ...dpr,
+    attachments: attRows,
+    resolved_photos: resolvedPhotos,
+  };
+}
+
 export async function getDprById(id: string, companyId?: string) {
   const where: any = { id, deleted_at: null };
   if (companyId) where.company_id = companyId;
 
-  return prisma.dailyReport.findUnique({
+  const dpr = await prisma.dailyReport.findUnique({
     where,
     include: {
       site: { select: { id: true, name: true, project: { select: { id: true, name: true } } } },
@@ -334,6 +415,7 @@ export async function getDprById(id: string, companyId?: string) {
       }
     }
   });
+  return attachResolvedPhotos(dpr);
 }
 
 export async function generateDailySummaries(siteId: string, date: Date) {
@@ -555,8 +637,7 @@ async function validateAndCommitConsumptions(
 }
 
 export async function createDpr(data: CreateDprInput, userId: string, companyId?: string) {
-  const reportDate = data.date ? new Date(data.date) : new Date();
-  reportDate.setUTCHours(0, 0, 0, 0);
+  const reportDate = parseReportCalendarDate(data.date);
 
   // Get project_id from site if not provided
   const site = await prisma.site.findUnique({ where: { id: data.site_id }, select: { project_id: true } });
@@ -572,7 +653,9 @@ export async function createDpr(data: CreateDprInput, userId: string, companyId?
       // If it was a draft, update it instead of throwing error
       return updateDpr(existing.id, data, companyId, userId);
     }
-    throw new Error("A Daily Progress Report for this site on this date already exists.");
+    throw new Error(
+      `A Daily Progress Report for this site on ${reportDate.toISOString().slice(0, 10)} already exists (${existing.status}). Open it from the DPR list to view or add photos.`
+    );
   }
 
   // Fetch daily summaries (labour attendance, existing material txns, tasks)
@@ -581,7 +664,7 @@ export async function createDpr(data: CreateDprInput, userId: string, companyId?
   const isApproved = data.status === "APPROVED";
   const consumptionsList = Array.isArray(data.consumptions) ? data.consumptions : [];
 
-  return prisma.$transaction(async (tx) => {
+  const createdDpr = await prisma.$transaction(async (tx) => {
     // 1. Create the DailyReport
     const dpr = await tx.dailyReport.create({
       data: {
@@ -636,24 +719,25 @@ export async function createDpr(data: CreateDprInput, userId: string, companyId?
       );
     }
 
-    // 3. Update milestone progress based on actual completed area
-    if (data.milestone_id) {
+    // 3. Update milestone progress based on actual completed area (only once committed, not while DRAFT)
+    const isCommitted = (data.status || "DRAFT") !== "DRAFT";
+    if (data.milestone_id && isCommitted) {
       const milestone = await tx.milestone.findUnique({ where: { id: data.milestone_id } });
       if (milestone) {
         const areaDone = data.work_completed_area !== undefined && data.work_completed_area !== null ? Number(data.work_completed_area) : null;
         let newCompletedArea = milestone.completed_area || 0;
         let newProgress = milestone.progress_percentage || 0;
+        const totalArea = milestone.total_area || 0;
 
         if (areaDone !== null && areaDone > 0) {
           newCompletedArea = (milestone.completed_area || 0) + areaDone;
-          const totalArea = milestone.total_area || 0;
           if (totalArea > 0) {
             newProgress = Math.min(100, Math.round((newCompletedArea / totalArea) * 100));
-          } else if (data.completion_percentage && data.completion_percentage > 0) {
-            newProgress = Math.min(100, (milestone.progress_percentage || 0) + data.completion_percentage);
+          } else {
+            newProgress = Math.min(100, (milestone.progress_percentage || 0) + areaDone);
           }
         } else if (data.completion_percentage && data.completion_percentage > 0) {
-          newProgress = Math.min(100, (milestone.progress_percentage || 0) + data.completion_percentage);
+          newProgress = Math.min(100, Math.max(milestone.progress_percentage || 0, data.completion_percentage));
         }
 
         const isCompleted = newProgress >= 100;
@@ -691,6 +775,8 @@ export async function createDpr(data: CreateDprInput, userId: string, companyId?
       }
     });
   }, { maxWait: 15000, timeout: 30000 });
+
+  return attachResolvedPhotos(createdDpr);
 }
 
 export async function updateDpr(id: string, data: UpdateDprInput, companyId?: string, actingUserId?: string) {
@@ -707,7 +793,7 @@ export async function updateDpr(id: string, data: UpdateDprInput, companyId?: st
     ? data.consumptions
     : (existing.materials_consumed as any)?.pending_consumptions || [];
 
-  return prisma.$transaction(async (tx) => {
+  const updatedDpr = await prisma.$transaction(async (tx) => {
     // 1. Commit consumptions if transitioning to APPROVED
     if (isTransitioningToApproved && consumptionsList.length > 0) {
       await validateAndCommitConsumptions(
@@ -722,28 +808,30 @@ export async function updateDpr(id: string, data: UpdateDprInput, companyId?: st
       );
     }
 
-    // 2. Update Milestone if linked and area or completion specified
+    // 2. Update Milestone on DRAFT promotion or when committed milestone/area genuinely changes
     const targetMilestoneId = data.milestone_id !== undefined ? data.milestone_id : existing.milestone_id;
-    const targetAreaDone = data.work_completed_area !== undefined ? data.work_completed_area : existing.work_completed_area;
-    const targetCompletionPct = data.completion_percentage !== undefined ? data.completion_percentage : existing.completion_percentage;
+    const areaChanged = data.work_completed_area !== undefined && Number(data.work_completed_area ?? 0) !== Number(existing.work_completed_area ?? 0);
+    const milestoneChanged = data.milestone_id !== undefined && data.milestone_id !== existing.milestone_id;
+    const targetAreaDone = data.work_completed_area !== undefined ? Number(data.work_completed_area ?? 0) : Number(existing.work_completed_area ?? 0);
+    const wasCommitted = existing.status !== "DRAFT";
+    const willBeCommitted = (data.status || existing.status) !== "DRAFT";
+    const promotingFromDraft = !wasCommitted && willBeCommitted;
 
-    if (targetMilestoneId) {
+    if (targetMilestoneId && willBeCommitted && (promotingFromDraft || areaChanged || milestoneChanged)) {
       const milestone = await tx.milestone.findUnique({ where: { id: targetMilestoneId } });
       if (milestone) {
-        let newCompletedArea = milestone.completed_area || 0;
+        const prevDprArea = !promotingFromDraft && !milestoneChanged ? Number(existing.work_completed_area || 0) : 0;
+        const newCompletedArea = Math.max(0, (milestone.completed_area || 0) - prevDprArea + targetAreaDone);
+        const totalArea = milestone.total_area || 0;
         let newProgress = milestone.progress_percentage || 0;
 
-        if (targetAreaDone !== undefined && targetAreaDone !== null && Number(targetAreaDone) > 0) {
-          const prevDprArea = existing.work_completed_area || 0;
-          newCompletedArea = Math.max(0, (milestone.completed_area || 0) - prevDprArea + Number(targetAreaDone));
-          const totalArea = milestone.total_area || 0;
-          if (totalArea > 0) {
-            newProgress = Math.min(100, Math.round((newCompletedArea / totalArea) * 100));
-          } else if (targetCompletionPct && targetCompletionPct > 0) {
-            newProgress = Math.min(100, (milestone.progress_percentage || 0) + targetCompletionPct);
-          }
-        } else if (targetCompletionPct && targetCompletionPct > 0) {
-          newProgress = Math.min(100, (milestone.progress_percentage || 0) + targetCompletionPct);
+        if (totalArea > 0) {
+          newProgress = Math.min(100, Math.round((newCompletedArea / totalArea) * 100));
+        } else if (targetAreaDone > 0) {
+          const areaDelta = targetAreaDone - prevDprArea;
+          newProgress = Math.min(100, Math.max(0, (milestone.progress_percentage || 0) + areaDelta));
+        } else if (data.completion_percentage !== undefined && data.completion_percentage !== null) {
+          newProgress = Math.min(100, Math.max(0, Number(data.completion_percentage)));
         }
 
         const isCompleted = newProgress >= 100;
@@ -764,10 +852,7 @@ export async function updateDpr(id: string, data: UpdateDprInput, companyId?: st
     delete updateData.consumptions;
     delete updateData.date;
     if (data.date) {
-      const parsedReportDate = new Date(String(data.date).slice(0, 10));
-      if (!isNaN(parsedReportDate.getTime())) {
-        updateData.report_date = parsedReportDate;
-      }
+      updateData.report_date = parseReportCalendarDate(data.date);
     }
     if (data.start_time) updateData.start_time = new Date(data.start_time);
     if (data.end_time) updateData.end_time = new Date(data.end_time);
@@ -795,6 +880,8 @@ export async function updateDpr(id: string, data: UpdateDprInput, companyId?: st
       }
     });
   }, { maxWait: 15000, timeout: 30000 });
+
+  return attachResolvedPhotos(updatedDpr);
 }
 
 export async function deleteDpr(id: string, companyId?: string) {

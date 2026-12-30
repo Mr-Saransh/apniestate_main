@@ -103,7 +103,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
       label: "Daily Work", hideOnMobile: true, items: [
         { id: "/sub-contractors", label: "Sub Contractors", icon: Briefcase },
         { id: "/purchase", label: t('sidebar.procurement', 'Procurement'), icon: ShoppingCart },
-        { id: "/finance", label: canSeeFinance ? t('sidebar.finance', 'Finance') : 'Daily Expenses', icon: Wallet },
+        { id: "/finance", label: canSeeFinance ? t('sidebar.finance', 'Finance') : 'Daily Finance', icon: Wallet },
         { id: "/operations", label: t('sidebar.operations', 'Operations'), icon: Users },
         { id: "/progress", label: t('sidebar.progress', 'Progress'), icon: BarChart2 },
         { id: "/project-intelligence", label: "Intelligence", icon: Sparkles },

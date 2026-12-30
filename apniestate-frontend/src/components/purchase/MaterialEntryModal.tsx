@@ -9,9 +9,10 @@ import {
 } from '@/api/purchase';
 import { apiClient } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
-import { canViewCriticalFinance } from '@/utils/rbac';
+import { canManageDailyFinance, canViewCriticalFinance } from '@/utils/rbac';
 import { COMMON_MATERIAL_SUGGESTIONS } from '@/data/sorCatalog';
 import ChallanCameraUpload from '@/components/shared/ChallanCameraUpload';
+import { uploadFileSmart } from '@/utils/fileUpload';
 
 interface MaterialRow {
   materialName: string;
@@ -79,7 +80,8 @@ export default function MaterialEntryModal({
   editingEntry,
 }: MaterialEntryModalProps) {
   const { user } = useAuth();
-  const canSeeFinance = canViewCriticalFinance(user);
+  const canSeeBudget = canViewCriticalFinance(user);
+  const canAttachAmount = canManageDailyFinance(user);
   const vendors: VendorSummary[] = data?.vendors || [];
   const catalog: MaterialCatalogEntry[] = data?.materials_catalog || [];
 
@@ -298,10 +300,8 @@ export default function MaterialEntryModal({
     try {
       let billUrl: string | undefined;
       if (billFile) {
-        const uploadData = new FormData();
-        uploadData.append('file', billFile);
-        const cloudJson: any = await apiClient.upload('/cloudinary/upload', uploadData);
-        billUrl = cloudJson?.result?.secure_url || cloudJson?.data?.secure_url || cloudJson?.url;
+        const uploaded = await uploadFileSmart(billFile, { scope: 'materials' });
+        billUrl = uploaded.secureUrl;
       }
 
       const now = new Date();
@@ -318,10 +318,10 @@ export default function MaterialEntryModal({
               }
             : undefined,
         items: validRows.map((r) => {
-          const hasTotal = canSeeFinance && r.total.trim() !== '' && !isNaN(Number(r.total));
+          const hasTotal = canAttachAmount && r.total.trim() !== '' && !isNaN(Number(r.total));
           const parsedTotal = hasTotal ? Math.max(0, Number(r.total) || 0) : undefined;
           const parsedQty = Number(r.quantity) || 0;
-          const parsedRate = canSeeFinance ? Number(r.rate) || 0 : 0;
+          const parsedRate = canAttachAmount ? Number(r.rate) || 0 : 0;
           return {
             materialName: r.materialName.trim(),
             quantity: parsedQty > 0 ? parsedQty : undefined,
@@ -331,10 +331,10 @@ export default function MaterialEntryModal({
             rejectedQty: Number(r.rejectedQty) || 0,
           };
         }),
-        paymentMode: canSeeFinance ? paymentMode : 'CREDIT',
-        paidAmount: canSeeFinance && paymentMode === 'PARTIAL' ? Number(paidAmount) : undefined,
+        paymentMode: canAttachAmount ? paymentMode : 'CREDIT',
+        paidAmount: canAttachAmount && paymentMode === 'PARTIAL' ? Number(paidAmount) : undefined,
         paymentMethod,
-        dueDate: canSeeFinance && dueDate ? dueDate : undefined,
+        dueDate: canAttachAmount && dueDate ? dueDate : undefined,
         challanNumber: challanNumber.trim() || undefined,
         deliveryDate,
         deliveryTime: now.toTimeString().slice(0, 5),
@@ -511,7 +511,7 @@ export default function MaterialEntryModal({
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#2648E7]"
                     />
 
-                    <div className={`grid grid-cols-2 ${canSeeFinance ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-2 items-center`}>
+                    <div className={`grid grid-cols-2 ${canAttachAmount ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-2 items-center`}>
                       <div>
                         <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Qty</label>
                         <input
@@ -536,7 +536,7 @@ export default function MaterialEntryModal({
                           ))}
                         </select>
                       </div>
-                      {canSeeFinance && (
+                      {canAttachAmount && (
                         <>
                           <div>
                             <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Rate (₹)</label>
@@ -587,8 +587,8 @@ export default function MaterialEntryModal({
             </div>
           </div>
 
-          {/* 3. Payment & Budget Sync (finance-privileged only) */}
-          {canSeeFinance && (
+          {/* 3. Payment (overall budget hint visible to overall finance roles only) */}
+          {canAttachAmount && (
           <div className="p-3.5 rounded-2xl border border-blue-200/80 bg-blue-50/40 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -600,7 +600,7 @@ export default function MaterialEntryModal({
               </span>
             </div>
 
-            {budgetInfo?.configured && entryTotal > 0 && (
+            {canSeeBudget && budgetInfo?.configured && entryTotal > 0 && (
               <div
                 className={`flex items-center gap-2 px-3 py-2 rounded-xl text-[11px] font-semibold border ${
                   exceedsBudget

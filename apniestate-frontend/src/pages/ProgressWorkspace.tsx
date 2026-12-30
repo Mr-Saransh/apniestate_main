@@ -16,11 +16,13 @@ import {
   CalendarDays,
   Flag,
   Sparkles,
+  Paperclip,
 } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { milestonesApi, type Milestone } from '@/api/milestones';
 import { getScheduleStatus } from '@/utils/schedule';
 import SmartDprModal from '@/components/dpr/SmartDprModal';
+import AttachmentUploader from '@/components/shared/AttachmentUploader';
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest mb-3">{children}</p>;
@@ -52,6 +54,7 @@ export default function ProgressWorkspace() {
   const [showAddMilestone, setShowAddMilestone] = useState(false);
   const [showDprModal, setShowDprModal] = useState(false);
   const [selectedMilestone, setSelectedMilestone] = useState<Milestone | null>(null);
+  const [attachmentMilestone, setAttachmentMilestone] = useState<Milestone | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
 
   // Calendar View Date & Month navigation
@@ -378,14 +381,23 @@ export default function ProgressWorkspace() {
                             )}
                           </div>
 
-                          {m.status !== 'COMPLETED' && (
-                            <button 
-                              onClick={() => { setSelectedMilestone(m); setShowDprModal(true); }}
-                              className="text-xs font-bold text-white bg-[#2648E7] px-3 py-1.5 rounded-lg flex items-center gap-1 hover:bg-[#1a35b3]"
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setAttachmentMilestone(m)}
+                              className="text-xs font-semibold text-slate-700 hover:bg-slate-100 px-2.5 py-1.5 rounded-lg border border-border flex items-center gap-1.5 transition-colors cursor-pointer"
                             >
-                              <Plus size={14} /> Submit DPR
+                              <Paperclip size={13} /> Photos / Files
                             </button>
-                          )}
+                            {m.status !== 'COMPLETED' && (
+                              <button 
+                                onClick={() => { setSelectedMilestone(m); setShowDprModal(true); }}
+                                className="text-xs font-bold text-white bg-[#2648E7] px-3 py-1.5 rounded-lg flex items-center gap-1 hover:bg-[#1a35b3] cursor-pointer"
+                              >
+                                <Plus size={14} /> Submit DPR
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -708,6 +720,34 @@ export default function ProgressWorkspace() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Milestone Photos & Files Modal */}
+      {attachmentMilestone && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-start gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-foreground">{attachmentMilestone.name}</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Upload stage photos, drawings, or inspection sheets for this milestone
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAttachmentMilestone(null)}
+                className="p-1.5 hover:bg-muted rounded-lg text-muted-foreground cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <AttachmentUploader
+              entityType="MILESTONE"
+              entityId={attachmentMilestone.id}
+              category="Milestone Photo / Doc"
+            />
           </div>
         </div>
       )}

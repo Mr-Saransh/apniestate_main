@@ -8,6 +8,7 @@ import {
   getAuthorizedProjectIdsForUser,
   isCompanyOwnerRole,
   isOrgFinanceRole,
+  resolveSingleDayWindow,
   resolveUserCompanyId,
 } from "@/modules/finance/expense-auth";
 import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
@@ -17,26 +18,33 @@ export const GET = withPermission("finance.read", async (req: NextRequest, user)
   const url = new URL(req.url);
   const projectId = url.searchParams.get("project_id") || undefined;
   const siteId = url.searchParams.get("site_id") || undefined;
+  const dateParam = url.searchParams.get("date");
 
   const companyId = await resolveUserCompanyId(user);
   if (!companyId) return forbidden("Organization workspace is required.");
+
+  // Site Supervisor only views daily records (single IST day), never overall project ledger
+  const dayWindow =
+    user.role === "SITE_SUPERVISOR" || (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam))
+      ? resolveSingleDayWindow(dateParam)
+      : undefined;
 
   if (projectId) {
     const access = await assertProjectAccess(user, projectId);
     if (!access.ok) {
       return Response.json({ success: false, message: access.error }, { status: access.status });
     }
-    const items = await getExpenses(user.sub, projectId, siteId, companyId);
+    const items = await getExpenses(user.sub, projectId, siteId, companyId, undefined, dayWindow);
     return ok(items);
   }
 
   if (!isOrgFinanceRole(user.role)) {
     const allowedProjectIds = await getAuthorizedProjectIdsForUser(user);
-    const items = await getExpenses(user.sub, undefined, siteId, companyId, allowedProjectIds);
+    const items = await getExpenses(user.sub, undefined, siteId, companyId, allowedProjectIds, dayWindow);
     return ok(items);
   }
 
-  const items = await getExpenses(user.sub, undefined, siteId, companyId);
+  const items = await getExpenses(user.sub, undefined, siteId, companyId, undefined, dayWindow);
   return ok(items);
 });
 

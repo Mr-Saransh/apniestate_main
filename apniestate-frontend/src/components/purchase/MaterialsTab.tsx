@@ -19,7 +19,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { canViewCriticalFinance, isAdminRole } from '@/utils/rbac';
+import { canManageDailyFinance, canViewCriticalFinance, isAdminRole } from '@/utils/rbac';
 import { Card } from '@/components/ui/card';
 import {
   purchaseApi,
@@ -66,6 +66,7 @@ export default function MaterialsTab({
   const navigate = useNavigate();
   const { user } = useAuth();
   const canSeeFinance = canViewCriticalFinance(user);
+  const canSeeEntryAmounts = canManageDailyFinance(user);
   const isAdmin = isAdminRole(user);
 
   const [subView, setSubView] = useState<'entries' | 'stock'>('entries');
@@ -151,7 +152,7 @@ export default function MaterialsTab({
     doc.setFont('helvetica', 'bold');
     doc.text('Vendor:', 14, 64);
     doc.text('Quality:', 14, 71);
-    if (canSeeFinance) {
+    if (canSeeEntryAmounts) {
       doc.text('Total Value:', 115, 64);
       doc.text('Payment:', 115, 71);
     }
@@ -160,7 +161,7 @@ export default function MaterialsTab({
     doc.setTextColor(15, 23, 42);
     doc.text(r.vendor, 36, 64);
     doc.text(r.quality, 36, 71);
-    if (canSeeFinance) {
+    if (canSeeEntryAmounts) {
       doc.text(r.amount || '₹0', 145, 64);
       const payLabel =
         (r.remainingDue || 0) > 0
@@ -173,9 +174,9 @@ export default function MaterialsTab({
     if (r.fullItems && r.fullItems.length > 0) {
       autoTable(doc, {
         startY: currentY,
-        head: canSeeFinance ? [['Material', 'Qty', 'Rate (₹)', 'Total (₹)']] : [['Material', 'Qty']],
+        head: canSeeEntryAmounts ? [['Material', 'Qty', 'Rate (₹)', 'Total (₹)']] : [['Material', 'Qty']],
         body: r.fullItems.map((item) =>
-          canSeeFinance
+          canSeeEntryAmounts
             ? [
                 item.name,
                 `${item.qty} ${item.unit}`,
@@ -380,13 +381,13 @@ export default function MaterialsTab({
           </button>
         </div>
 
-        {canSeeFinance && (
+        {canSeeEntryAmounts && (
           <button
             type="button"
             onClick={() => navigate('/finance?tab=cashbook')}
             className="text-xs font-bold text-[#2648E7] hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
-            <Wallet size={13} /> Open Finance Cashbook
+            <Wallet size={13} /> {canSeeFinance ? 'Open Finance Cashbook' : 'Open Daily Transactions'}
           </button>
         )}
       </div>
@@ -517,7 +518,7 @@ export default function MaterialsTab({
                     </select>
                   </div>
 
-                  {canSeeFinance && (
+                  {canSeeEntryAmounts && (
                     <div>
                       <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
                         Payment Status
@@ -677,10 +678,10 @@ export default function MaterialsTab({
                       </div>
                     </div>
 
-                    {/* Amount & Finance Status (finance-privileged only) */}
-                    {canSeeFinance && (
+                    {/* Amount & Payment Status (shown on entries for Finance + Daily roles; overall Budget KPI strip remains Builder/Admin/Accountant only) */}
+                    {canSeeEntryAmounts && (
                       <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1.5 shrink-0">
-                        <p className="text-sm font-black text-foreground tabular-nums">{r.amount}</p>
+                        <p className="text-sm font-black text-foreground tabular-nums">{r.amount || '₹0'}</p>
                         {hasDue ? (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
                             Due: ₹{Math.round(r.remainingDue || 0).toLocaleString('en-IN')}
@@ -708,8 +709,8 @@ export default function MaterialsTab({
                         >
                           <strong className="text-slate-900">{it.name}</strong>
                           {it.unit === 'lumpsum' && it.qty === 1
-                            ? (canSeeFinance && (it.total || 0) > 0 ? ` · ₹${Math.round(it.total || 0).toLocaleString('en-IN')}` : '')
-                            : ` · ${it.qty} ${it.unit}${canSeeFinance && (it.price || 0) > 0 ? ` × ₹${(it.price || 0).toLocaleString('en-IN')}` : ''}${canSeeFinance && (it.total || 0) > 0 ? ` · ₹${Math.round(it.total || 0).toLocaleString('en-IN')}` : ''}`}
+                            ? (canSeeEntryAmounts && (it.total || 0) > 0 ? ` · ₹${Math.round(it.total || 0).toLocaleString('en-IN')}` : '')
+                            : ` · ${it.qty} ${it.unit}${canSeeEntryAmounts && (it.price || 0) > 0 ? ` × ₹${(it.price || 0).toLocaleString('en-IN')}` : ''}${canSeeEntryAmounts && (it.total || 0) > 0 ? ` · ₹${Math.round(it.total || 0).toLocaleString('en-IN')}` : ''}`}
                         </span>
                       ))}
                     </div>

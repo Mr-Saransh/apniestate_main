@@ -1,13 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Paperclip, Upload, X, File, Image, FileText, Download, Eye, Trash2 } from 'lucide-react';
+import { Paperclip, Upload, X, File, Image, FileText, Download, Eye, Trash2, AlertCircle } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import Modal from './Modal';
+import { uploadFileSmart, inferMimeType } from '@/utils/fileUpload';
 
 interface Attachment {
   id: string;
   file_name: string;
-  file_url: string;
-  file_type: string;
+  secure_url?: string;
+  file_url?: string;
+  mime_type?: string;
+  file_type?: string;
   file_size?: number;
   created_at: string;
 }
@@ -16,6 +19,14 @@ interface AttachmentWidgetProps {
   entityType: string;
   entityId: string;
   readOnly?: boolean;
+}
+
+function resolveAttachmentUrl(att: Attachment) {
+  return att.secure_url || att.file_url || '';
+}
+
+function resolveAttachmentMime(att: Attachment) {
+  return inferMimeType(att.file_name, att.mime_type || att.file_type || '');
 }
 
 function getFileIcon(fileType: string) {
@@ -31,18 +42,28 @@ function formatFileSize(bytes?: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function isImageType(fileType: string) {
-  return fileType.startsWith('image/');
+function isImageType(fileType: string, fileName?: string) {
+  if (fileType.startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|gif|heic|heif|bmp|svg)$/i.test(fileName || '');
+}
+
+function isPdfType(fileType: string, fileName?: string, url?: string) {
+  if (fileType === 'application/pdf') return true;
+  const cleanUrl = (url || '').split('?')[0];
+  return /\.pdf$/i.test(fileName || '') || /\.pdf$/i.test(cleanUrl);
 }
 
 export default function AttachmentWidget({ entityType, entityId, readOnly = false }: AttachmentWidgetProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewName, setPreviewName] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const blobUrlRef = useRef<string | null>(null);
 
   const loadAttachments = async () => {
     if (!entityId) return;
@@ -61,32 +82,96 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
     if (entityId) loadAttachments();
   }, [entityId, entityType]);
 
+  useEffect(() => {
+    return () => {
+      if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+    };
+  }, []);
+
+  const closePreview = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+    setPreviewAttachment(null);
+    setPreviewUrl(null);
+    setPreviewLoading(false);
+  };
+
+  const openPreview = async (att: Attachment) => {
+    closePreview();
+    setPreviewAttachment(att);
+    const mime = resolveAttachmentMime(att);
+    const rawUrl = resolveAttachmentUrl(att);
+    if (isImageType(mime, att.file_name) && (rawUrl.startsWith('http') || rawUrl.startsWith('data:'))) {
+      setPreviewUrl(rawUrl);
+      return;
+    }
+    if (!isPdfType(mime, att.file_name, rawUrl)) {
+      setPreviewUrl(rawUrl);
+      return;
+    }
+    try {
+      setPreviewLoading(true);
+      const res = await apiClient.fetchWithAuth(`/attachments/${att.id}/file`);
+      if (!res.ok) throw new Error('Preview load failed');
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      blobUrlRef.current = objUrl;
+      setPreviewUrl(objUrl);
+    } catch {
+      setPreviewUrl(rawUrl);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleDownload = async (att: Attachment) => {
+    try {
+      const res = await apiClient.fetchWithAuth(`/attachments/${att.id}/file?download=1`);
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = att.file_name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      const rawUrl = resolveAttachmentUrl(att);
+      if (rawUrl) window.open(rawUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const handleUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setUploading(true);
+    setUploadError(null);
 
     try {
       for (const file of Array.from(files)) {
-        // Convert to base64 data URL for local storage
-        // In production, this would upload to S3 and return a URL
-        const reader = new FileReader();
-        const dataUrl = await new Promise<string>((resolve) => {
-          reader.onload = () => resolve(reader.result as string);
-          reader.readAsDataURL(file);
-        });
-
+        const uploaded = await uploadFileSmart(file, { entityType, entityId });
         await apiClient.post('/attachments', {
           entity_type: entityType,
           entity_id: entityId,
-          file_name: file.name,
-          file_url: dataUrl,
-          file_type: file.type,
-          file_size: file.size
+          category: 'General',
+          file_name: uploaded.fileName || file.name,
+          original_name: file.name,
+          mime_type: uploaded.mimeType,
+          file_size: uploaded.fileSize || file.size,
+          image_width: uploaded.width ?? null,
+          image_height: uploaded.height ?? null,
+          cloudinary_public_id: uploaded.publicId || null,
+          secure_url: uploaded.secureUrl,
+          thumbnail_url: uploaded.secureUrl,
         });
       }
       await loadAttachments();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to upload attachment:', err);
+      setUploadError(err?.message || 'Failed to upload attachment.');
     } finally {
       setUploading(false);
     }
@@ -144,17 +229,38 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
             ref={fileInputRef}
             type="file"
             multiple
-            accept="image/*,.pdf,.doc,.docx,.xlsx,.xls"
+            accept="image/*,.pdf,.doc,.docx,.xlsx,.xls,.csv,.txt,.dwg,.dxf,.zip"
             style={{ display: 'none' }}
-            onChange={(e) => handleUpload(e.target.files)}
+            onChange={(e) => {
+              void handleUpload(e.target.files);
+              e.target.value = '';
+            }}
           />
           <Upload size={20} color="var(--color-text-muted)" style={{ margin: '0 auto 8px' }} />
           <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', margin: 0 }}>
             {uploading ? 'Uploading...' : 'Drop files here or click to upload'}
           </p>
           <p style={{ fontSize: '10px', color: 'var(--color-text-muted)', margin: '4px 0 0', opacity: 0.7 }}>
-            Photos, PDFs, Documents · Max 10MB
+            Photos, PDFs, Documents · Max 20MB
           </p>
+        </div>
+      )}
+
+      {uploadError && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          padding: '8px 12px',
+          marginBottom: '10px',
+          borderRadius: '8px',
+          background: '#FEF2F2',
+          border: '1px solid #FECACA',
+          color: '#B91C1C',
+          fontSize: '12px'
+        }}>
+          <AlertCircle size={14} />
+          <span style={{ flex: 1 }}>{uploadError}</span>
         </div>
       )}
 
@@ -167,7 +273,10 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '8px' }}>
-          {attachments.map(att => (
+          {attachments.map(att => {
+            const attUrl = resolveAttachmentUrl(att);
+            const attMime = resolveAttachmentMime(att);
+            return (
             <div
               key={att.id}
               style={{
@@ -179,17 +288,17 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
               }}
             >
               {/* Thumbnail */}
-              {isImageType(att.file_type) ? (
+              {isImageType(attMime, att.file_name) ? (
                 <div
                   style={{
                     width: '100%',
                     height: '80px',
-                    backgroundImage: `url(${att.file_url})`,
+                    backgroundImage: `url(${attUrl})`,
                     backgroundSize: 'cover',
                     backgroundPosition: 'center',
                     cursor: 'pointer'
                   }}
-                  onClick={() => { setPreviewUrl(att.file_url); setPreviewName(att.file_name); }}
+                  onClick={() => void openPreview(att)}
                 />
               ) : (
                 <div
@@ -202,9 +311,9 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
                     background: 'var(--color-bg)',
                     cursor: 'pointer'
                   }}
-                  onClick={() => { setPreviewUrl(att.file_url); setPreviewName(att.file_name); }}
+                  onClick={() => void openPreview(att)}
                 >
-                  {getFileIcon(att.file_type)}
+                  {getFileIcon(attMime)}
                 </div>
               )}
               {/* Info */}
@@ -232,7 +341,8 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
                 gap: '4px'
               }}>
                 <button
-                  onClick={() => { setPreviewUrl(att.file_url); setPreviewName(att.file_name); }}
+                  type="button"
+                  onClick={() => void openPreview(att)}
                   style={{
                     width: '24px',
                     height: '24px',
@@ -248,9 +358,9 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
                 >
                   <Eye size={12} />
                 </button>
-                <a
-                  href={att.file_url}
-                  download={att.file_name}
+                <button
+                  type="button"
+                  onClick={() => void handleDownload(att)}
                   style={{
                     width: '24px',
                     height: '24px',
@@ -261,13 +371,12 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    textDecoration: 'none',
                     color: 'inherit'
                   }}
                   title="Download"
                 >
                   <Download size={12} />
-                </a>
+                </button>
                 {!readOnly && (
                   <button
                     onClick={() => handleDelete(att.id)}
@@ -290,34 +399,44 @@ export default function AttachmentWidget({ entityType, entityId, readOnly = fals
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {/* Preview Modal */}
       <Modal
-        isOpen={!!previewUrl}
-        onClose={() => { setPreviewUrl(null); setPreviewName(''); }}
-        title={previewName}
+        isOpen={!!previewAttachment}
+        onClose={closePreview}
+        title={previewAttachment?.file_name || 'Attachment Preview'}
         footer={
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button className="btn btn-secondary" onClick={() => { setPreviewUrl(null); setPreviewName(''); }}>
+            <button className="btn btn-secondary" onClick={closePreview}>
               Close
             </button>
-            {previewUrl && (
-              <a href={previewUrl} download={previewName} className="btn btn-primary" style={{ textDecoration: 'none' }}>
+            {previewAttachment && (
+              <button
+                type="button"
+                onClick={() => void handleDownload(previewAttachment)}
+                className="btn btn-primary"
+                style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+              >
                 <Download size={16} /> Download
-              </a>
+              </button>
             )}
           </div>
         }
       >
-        {previewUrl && (
+        {previewAttachment && (
           <div style={{ textAlign: 'center' }}>
-            {previewUrl.startsWith('data:image/') || previewUrl.match(/\.(jpg|jpeg|png|gif|webp)/i) ? (
-              <img src={previewUrl} alt={previewName} style={{ maxWidth: '100%', maxHeight: '70vh', borderRadius: '8px' }} />
-            ) : previewUrl.startsWith('data:application/pdf') || previewUrl.match(/\.pdf$/i) ? (
-              <iframe src={previewUrl} title={previewName} style={{ width: '100%', height: '70vh', border: 'none', borderRadius: '8px' }} />
+            {previewLoading ? (
+              <div style={{ padding: '40px', color: 'var(--color-text-muted)', fontSize: '13px' }}>
+                Loading preview...
+              </div>
+            ) : isImageType(resolveAttachmentMime(previewAttachment), previewAttachment.file_name) && previewUrl ? (
+              <img src={previewUrl} alt={previewAttachment.file_name} style={{ maxWidth: '100%', maxHeight: '70vh', borderRadius: '8px' }} />
+            ) : isPdfType(resolveAttachmentMime(previewAttachment), previewAttachment.file_name, resolveAttachmentUrl(previewAttachment)) && previewUrl ? (
+              <iframe src={previewUrl} title={previewAttachment.file_name} style={{ width: '100%', height: '70vh', border: 'none', borderRadius: '8px' }} />
             ) : (
               <div style={{ padding: '40px', color: 'var(--color-text-muted)' }}>
                 <File size={48} style={{ margin: '0 auto 16px', display: 'block' }} />
