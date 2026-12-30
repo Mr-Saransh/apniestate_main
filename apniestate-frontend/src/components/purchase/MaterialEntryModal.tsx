@@ -5,8 +5,11 @@ import {
   type PurchaseSummaryResponse,
   type VendorSummary,
   type MaterialCatalogEntry,
+  type ReceivedSummary,
 } from '@/api/purchase';
 import { apiClient } from '@/api/client';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 import { COMMON_MATERIAL_SUGGESTIONS } from '@/data/sorCatalog';
 import ChallanCameraUpload from '@/components/shared/ChallanCameraUpload';
 
@@ -27,6 +30,7 @@ interface MaterialEntryModalProps {
   projectId: string;
   data: PurchaseSummaryResponse | null;
   initialVendorId?: string | null;
+  editingEntry?: ReceivedSummary | null;
 }
 
 const STANDARD_UNITS = [
@@ -72,7 +76,10 @@ export default function MaterialEntryModal({
   projectId,
   data,
   initialVendorId,
+  editingEntry,
 }: MaterialEntryModalProps) {
+  const { user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
   const vendors: VendorSummary[] = data?.vendors || [];
   const catalog: MaterialCatalogEntry[] = data?.materials_catalog || [];
 
@@ -115,6 +122,54 @@ export default function MaterialEntryModal({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
+    setBillFile(null);
+    setNewVendorName('');
+    setNewVendorPhone('');
+    setNewVendorCategory('Suppliers');
+
+    if (editingEntry) {
+      const mappedRows: MaterialRow[] =
+        editingEntry.fullItems && editingEntry.fullItems.length > 0
+          ? editingEntry.fullItems.map((it) => {
+              const q = Number(it.qty) || 0;
+              const p = Number(it.price) || 0;
+              const t = Number(it.total) || 0;
+              const isLumpsum = it.unit === 'lumpsum' && q === 1;
+              return {
+                materialName: it.name,
+                quantity: isLumpsum ? '' : q > 0 ? String(q) : '',
+                unit: it.unit || 'bags',
+                rate: p > 0 && !isLumpsum ? String(p) : '',
+                total: t > 0 ? String(t) : '',
+                entryMode: p > 0 && !isLumpsum ? 'auto' : 'total',
+              };
+            })
+          : [EMPTY_ROW()];
+      setRows(mappedRows);
+
+      const mode = (editingEntry.paymentMode as 'PAID' | 'PARTIAL' | 'CREDIT') || 'PAID';
+      setPaymentMode(['PAID', 'PARTIAL', 'CREDIT'].includes(mode) ? mode : 'PAID');
+      setPaidAmount(mode === 'PARTIAL' && editingEntry.paidAmount ? String(editingEntry.paidAmount) : '');
+      const meth = (editingEntry.paymentMethod as any) || 'UPI';
+      setPaymentMethod(['UPI', 'BANK_TRANSFER', 'CASH', 'CHEQUE'].includes(meth) ? meth : 'UPI');
+      setDueDate('');
+      setChallanNumber(editingEntry.challanNumber || '');
+      setDeliveryDate(editingEntry.deliveryDateRaw || getLocalTodayDate());
+      setDeliverySpeed((editingEntry.deliverySpeed as any) || 'ON_TIME');
+      setQuality((editingEntry.quality as any) || 'GOOD');
+      setRemarks(
+        (editingEntry.remarks || '').replace(/\[(Time|Speed|Challan):[^\]]+\]/g, '').trim()
+      );
+      if (editingEntry.vendorId && vendors.some((v) => v.id === editingEntry.vendorId)) {
+        setVendorMode('existing');
+        setVendorId(editingEntry.vendorId);
+      } else {
+        setVendorMode('existing');
+        setVendorId('');
+      }
+      return;
+    }
+
     setRows([EMPTY_ROW()]);
     setPaymentMode('PAID');
     setPaidAmount('');
@@ -125,10 +180,6 @@ export default function MaterialEntryModal({
     setDeliverySpeed('ON_TIME');
     setQuality('GOOD');
     setRemarks('');
-    setBillFile(null);
-    setNewVendorName('');
-    setNewVendorPhone('');
-    setNewVendorCategory('Suppliers');
 
     if (initialVendorId && vendors.some((v) => v.id === initialVendorId)) {
       setVendorMode('existing');
@@ -140,7 +191,7 @@ export default function MaterialEntryModal({
       setVendorMode('existing');
       setVendorId('');
     }
-  }, [isOpen, initialVendorId, vendors.length]);
+  }, [isOpen, initialVendorId, vendors.length, editingEntry]);
 
   if (!isOpen) return null;
 
@@ -254,7 +305,8 @@ export default function MaterialEntryModal({
       }
 
       const now = new Date();
-      await purchaseApi.performAction('DIRECT_MATERIAL_ENTRY', {
+      const actionPayload = {
+        ...(editingEntry ? { grnId: editingEntry.id } : {}),
         projectId,
         vendorId: vendorMode === 'existing' && vendorId ? vendorId : undefined,
         quickVendor:
@@ -266,10 +318,10 @@ export default function MaterialEntryModal({
               }
             : undefined,
         items: validRows.map((r) => {
-          const hasTotal = r.total.trim() !== '' && !isNaN(Number(r.total));
+          const hasTotal = canSeeFinance && r.total.trim() !== '' && !isNaN(Number(r.total));
           const parsedTotal = hasTotal ? Math.max(0, Number(r.total) || 0) : undefined;
           const parsedQty = Number(r.quantity) || 0;
-          const parsedRate = Number(r.rate) || 0;
+          const parsedRate = canSeeFinance ? Number(r.rate) || 0 : 0;
           return {
             materialName: r.materialName.trim(),
             quantity: parsedQty > 0 ? parsedQty : undefined,
@@ -279,10 +331,10 @@ export default function MaterialEntryModal({
             rejectedQty: Number(r.rejectedQty) || 0,
           };
         }),
-        paymentMode,
-        paidAmount: paymentMode === 'PARTIAL' ? Number(paidAmount) : undefined,
+        paymentMode: canSeeFinance ? paymentMode : 'CREDIT',
+        paidAmount: canSeeFinance && paymentMode === 'PARTIAL' ? Number(paidAmount) : undefined,
         paymentMethod,
-        dueDate: dueDate || undefined,
+        dueDate: canSeeFinance && dueDate ? dueDate : undefined,
         challanNumber: challanNumber.trim() || undefined,
         deliveryDate,
         deliveryTime: now.toTimeString().slice(0, 5),
@@ -290,8 +342,13 @@ export default function MaterialEntryModal({
         deliverySpeed,
         quality,
         remarks: remarks.trim() || undefined,
-        billUrl,
-      });
+        ...(billUrl ? { billUrl } : {}),
+      };
+
+      await purchaseApi.performAction(
+        editingEntry ? 'UPDATE_MATERIAL_ENTRY' : 'DIRECT_MATERIAL_ENTRY',
+        actionPayload
+      );
 
       onSuccess();
       onClose();
@@ -307,7 +364,7 @@ export default function MaterialEntryModal({
       <div className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
           <h2 className="text-base sm:text-lg font-bold text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
-            Add Material Entry
+            {editingEntry ? 'Edit Material Entry' : 'Add Material Entry'}
           </h2>
           <button
             type="button"
@@ -454,7 +511,7 @@ export default function MaterialEntryModal({
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#2648E7]"
                     />
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-center">
+                    <div className={`grid grid-cols-2 ${canSeeFinance ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-2 items-center`}>
                       <div>
                         <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Qty</label>
                         <input
@@ -479,30 +536,34 @@ export default function MaterialEntryModal({
                           ))}
                         </select>
                       </div>
-                      <div>
-                        <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Rate (₹)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          placeholder={derivedRateHint}
-                          value={row.rate}
-                          onChange={(e) => handleRowChange(idx, 'rate', e.target.value)}
-                          className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Total Amount (₹)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          placeholder="0"
-                          value={row.total}
-                          onChange={(e) => handleRowChange(idx, 'total', e.target.value)}
-                          className="w-full px-2.5 py-2 bg-white border border-blue-200 rounded-xl text-xs font-extrabold text-[#2648E7] focus:outline-none focus:border-[#2648E7]"
-                        />
-                      </div>
+                      {canSeeFinance && (
+                        <>
+                          <div>
+                            <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Rate (₹)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              placeholder={derivedRateHint}
+                              value={row.rate}
+                              onChange={(e) => handleRowChange(idx, 'rate', e.target.value)}
+                              className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Total Amount (₹)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              placeholder="0"
+                              value={row.total}
+                              onChange={(e) => handleRowChange(idx, 'total', e.target.value)}
+                              className="w-full px-2.5 py-2 bg-white border border-blue-200 rounded-xl text-xs font-extrabold text-[#2648E7] focus:outline-none focus:border-[#2648E7]"
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     {quality === 'PARTIAL' && qtyNum > 0 && (
@@ -526,7 +587,8 @@ export default function MaterialEntryModal({
             </div>
           </div>
 
-          {/* 3. Payment & Budget Sync */}
+          {/* 3. Payment & Budget Sync (finance-privileged only) */}
+          {canSeeFinance && (
           <div className="p-3.5 rounded-2xl border border-blue-200/80 bg-blue-50/40 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -638,6 +700,7 @@ export default function MaterialEntryModal({
               )}
             </div>
           </div>
+          )}
 
           {/* 4. Challan & Date (Optional) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

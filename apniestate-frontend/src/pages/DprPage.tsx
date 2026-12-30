@@ -16,10 +16,13 @@ import {
   Calendar,
   Package,
   Users,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { dprApi, type DPR, type CombinedDprReport } from '@/api/dpr';
 import { apiClient } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
+import { isAdminRole } from '@/utils/rbac';
 import { useProject } from '@/context/ProjectContext';
 import SmartDprModal from '@/components/dpr/SmartDprModal';
 import { Card, Badge, Button } from '@/components/shared/FigmaComponents';
@@ -60,6 +63,7 @@ export default function DprPage() {
   const initialTab = searchParams.get('tab') === 'report' ? 'report' : 'list';
   const [activeTab, setActiveTab] = useState<'list' | 'report'>(initialTab);
 
+  const isAdmin = isAdminRole(user);
   const isReviewer = ['BUILDER', 'ADMIN', 'PROJECT_MANAGER'].includes(user?.role || '');
 
   // Strictly scope sites to the currently selected project from the topbar
@@ -92,6 +96,26 @@ export default function DprPage() {
   // Modals & Lightbox
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedDpr, setSelectedDpr] = useState<DPR | null>(null);
+  const [editingDpr, setEditingDpr] = useState<DPR | null>(null);
+  const [editDprForm, setEditDprForm] = useState<{
+    date: string;
+    summary: string;
+    tomorrow_plan: string;
+    completion_percentage: string;
+    work_completed_area: string;
+    weather: string;
+    status: 'DRAFT' | 'SUBMITTED' | 'APPROVED';
+  }>({
+    date: '',
+    summary: '',
+    tomorrow_plan: '',
+    completion_percentage: '',
+    work_completed_area: '',
+    weather: '',
+    status: 'SUBMITTED',
+  });
+  const [savingDprEdit, setSavingDprEdit] = useState(false);
+  const [deletingDprId, setDeletingDprId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ photos: LightboxPhoto[]; index: number } | null>(null);
 
   // Combined Report State
@@ -234,6 +258,68 @@ export default function DprPage() {
       await loadDprs();
     } catch (error: any) {
       alert(error.message || 'Failed to update DPR status');
+    }
+  };
+
+  const openAdminEditDpr = (dpr: DPR) => {
+    setEditingDpr(dpr);
+    setEditDprForm({
+      date: dpr.report_date ? new Date(dpr.report_date).toISOString().slice(0, 10) : '',
+      summary: dpr.summary || dpr.work_completed || '',
+      tomorrow_plan: dpr.tomorrow_plan || '',
+      completion_percentage:
+        dpr.completion_percentage !== null && dpr.completion_percentage !== undefined
+          ? String(dpr.completion_percentage)
+          : '',
+      work_completed_area:
+        dpr.work_completed_area !== null && dpr.work_completed_area !== undefined
+          ? String(dpr.work_completed_area)
+          : '',
+      weather: dpr.weather || '',
+      status: dpr.status || 'SUBMITTED',
+    });
+  };
+
+  const handleSaveAdminDpr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDpr || !editDprForm.summary.trim()) return;
+    setSavingDprEdit(true);
+    try {
+      const res = await dprApi.update(editingDpr.id, {
+        date: editDprForm.date || undefined,
+        summary: editDprForm.summary.trim(),
+        tomorrow_plan: editDprForm.tomorrow_plan.trim() || null,
+        completion_percentage:
+          editDprForm.completion_percentage !== '' ? Number(editDprForm.completion_percentage) : null,
+        work_completed_area:
+          editDprForm.work_completed_area !== '' ? Number(editDprForm.work_completed_area) : null,
+        weather: editDprForm.weather.trim() || null,
+        status: editDprForm.status,
+      });
+      if (res.data && selectedDpr?.id === editingDpr.id) {
+        setSelectedDpr({ ...selectedDpr, ...res.data });
+      }
+      setEditingDpr(null);
+      await loadDprs();
+    } catch (error: any) {
+      alert(error.message || 'Failed to save DPR changes');
+    } finally {
+      setSavingDprEdit(false);
+    }
+  };
+
+  const handleDeleteDpr = async (dpr: DPR) => {
+    if (!isAdmin) return;
+    if (!window.confirm(`Delete DPR from ${formatShortDate(dpr.report_date)}?`)) return;
+    setDeletingDprId(dpr.id);
+    try {
+      await dprApi.delete(dpr.id);
+      if (selectedDpr?.id === dpr.id) setSelectedDpr(null);
+      await loadDprs();
+    } catch (error: any) {
+      alert(error.message || 'Failed to delete DPR');
+    } finally {
+      setDeletingDprId(null);
     }
   };
 
@@ -1021,6 +1107,27 @@ export default function DprPage() {
                     Approve
                   </Button>
                 )}
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openAdminEditDpr(selectedDpr)}
+                      title="Admin Edit DPR"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700"
+                    >
+                      <Pencil size={13} /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteDpr(selectedDpr)}
+                      disabled={deletingDprId === selectedDpr.id}
+                      title="Admin Delete DPR"
+                      className="inline-flex items-center justify-center p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 disabled:opacity-50"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedDpr(null)}
@@ -1137,10 +1244,139 @@ export default function DprPage() {
                   entityType="DPR"
                   entityId={selectedDpr.id}
                   category="Progress Photo"
-                  readOnly={selectedDpr.status === 'APPROVED'}
+                  readOnly={selectedDpr.status === 'APPROVED' && !isAdmin}
                 />
               </div>
             </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ADMIN EDIT DPR MODAL */}
+      {editingDpr && isAdmin && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
+          <Card className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border-0 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Edit DPR Record</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {editingDpr.site?.name || 'Site'} · Correct entry mistakes
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingDpr(null)}
+                className="p-1.5 hover:bg-slate-200 rounded-full text-slate-500"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAdminDpr} className="p-5 space-y-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Report Date</label>
+                  <input
+                    type="date"
+                    value={editDprForm.date}
+                    onChange={(e) => setEditDprForm((p) => ({ ...p, date: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Status</label>
+                  <select
+                    value={editDprForm.status}
+                    onChange={(e) =>
+                      setEditDprForm((p) => ({
+                        ...p,
+                        status: e.target.value as 'DRAFT' | 'SUBMITTED' | 'APPROVED',
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  >
+                    <option value="DRAFT">DRAFT</option>
+                    <option value="SUBMITTED">SUBMITTED</option>
+                    <option value="APPROVED">APPROVED</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Work Summary *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={editDprForm.summary}
+                  onChange={(e) => setEditDprForm((p) => ({ ...p, summary: e.target.value }))}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Tomorrow’s Plan</label>
+                <textarea
+                  rows={2}
+                  value={editDprForm.tomorrow_plan}
+                  onChange={(e) => setEditDprForm((p) => ({ ...p, tomorrow_plan: e.target.value }))}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Progress (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={editDprForm.completion_percentage}
+                    onChange={(e) =>
+                      setEditDprForm((p) => ({ ...p, completion_percentage: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Area Completed</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={editDprForm.work_completed_area}
+                    onChange={(e) =>
+                      setEditDprForm((p) => ({ ...p, work_completed_area: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Weather</label>
+                  <input
+                    type="text"
+                    value={editDprForm.weather}
+                    onChange={(e) => setEditDprForm((p) => ({ ...p, weather: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingDpr(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDprEdit}
+                  className="px-4 py-2 rounded-xl bg-[#2648E7] hover:bg-[#1e3ac7] text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {savingDprEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
           </Card>
         </div>
       )}

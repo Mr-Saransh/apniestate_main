@@ -26,7 +26,7 @@ export default function AppLayout() {
 
     if (user) {
       if (user.role === 'SUB_CONTRACTOR') {
-        if (!currentPath.startsWith('/subcontractor') && !['/profile', '/notifications'].includes(currentPath)) {
+        if (!currentPath.startsWith('/subcontractor') && !['/profile', '/notifications', '/employee-reports'].includes(currentPath)) {
           navigate('/subcontractor/dashboard', { replace: true });
         }
         return;
@@ -65,11 +65,11 @@ export default function AppLayout() {
         }
       }
 
-      // If user is dedicated HR, lock strictly to HRM workspace (and personal profile/notifications)
+      // If user is dedicated HR, lock strictly to HRM workspace (and personal profile/notifications/reports)
       if (isHrOnly) {
         const searchTab = new URLSearchParams(location.search).get('tab') || '';
         const isHrmSub = currentPath === '/crm' && (searchTab === 'hrm' || searchTab.startsWith('hrm-'));
-        const isAccountPage = ['/profile', '/notifications'].includes(currentPath);
+        const isAccountPage = ['/profile', '/notifications', '/employee-reports'].includes(currentPath);
         if (!isHrmSub && !isAccountPage) {
           navigate('/crm?tab=hrm', { replace: true });
         }
@@ -77,14 +77,14 @@ export default function AppLayout() {
       }
 
       // If user is pure CRM, keep them in CRM workspace
-      if (isCrmOnly && !currentPath.startsWith('/crm') && !['/profile', '/notifications', '/settings'].includes(currentPath)) {
+      if (isCrmOnly && !currentPath.startsWith('/crm') && !['/profile', '/notifications', '/settings', '/employee-reports'].includes(currentPath)) {
         navigate('/crm', { replace: true });
         return;
       }
 
       // 3. Normal workspace redirect for ERP users if everything is good
       if (!isCrmOnly && !projectLoading && projects.length === 0 && !allowedPaths.includes(currentPath) && !currentPath.startsWith('/crm')) {
-        if (user?.role === 'BUILDER') {
+        if (user?.role === 'BUILDER' || user?.role === 'ADMIN') {
           navigate('/projects?create=true');
         } else {
           navigate('/projects');
@@ -110,10 +110,10 @@ export default function AppLayout() {
 
   const { mode, isCrmOnly: crmOnlyFromContext } = useAppMode();
   const isCrmRoute = location.pathname.startsWith('/crm');
-  const isAuxRoute = ['/notifications', '/profile', '/settings'].includes(location.pathname);
+  const isAuxRoute = ['/notifications', '/profile', '/settings', '/employee-reports'].includes(location.pathname);
   const isCrmActive = crmOnlyFromContext || mode === 'CRM';
   const isSubContractor = user?.role === 'SUB_CONTRACTOR';
-  const showNav = (activeProject !== null && location.pathname !== '/projects') || isCrmRoute || (isAuxRoute && isCrmActive) || isSubContractor || location.pathname.startsWith('/sub-contractors');
+  const showNav = (activeProject !== null && location.pathname !== '/projects') || isCrmRoute || isAuxRoute || isSubContractor || location.pathname.startsWith('/sub-contractors');
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-background">

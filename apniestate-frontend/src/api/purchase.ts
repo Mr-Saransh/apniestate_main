@@ -102,13 +102,16 @@ export interface ReceivedSummary {
   vendor: string;
   vendorId?: string;
   vendorPhone?: string | null;
-  amount: string;
-  totalAmount?: number;
-  paidAmount?: number;
-  remainingDue?: number;
-  paymentStatus?: 'PAID' | 'PARTIAL' | 'UNPAID' | 'CANCELLED' | 'RECORDED' | string;
+  amount: string | null;
+  totalAmount?: number | null;
+  paidAmount?: number | null;
+  remainingDue?: number | null;
+  paymentMode?: 'PAID' | 'PARTIAL' | 'CREDIT' | string;
+  paymentMethod?: 'UPI' | 'BANK_TRANSFER' | 'CASH' | 'CHEQUE' | string;
+  paymentStatus?: 'PAID' | 'PARTIAL' | 'UNPAID' | 'CANCELLED' | 'RECORDED' | 'LOGGED' | string;
   dueId?: string | null;
   received: string;
+  deliveryDateRaw?: string;
   receivedAt?: string;
   receivedTime?: string;
   deliverySpeed?: 'ON_TIME' | 'SLOW' | 'DELAYED' | string;
@@ -121,8 +124,8 @@ export interface ReceivedSummary {
     qty: number;
     acceptedQty?: number;
     unit: string;
-    price: number;
-    total: number;
+    price: number | null;
+    total: number | null;
   }[];
 }
 

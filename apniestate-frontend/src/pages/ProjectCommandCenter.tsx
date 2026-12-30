@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 import { apiClient } from '@/api/client';
 import SmartProjectHealth from '@/components/dashboard/SmartProjectHealth';
 import QuickQuotationEstimator from '@/components/dashboard/QuickQuotationEstimator';
@@ -89,6 +91,8 @@ function fmt(n: number | null | undefined) {
 
 export default function ProjectCommandCenter() {
   const { activeProject, activeProjectId, loading: projectLoading } = useProject();
+  const { user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
   const navigate = useNavigate();
   const [data, setData] = useState<ProjectSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -169,17 +173,25 @@ export default function ProjectCommandCenter() {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-blue-200 font-semibold uppercase tracking-wider">Progress</span>
-              <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-bold">
-                Budget: {budgetUtilizationPct}% used
-              </span>
+              {canSeeFinance ? (
+                <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-bold">
+                  Budget: {budgetUtilizationPct}% used
+                </span>
+              ) : (
+                <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-bold">
+                  {project?.activeSitesCount ?? project?.sitesCount ?? 0} Active Sites
+                </span>
+              )}
             </div>
             <div className="flex items-baseline gap-2 mt-0.5">
               <span className="text-3xl font-extrabold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
                 {project?.progress_percentage || 0}%
               </span>
-              <span className="text-xs text-blue-200">
-                {fmt(project?.actual_cost)} / {fmt(project?.budget)}
-              </span>
+              {canSeeFinance && (
+                <span className="text-xs text-blue-200">
+                  {fmt(project?.actual_cost)} / {fmt(project?.budget)}
+                </span>
+              )}
             </div>
           </div>
 
@@ -216,14 +228,23 @@ export default function ProjectCommandCenter() {
             shortcut: "Labour",
             link: "/operations?tab=labour",
           },
-          {
-            icon: <IndianRupee size={18} className="text-red-500" />,
-            val: fmt(summary?.todayExpense),
-            label: "Today's Spend",
-            bg: "bg-red-50",
-            shortcut: "Finance",
-            link: "/finance",
-          },
+          canSeeFinance
+            ? {
+                icon: <IndianRupee size={18} className="text-red-500" />,
+                val: fmt(summary?.todayExpense),
+                label: "Today's Spend",
+                bg: "bg-red-50",
+                shortcut: "Finance",
+                link: "/finance",
+              }
+            : {
+                icon: <Package size={18} className="text-blue-600" />,
+                val: `${summary?.materialsReceivedToday || 0}`,
+                label: "Materials Today",
+                bg: "bg-blue-50",
+                shortcut: "Materials",
+                link: "/purchase?tab=materials",
+              },
           {
             icon: <Package size={18} className={(intel?.lowStockCount || 0) > 0 ? "text-amber-600" : "text-emerald-600"} />,
             val: `${intel?.lowStockCount || 0}`,
@@ -253,69 +274,74 @@ export default function ProjectCommandCenter() {
         ))}
       </div>
 
-      {/* Practical Project Intelligence: Info + Shortcut Cards */}
+      {/* Practical Project Intelligence & Alerts */}
+      {(canSeeFinance || (Number(intel?.lowStockCount) > 0) || (Number(intel?.overdueMilestoneCount) > 0)) && (
       <div>
-        <div className="flex items-center justify-between mb-2.5">
-          <SectionLabel className="mb-0">Budget & Cost Exposure</SectionLabel>
-          <button
-            onClick={() => navigate('/project-intelligence?tab=intelligence')}
-            className="text-xs font-semibold text-[#2648E7] hover:text-[#1e3bbd] hover:underline flex items-center gap-1 transition-colors"
-          >
-            <span>Full Analysis</span>
-            <ChevronRight size={13} />
-          </button>
-        </div>
+        {canSeeFinance && (
+          <>
+            <div className="flex items-center justify-between mb-2.5">
+              <SectionLabel className="mb-0">Budget & Cost Exposure</SectionLabel>
+              <button
+                onClick={() => navigate('/project-intelligence?tab=intelligence')}
+                className="text-xs font-semibold text-[#2648E7] hover:text-[#1e3bbd] hover:underline flex items-center gap-1 transition-colors"
+              >
+                <span>Full Analysis</span>
+                <ChevronRight size={13} />
+              </button>
+            </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <Card
-            onClick={() => navigate('/finance?tab=budgets')}
-            className="p-3.5 flex flex-col justify-between group"
-          >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Remaining</span>
-              <span className="size-5 rounded-md bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-[10px]">₹</span>
-            </div>
-            <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(remainingBudget)}</p>
-            <div className="flex items-center justify-between mt-0.5">
-              <p className="text-[10px] text-muted-foreground">Budget Balance</p>
-              <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Budgets →</span>
-            </div>
-          </Card>
+            <div className="grid grid-cols-3 gap-3">
+              <Card
+                onClick={() => navigate('/finance?tab=budgets')}
+                className="p-3.5 flex flex-col justify-between group"
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Remaining</span>
+                  <span className="size-5 rounded-md bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-[10px]">₹</span>
+                </div>
+                <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(remainingBudget)}</p>
+                <div className="flex items-center justify-between mt-0.5">
+                  <p className="text-[10px] text-muted-foreground">Budget Balance</p>
+                  <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Budgets →</span>
+                </div>
+              </Card>
 
-          <Card
-            onClick={() => navigate('/operations?tab=labour')}
-            className="p-3.5 flex flex-col justify-between group"
-          >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Labour Cost</span>
-              <span className="size-5 rounded-md bg-purple-50 text-purple-600 flex items-center justify-center">
-                <Users size={10} />
-              </span>
-            </div>
-            <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(todayLabourCost)}</p>
-            <div className="flex items-center justify-between mt-0.5">
-              <p className="text-[10px] text-muted-foreground">Today's Wages</p>
-              <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Labour →</span>
-            </div>
-          </Card>
+              <Card
+                onClick={() => navigate('/operations?tab=labour')}
+                className="p-3.5 flex flex-col justify-between group"
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Labour Cost</span>
+                  <span className="size-5 rounded-md bg-purple-50 text-purple-600 flex items-center justify-center">
+                    <Users size={10} />
+                  </span>
+                </div>
+                <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(todayLabourCost)}</p>
+                <div className="flex items-center justify-between mt-0.5">
+                  <p className="text-[10px] text-muted-foreground">Today's Wages</p>
+                  <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Labour →</span>
+                </div>
+              </Card>
 
-          <Card
-            onClick={() => navigate('/finance?tab=invoices')}
-            className="p-3.5 flex flex-col justify-between group"
-          >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Payments Due</span>
-              <span className="size-5 rounded-md bg-red-50 text-red-600 flex items-center justify-center">
-                <IndianRupee size={10} />
-              </span>
+              <Card
+                onClick={() => navigate('/finance?tab=invoices')}
+                className="p-3.5 flex flex-col justify-between group"
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Payments Due</span>
+                  <span className="size-5 rounded-md bg-red-50 text-red-600 flex items-center justify-center">
+                    <IndianRupee size={10} />
+                  </span>
+                </div>
+                <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(paymentExposure)}</p>
+                <div className="flex items-center justify-between mt-0.5">
+                  <p className="text-[10px] text-muted-foreground truncate">{intel?.pendingPaymentCount || summary?.pendingVendorPayments || 0} Bills</p>
+                  <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Invoices →</span>
+                </div>
+              </Card>
             </div>
-            <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(paymentExposure)}</p>
-            <div className="flex items-center justify-between mt-0.5">
-              <p className="text-[10px] text-muted-foreground truncate">{intel?.pendingPaymentCount || summary?.pendingVendorPayments || 0} Bills</p>
-              <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Invoices →</span>
-            </div>
-          </Card>
-        </div>
+          </>
+        )}
 
         {/* Real Warnings: Low stock / Milestone Delay */}
         {((Number(intel?.lowStockCount) > 0) || (Number(intel?.overdueMilestoneCount) > 0)) ? (
@@ -364,9 +390,10 @@ export default function ProjectCommandCenter() {
           </div>
         ) : null}
       </div>
+      )}
 
       {/* Smart Cross-Functional Project Health Index */}
-      <SmartProjectHealth data={data} initiallyExpanded={false} />
+      <SmartProjectHealth data={data} initiallyExpanded={false} hideFinance={!canSeeFinance} />
 
       {/* Needs Attention (Streamlined Action Shortcuts) */}
       <div>
@@ -376,7 +403,9 @@ export default function ProjectCommandCenter() {
             (intel?.lowStockCount || 0) > 0
               ? { color: "#f59e0b", icon: <AlertTriangle size={16} className="text-amber-500" />, title: `${intel?.lowStockCount} Low Stock Alert${intel?.lowStockCount === 1 ? '' : 's'}`, action: "Materials", link: "/purchase?tab=materials" }
               : { color: "#2648E7", icon: <BookOpen size={16} className="text-[#2648E7]" />, title: progress?.recentDpr ? "View Daily Progress" : "Daily DPR Pending", action: "DPR", link: "/dpr" },
-            { color: "#ef4444", icon: <IndianRupee size={16} className="text-red-500" />, title: `${summary?.pendingVendorPayments || 0} Vendor Payments Due`, action: "Pay", link: "/finance?tab=invoices" },
+            canSeeFinance
+              ? { color: "#ef4444", icon: <IndianRupee size={16} className="text-red-500" />, title: `${summary?.pendingVendorPayments || 0} Vendor Payments Due`, action: "Pay", link: "/finance?tab=invoices" }
+              : { color: "#ef4444", icon: <AlertTriangle size={16} className="text-red-500" />, title: "Report Issue / Mistake to Builder", action: "Report", link: "/employee-reports" },
             { color: "#6366f1", icon: <Users size={16} className="text-indigo-500" />, title: "Attendance Pending", action: "Log", link: "/operations?tab=labour" },
           ].map((a) => (
             <button
@@ -401,14 +430,24 @@ export default function ProjectCommandCenter() {
       <div data-tour="erp-quick-actions">
         <SectionLabel>Quick Actions</SectionLabel>
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-          {[
-            { icon: <IndianRupee size={18} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
-            { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
-            { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
-            { icon: <BookOpen size={18} />, label: "Daily DPRs", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/dpr" },
-            { icon: <FileText size={18} />, label: "Quotations", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=quotations" },
-            { icon: <Wallet size={18} />, label: "Finance", bg: "bg-rose-50", textClass: "text-rose-700", link: "/finance" },
-          ].map(({ icon, label, style, bg, textClass, link }) => (
+          {(canSeeFinance
+            ? [
+                { icon: <IndianRupee size={18} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
+                { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
+                { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
+                { icon: <BookOpen size={18} />, label: "Daily DPRs", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/dpr" },
+                { icon: <FileText size={18} />, label: "Quotations", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=quotations" },
+                { icon: <Wallet size={18} />, label: "Finance", bg: "bg-rose-50", textClass: "text-rose-700", link: "/finance" },
+              ]
+            : [
+                { icon: <BookOpen size={18} />, label: "Daily DPRs", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/dpr" },
+                { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
+                { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
+                { icon: <Calendar size={18} />, label: "Schedule", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/progress?tab=timeline" },
+                { icon: <IndianRupee size={18} />, label: "Daily Expense", bg: "bg-blue-50", textClass: "text-blue-700", link: "/finance?tab=expenses" },
+                { icon: <AlertTriangle size={18} />, label: "Report Builder", bg: "bg-rose-50", textClass: "text-rose-700", link: "/employee-reports" },
+              ]
+          ).map(({ icon, label, style, bg, textClass, link }) => (
             <button
               key={label}
               onClick={() => navigate(link)}

@@ -762,6 +762,13 @@ export async function updateDpr(id: string, data: UpdateDprInput, companyId?: st
     // 3. Update the DailyReport fields
     const updateData: any = { ...data };
     delete updateData.consumptions;
+    delete updateData.date;
+    if (data.date) {
+      const parsedReportDate = new Date(String(data.date).slice(0, 10));
+      if (!isNaN(parsedReportDate.getTime())) {
+        updateData.report_date = parsedReportDate;
+      }
+    }
     if (data.start_time) updateData.start_time = new Date(data.start_time);
     if (data.end_time) updateData.end_time = new Date(data.end_time);
 

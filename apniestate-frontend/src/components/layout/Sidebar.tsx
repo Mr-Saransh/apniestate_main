@@ -12,8 +12,9 @@ import {
   Truck, BookOpen, FolderOpen, FileBarChart, Bell, Settings, X,
   LogOut, UserCheck, GitCommit, Clock, IndianRupee, Calendar,
   Sparkles, Layers, Lock, Shield, Handshake, Briefcase, Receipt, ListTodo,
-  ChevronDown, ChevronRight
+  ChevronDown, ChevronRight, MessageSquareWarning
 } from "lucide-react";
+import { canViewCriticalFinance } from '@/utils/rbac';
 import { useTranslation } from 'react-i18next';
 import { type CompanyEntitlements } from '@/api/subscription';
 import { apiClient } from '@/api/client';
@@ -39,6 +40,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
   const [entitlements, setEntitlements] = React.useState<CompanyEntitlements | null>(null);
 
   const [unreadCount, setUnreadCount] = React.useState(0);
+  const [openReportCount, setOpenReportCount] = React.useState(0);
 
   React.useEffect(() => {
     apiClient.get<CompanyEntitlements>('/subscription/entitlements', { ttl: 60000 })
@@ -58,6 +60,14 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
         }
       })
       .catch(() => {});
+
+    apiClient.get<any>('/employee-reports', { ttl: 45000 })
+      .then(res => {
+        if (res.data?.open_count !== undefined) {
+          setOpenReportCount(res.data.open_count);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const isHrmPath = location.pathname === '/crm' && (location.search.includes('tab=hrm') || location.search.includes('tab=hrm-'));
@@ -74,6 +84,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
   const crmRole = getUserCrmRole(user);
   const companyRoles = user?.company_roles || [role];
   const isBuilder = role === 'BUILDER' || role === 'ADMIN' || crmRole === 'BUILDER';
+  const canSeeFinance = canViewCriticalFinance(user);
   const isHrOnly = isHrOnlyUser(user);
   const hasErp = companyRoles.some(r => ['BUILDER', 'ADMIN', 'SITE_SUPERVISOR', 'ACCOUNTANT', 'INVENTORY_MANAGER', 'PROJECT_MANAGER', 'WORKER'].includes(r));
   const hasCrm = Boolean(crmRole) || companyRoles.some(r => ['CRM_MANAGER', 'TELECALLER', 'SALES_EXECUTIVE'].includes(r));
@@ -92,7 +103,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
       label: "Daily Work", hideOnMobile: true, items: [
         { id: "/sub-contractors", label: "Sub Contractors", icon: Briefcase },
         { id: "/purchase", label: t('sidebar.procurement', 'Procurement'), icon: ShoppingCart },
-        { id: "/finance", label: t('sidebar.finance', 'Finance'), icon: Wallet },
+        { id: "/finance", label: canSeeFinance ? t('sidebar.finance', 'Finance') : 'Daily Expenses', icon: Wallet },
         { id: "/operations", label: t('sidebar.operations', 'Operations'), icon: Users },
         { id: "/progress", label: t('sidebar.progress', 'Progress'), icon: BarChart2 },
         { id: "/project-intelligence", label: "Intelligence", icon: Sparkles },
@@ -108,6 +119,12 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
     },
     {
       label: "Account", items: [
+        {
+          id: "/employee-reports",
+          label: isBuilder ? "Employee Reports" : "Report to Builder",
+          icon: MessageSquareWarning,
+          badge: isBuilder && openReportCount > 0 ? openReportCount : undefined,
+        },
         { id: "/notifications", label: "Notifications", icon: Bell, badge: unreadCount > 0 ? unreadCount : undefined },
         { id: "/settings", label: "Settings", icon: Settings },
       ]
@@ -127,6 +144,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
     },
     {
       label: "Account", items: [
+        { id: "/employee-reports", label: "Report to Builder", icon: MessageSquareWarning },
         { id: "/profile", label: "Profile", icon: UserCheck },
         { id: "/notifications", label: "Notifications", icon: Bell, badge: unreadCount > 0 ? unreadCount : undefined },
       ]
@@ -151,6 +169,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
     },
     {
       label: "Account", items: [
+        { id: "/employee-reports", label: "Report to Builder", icon: MessageSquareWarning },
         { id: "/profile", label: "Profile", icon: UserCheck },
         { id: "/notifications", label: "Notifications", icon: Bell, badge: unreadCount > 0 ? unreadCount : undefined },
       ]
@@ -176,6 +195,12 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
     },
     {
       label: "Account", items: [
+        {
+          id: "/employee-reports",
+          label: "Employee Reports",
+          icon: MessageSquareWarning,
+          badge: openReportCount > 0 ? openReportCount : undefined,
+        },
         { id: "/notifications", label: "Notifications", icon: Bell, badge: unreadCount > 0 ? unreadCount : undefined },
       ]
     }
@@ -192,6 +217,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
     },
     {
       label: "Account", items: [
+        { id: "/employee-reports", label: "Report to Builder", icon: MessageSquareWarning },
         { id: "/profile", label: "Profile", icon: UserCheck },
         { id: "/notifications", label: "Notifications", icon: Bell, badge: unreadCount > 0 ? unreadCount : undefined },
       ]
@@ -213,6 +239,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
         { id: "/subcontractor/dashboard", label: "Dashboard", icon: LayoutDashboard },
         { id: "/subcontractor/expenses", label: "Expenses", icon: Receipt },
         { id: "/subcontractor/tasks", label: "Tasks", icon: ListTodo },
+        { id: "/employee-reports", label: "Report to Builder", icon: MessageSquareWarning },
       ]
     }
   ];
@@ -232,14 +259,17 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
         let items = group.items;
         if (mode === 'ERP') {
           if (role === 'ACCOUNTANT') {
-            const allowed = ['/dashboard', '/finance', '/purchase', '/operations', '/reports', '/boq', '/purchase-orders', '/inventory', '/vendors', '/documents', '/notifications', '/settings'];
+            const allowed = ['/dashboard', '/finance', '/purchase', '/operations', '/reports', '/boq', '/purchase-orders', '/inventory', '/vendors', '/documents', '/employee-reports', '/notifications', '/settings'];
             items = items.filter(item => allowed.includes(item.id));
           } else if (role === 'PROJECT_MANAGER') {
-            const allowed = ['/dashboard', '/projects', '/progress', '/purchase', '/finance', '/operations', '/boq', '/material-requests', '/purchase-orders', '/inventory', '/vendors', '/dpr', '/documents', '/reports', '/milestone-report', '/notifications', '/settings'];
+            const allowed = ['/dashboard', '/projects', '/progress', '/purchase', '/finance', '/operations', '/boq', '/material-requests', '/purchase-orders', '/inventory', '/vendors', '/dpr', '/documents', '/reports', '/milestone-report', '/employee-reports', '/notifications', '/settings'];
+            items = items.filter(item => allowed.includes(item.id));
+          } else if (role === 'INVENTORY_MANAGER') {
+            const allowed = ['/dashboard', '/projects', '/purchase', '/documents', '/employee-reports', '/notifications', '/settings'];
             items = items.filter(item => allowed.includes(item.id));
           }
-          if (role !== 'BUILDER') {
-            items = items.filter(item => item.id !== '/users');
+          if (role !== 'BUILDER' && role !== 'ADMIN') {
+            items = items.filter(item => item.id !== '/users' && item.id !== '/sub-contractors');
           }
         }
         return { ...group, items };

@@ -3,6 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { projectsApi, type Project } from '@/api/projects';
 import { subscriptionApi, type CompanyEntitlements } from '@/api/subscription';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 import {
   Plus,
   MapPin,
@@ -63,6 +65,12 @@ export default function ProjectsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { setActiveProjectId, refreshProjects } = useProject();
+  const { user, hasPermission } = useAuth();
+  const isProjectAdmin = user?.role === 'ADMIN' || user?.role === 'BUILDER';
+  const canCreateProjects = isProjectAdmin && hasPermission('projects.create');
+  const canEditProjects = isProjectAdmin && hasPermission('projects.update');
+  const canDeleteProjects = isProjectAdmin && hasPermission('projects.delete');
+  const canSeeFinance = canViewCriticalFinance(user);
   const [projects, setProjects] = useState<Project[]>([]);
   const [entitlements, setEntitlements] = useState<CompanyEntitlements | null>(null);
   const [loading, setLoading] = useState(true);
@@ -120,9 +128,14 @@ export default function ProjectsPage() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('create') === 'true') {
-      setShowCreateModal(true);
+      if (canCreateProjects) {
+        setShowCreateModal(true);
+      } else {
+        setShowCreateModal(false);
+        navigate('/projects', { replace: true });
+      }
     }
-  }, [location]);
+  }, [location.search, canCreateProjects, navigate]);
 
   const resetForm = () => {
     setFormName('');
@@ -253,7 +266,7 @@ export default function ProjectsPage() {
   return (
     <div className="max-w-3xl mt-5 mx-auto space-y-8 pb-12 px-4 lg:px-0 animate-in fade-in duration-500">
       {/* Plan limit warning banner */}
-      {isLimitReached && entitlements && (
+      {canCreateProjects && isLimitReached && entitlements && (
         <div className="p-5 rounded-3xl bg-amber-500/10 border border-amber-500/30 backdrop-blur-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm animate-in slide-in-from-top-4 duration-300">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-600 flex items-center justify-center shrink-0">
@@ -297,18 +310,20 @@ export default function ProjectsPage() {
             </div>
             <p className="text-slate-500 font-medium">Manage your sites, operations, and construction progress</p>
           </div>
-          <button
-            onClick={() => {
-              resetForm();
-              setShowCreateModal(true);
-            }}
-            className="group relative flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl font-bold text-white shadow-lg shadow-[#2648E7]/30 hover:shadow-xl hover:shadow-[#2648E7]/40 hover:-translate-y-0.5 active:translate-y-0 active:shadow-md transition-all duration-300 overflow-hidden"
-            style={{ backgroundImage: 'linear-gradient(135deg, #2648E7, #4F6DFF)' }}
-          >
-            <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out" />
-            <Plus size={20} className="relative z-10 group-hover:rotate-90 transition-transform duration-300" />
-            <span className="relative z-10">New Project</span>
-          </button>
+          {canCreateProjects && (
+            <button
+              onClick={() => {
+                resetForm();
+                setShowCreateModal(true);
+              }}
+              className="group relative flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl font-bold text-white shadow-lg shadow-[#2648E7]/30 hover:shadow-xl hover:shadow-[#2648E7]/40 hover:-translate-y-0.5 active:translate-y-0 active:shadow-md transition-all duration-300 overflow-hidden"
+              style={{ backgroundImage: 'linear-gradient(135deg, #2648E7, #4F6DFF)' }}
+            >
+              <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out" />
+              <Plus size={20} className="relative z-10 group-hover:rotate-90 transition-transform duration-300" />
+              <span className="relative z-10">New Project</span>
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-2 md:gap-4 relative z-10 mb-2">
@@ -377,7 +392,9 @@ export default function ProjectsPage() {
         <SectionLabel icon={Activity}>Active & Planning ({active.length})</SectionLabel>
         {active.length === 0 ? (
           <div className="p-8 text-center bg-white rounded-3xl border border-slate-100 shadow-sm text-slate-500 font-medium">
-            No active projects currently. Click "New Project" to start one.
+            {canCreateProjects
+              ? 'No active projects currently. Click "New Project" to start one.'
+              : 'No active projects assigned to your account yet. Contact your Admin or Builder to create or assign a project.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -408,22 +425,26 @@ export default function ProjectsPage() {
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <StatusBadge status={p.status} />
-                        <button
-                          type="button"
-                          onClick={(e) => openEditModal(p, e)}
-                          className="p-2 rounded-xl bg-slate-50 hover:bg-[#2648E7]/10 text-slate-500 hover:text-[#2648E7] border border-slate-100 transition-all shadow-sm"
-                          title="Edit Project Details"
-                        >
-                          <Pencil size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => handleDelete(e, p.id)}
-                          className="p-2 rounded-xl bg-slate-50 hover:bg-red-50 text-slate-400 hover:text-red-600 border border-slate-100 transition-all shadow-sm"
-                          title="Delete Project"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {canEditProjects && (
+                          <button
+                            type="button"
+                            onClick={(e) => openEditModal(p, e)}
+                            className="p-2 rounded-xl bg-slate-50 hover:bg-[#2648E7]/10 text-slate-500 hover:text-[#2648E7] border border-slate-100 transition-all shadow-sm"
+                            title="Edit Project Details"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                        )}
+                        {canDeleteProjects && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleDelete(e, p.id)}
+                            className="p-2 rounded-xl bg-slate-50 hover:bg-red-50 text-slate-400 hover:text-red-600 border border-slate-100 transition-all shadow-sm"
+                            title="Delete Project"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -431,12 +452,19 @@ export default function ProjectsPage() {
                       {p.description || <span className="italic opacity-50">No description provided</span>}
                     </p>
 
-                    {/* Meta info: Budget and Dates */}
+                    {/* Meta info: Budget (finance-privileged only) and Dates */}
                     <div className="grid grid-cols-2 gap-2 mb-4 p-3 rounded-xl bg-slate-50/80 border border-slate-100 relative z-10 text-xs">
-                      <div>
-                        <span className="text-slate-400 block font-semibold text-[10px] uppercase">Budget</span>
-                        <span className="font-bold text-slate-800">{fmt(p.budget)}</span>
-                      </div>
+                      {canSeeFinance ? (
+                        <div>
+                          <span className="text-slate-400 block font-semibold text-[10px] uppercase">Budget</span>
+                          <span className="font-bold text-slate-800">{fmt(p.budget)}</span>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="text-slate-400 block font-semibold text-[10px] uppercase">Sites / Tasks</span>
+                          <span className="font-bold text-slate-800">{p._count?.sites ?? p.sites?.length ?? 1} Sites · {p._count?.tasks ?? 0} Tasks</span>
+                        </div>
+                      )}
                       <div>
                         <span className="text-slate-400 block font-semibold text-[10px] uppercase">Start Date</span>
                         <span className="font-bold text-slate-800">
@@ -482,22 +510,26 @@ export default function ProjectsPage() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <StatusBadge status={p.status} />
-                  <button
-                    type="button"
-                    onClick={(e) => openEditModal(p, e)}
-                    className="p-1.5 rounded-lg bg-slate-50 hover:bg-[#2648E7]/10 text-slate-500 hover:text-[#2648E7] transition-colors"
-                    title="Edit Project"
-                  >
-                    <Pencil size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => handleDelete(e, p.id)}
-                    className="p-1.5 rounded-lg bg-slate-50 hover:bg-red-50 text-slate-400 hover:text-red-600 transition-colors"
-                    title="Delete Project"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  {canEditProjects && (
+                    <button
+                      type="button"
+                      onClick={(e) => openEditModal(p, e)}
+                      className="p-1.5 rounded-lg bg-slate-50 hover:bg-[#2648E7]/10 text-slate-500 hover:text-[#2648E7] transition-colors"
+                      title="Edit Project"
+                    >
+                      <Pencil size={13} />
+                    </button>
+                  )}
+                  {canDeleteProjects && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleDelete(e, p.id)}
+                      className="p-1.5 rounded-lg bg-slate-50 hover:bg-red-50 text-slate-400 hover:text-red-600 transition-colors"
+                      title="Delete Project"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -506,7 +538,7 @@ export default function ProjectsPage() {
       )}
 
       {/* Create Modal with Entitlement Guard */}
-      {showCreateModal && (
+      {showCreateModal && canCreateProjects && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-2xl rounded-[2rem] shadow-2xl shadow-black/20 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-300">
             <div className="sticky top-0 z-10 flex justify-between items-center p-6 bg-white/80 backdrop-blur-xl border-b border-slate-100">
@@ -717,7 +749,7 @@ export default function ProjectsPage() {
       )}
 
       {/* Edit Project Modal */}
-      {showEditModal && editingProject && (
+      {showEditModal && editingProject && canEditProjects && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-2xl rounded-[2rem] shadow-2xl shadow-black/20 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-300">
             <div className="sticky top-0 z-10 flex justify-between items-center p-6 bg-white/80 backdrop-blur-xl border-b border-slate-100">

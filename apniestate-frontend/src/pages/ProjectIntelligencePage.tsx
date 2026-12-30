@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   projectIntelligenceApi,
@@ -147,6 +149,8 @@ function Card({
 // ─── Main Page Component ────────────────────────────────────
 
 export default function ProjectIntelligencePage() {
+  const { user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
   const { activeProject, activeProjectId, loading: projectLoading } = useProject();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
@@ -258,9 +262,9 @@ export default function ProjectIntelligencePage() {
 
       {/* Content */}
       {activeTab === 'health' ? (
-        <ConstructionHealthTab data={data} />
+        <ConstructionHealthTab data={data} canSeeFinance={canSeeFinance} />
       ) : (
-        <ProjectIntelligenceTab data={data} onRefresh={fetchData} />
+        <ProjectIntelligenceTab data={data} onRefresh={fetchData} canSeeFinance={canSeeFinance} />
       )}
     </div>
   );
@@ -270,17 +274,28 @@ export default function ProjectIntelligencePage() {
 // TAB 1: CONSTRUCTION HEALTH
 // ═══════════════════════════════════════════════════════════
 
-function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null }) {
+function ConstructionHealthTab({
+  data,
+  canSeeFinance,
+}: {
+  data: ProjectIntelligenceData | null;
+  canSeeFinance: boolean;
+}) {
   const navigate = useNavigate();
   if (!data) return null;
 
+  const showFinance = canSeeFinance && !(data as any).financeRestricted;
   const { health, milestoneComparison, overallScheduleProgress, workforce, procurement } = data;
   const lowStockItems = procurement?.lowStockItems || [];
-  const compositeScore = Math.round(
-    health.factors.finance.score * 0.35 +
-      health.factors.schedule.score * 0.35 +
-      health.factors.operations.score * 0.3
-  );
+  const compositeScore = showFinance
+    ? Math.round(
+        health.factors.finance.score * 0.35 +
+          health.factors.schedule.score * 0.35 +
+          health.factors.operations.score * 0.3
+      )
+    : Math.round(
+        health.factors.schedule.score * 0.54 + health.factors.operations.score * 0.46
+      );
   const overallStatus =
     compositeScore >= 90 ? 'Optimal' : compositeScore >= 75 ? 'Stable' : compositeScore >= 60 ? 'Watch' : 'Critical';
   const theme = getScoreTheme(compositeScore);
@@ -292,21 +307,25 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
   };
 
   const factors = [
-    { id: 'finance', title: 'Finance & Budget', icon: <Wallet size={16} className="text-emerald-600" />, factor: health.factors.finance },
+    ...(showFinance
+      ? [{ id: 'finance', title: 'Finance & Budget', icon: <Wallet size={16} className="text-emerald-600" />, factor: health.factors.finance }]
+      : []),
     { id: 'schedule', title: 'Schedule & Milestones', icon: <Calendar size={16} className="text-blue-600" />, factor: health.factors.schedule },
     { id: 'operations', title: 'Operations & Workforce', icon: <Users size={16} className="text-purple-600" />, factor: health.factors.operations },
   ];
 
   // 1. Dimension Bar Chart Data
   const barData = [
-    {
-      name: 'Finance',
-      fullName: 'Finance & Budget',
-      score: health.factors.finance.score,
-      status: health.factors.finance.status,
-      summary: `Budget utilization at ${health.budgetUtilization}%. ${health.pendingPaymentCount || 0} pending payment liabilities.`,
-      color: health.factors.finance.score >= 90 ? '#10b981' : health.factors.finance.score >= 75 ? '#2648E7' : health.factors.finance.score >= 60 ? '#f59e0b' : '#ef4444',
-    },
+    ...(showFinance
+      ? [{
+          name: 'Finance',
+          fullName: 'Finance & Budget',
+          score: health.factors.finance.score,
+          status: health.factors.finance.status,
+          summary: `Budget utilization at ${health.budgetUtilization}%. ${health.pendingPaymentCount || 0} pending payment liabilities.`,
+          color: health.factors.finance.score >= 90 ? '#10b981' : health.factors.finance.score >= 75 ? '#2648E7' : health.factors.finance.score >= 60 ? '#f59e0b' : '#ef4444',
+        }]
+      : []),
     {
       name: 'Schedule',
       fullName: 'Schedule & Milestones',
@@ -377,7 +396,9 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
               </div>
               <div>
                 <h3 className="text-base font-bold text-foreground">Overall Construction Health</h3>
-                <p className="text-xs text-muted-foreground">Live score across finance, schedule &amp; site workforce</p>
+                <p className="text-xs text-muted-foreground">
+                  Live score across {showFinance ? 'finance, ' : ''}schedule &amp; site workforce
+                </p>
               </div>
             </div>
             <div className="flex items-baseline gap-1 bg-muted/50 border border-border px-4 py-2 rounded-xl">
@@ -409,7 +430,7 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
       </Card>
 
       {/* Visual Analytics Deck: Bar Chart & Pie Chart */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className={`grid grid-cols-1 ${showFinance ? 'lg:grid-cols-2' : ''} gap-4`}>
         {/* Visual 1: Dimensions Health Score (Bar Chart) */}
         <Card className="p-5 flex flex-col justify-between">
           <div>
@@ -449,7 +470,7 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
           </div>
 
           {/* Quick status bar below chart */}
-          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border/60 mt-2">
+          <div className={`grid ${showFinance ? 'grid-cols-3' : 'grid-cols-2'} gap-2 pt-3 border-t border-border/60 mt-2`}>
             {barData.map(b => (
               <div key={b.name} className="text-center">
                 <span className="text-[10px] text-muted-foreground block truncate">{b.name}</span>
@@ -460,6 +481,7 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
         </Card>
 
         {/* Visual 2: Capital Allocation & Liabilities (Pie / Donut Chart) */}
+        {showFinance && (
         <Card className="p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-2">
@@ -551,10 +573,11 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
             )}
           </div>
         </Card>
+        )}
       </div>
 
       {/* ─── MONEY LEAKAGE & COST INTELLIGENCE SECTION ─── */}
-      {data.moneyLeakage && data.moneyLeakage.items && data.moneyLeakage.items.length > 0 && (
+      {showFinance && data.moneyLeakage && data.moneyLeakage.items && data.moneyLeakage.items.length > 0 && (
         <Card className="p-4 sm:p-5 border-rose-200 bg-rose-50/20">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3.5 pb-3 border-b border-rose-100">
             <div className="flex items-center gap-2.5">
@@ -614,7 +637,7 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
       )}
 
       {/* ─── CATEGORY BUDGET TRACKING (LABOUR, MATERIALS, ETC.) ─── */}
-      {data.moneyLeakage?.categoryBreakdown && data.moneyLeakage.categoryBreakdown.length > 0 && (
+      {showFinance && data.moneyLeakage?.categoryBreakdown && data.moneyLeakage.categoryBreakdown.length > 0 && (
         <Card className="p-4 sm:p-5">
           <div className="flex items-center justify-between mb-3.5">
             <div>
@@ -698,7 +721,7 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
       {/* Construction Health Dimensions */}
       <div>
         <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest mb-3">Health Dimensions</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={`grid grid-cols-1 ${showFinance ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
           {factors.map((f) => {
             const st = getScoreTheme(f.factor.score);
             return (
@@ -838,10 +861,10 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
           <Users size={16} className="text-purple-600" />
           Operations & Workforce Capacity
         </h4>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className={`grid grid-cols-2 ${showFinance ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3`}>
           {[
             { label: 'Workers Today', value: `${workforce.todayCount}`, isWarning: workforce.todayCount === 0 },
-            { label: 'Labour Cost', value: fmt(workforce.todayCost) },
+            ...(showFinance ? [{ label: 'Labour Cost', value: fmt(workforce.todayCost) }] : []),
             { label: 'DPR Filed', value: `${workforce.dprSubmitted}/${workforce.activeSites}`, isWarning: workforce.dprSubmitted < workforce.activeSites },
             { label: 'Equipment', value: `${workforce.equipmentRunning} running` },
           ].map((m, i) => (
@@ -889,7 +912,15 @@ function ConstructionHealthTab({ data }: { data: ProjectIntelligenceData | null 
 // TAB 2: PROJECT INTELLIGENCE
 // ═══════════════════════════════════════════════════════════
 
-function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligenceData | null; onRefresh: () => void }) {
+function ProjectIntelligenceTab({
+  data,
+  onRefresh,
+  canSeeFinance,
+}: {
+  data: ProjectIntelligenceData | null;
+  onRefresh: () => void;
+  canSeeFinance: boolean;
+}) {
   const navigate = useNavigate();
   const { activeProjectId } = useProject();
   const [suggestions, setSuggestions] = useState<IntelligenceSuggestion[]>([]);
@@ -1054,10 +1085,11 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
 
   if (!data) return null;
 
+  const showFinance = canSeeFinance && !(data as any).financeRestricted;
   const lowStockItems = data.procurement?.lowStockItems || [];
-  const filteredLeakageItems = (data.moneyLeakage?.items || []).filter(
-    (item) => item.type !== 'MATERIAL_WASTAGE'
-  );
+  const filteredLeakageItems = showFinance
+    ? (data.moneyLeakage?.items || []).filter((item) => item.type !== 'MATERIAL_WASTAGE')
+    : [];
   const filteredBottlenecks = (data.bottlenecks || []).filter(
     (b) => !['PROCUREMENT', 'COST_MATERIAL'].includes(b.type)
   );
@@ -1082,15 +1114,20 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">Project Execution Summary</h3>
-            <p className="text-[11px] text-muted-foreground">Schedule progress, budget utilization &amp; stock alerts</p>
+            <p className="text-[11px] text-muted-foreground">
+              {showFinance
+                ? 'Schedule progress, budget utilization & stock alerts'
+                : 'Schedule progress & stock alerts'}
+            </p>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-3 mt-3">
+        <div className={`grid ${showFinance ? 'grid-cols-3' : 'grid-cols-2'} gap-3 mt-3`}>
           <div className="bg-muted/40 rounded-xl p-3 text-center">
             <p className="text-[9px] uppercase text-muted-foreground">Schedule Progress</p>
             <p className="text-lg font-bold text-foreground">{data.overallScheduleProgress}%</p>
             <p className="text-[10px] text-muted-foreground">{data.milestonesExist ? 'Milestones' : 'No baseline'}</p>
           </div>
+          {showFinance && (
           <div className="bg-muted/40 rounded-xl p-3 text-center">
             <p className="text-[9px] uppercase text-muted-foreground">Budget Used</p>
             <p className="text-lg font-bold text-foreground">{data.health.budgetUtilization}%</p>
@@ -1104,6 +1141,7 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
               )}
             </p>
           </div>
+          )}
           <div
             onClick={() => navigate('/purchase?tab=materials')}
             className="bg-muted/40 hover:bg-muted/70 transition-colors rounded-xl p-3 text-center cursor-pointer"
@@ -1708,10 +1746,10 @@ function ProjectIntelligenceTab({ data, onRefresh }: { data: ProjectIntelligence
       <div className="px-3 py-2 rounded-xl bg-muted/40 border border-border text-[10px] text-muted-foreground flex items-center gap-2">
         <Info size={12} className="shrink-0 text-blue-400" />
         Intelligence is generated from existing project data using deterministic rules. No external AI API is used.
-        {(!data.milestonesExist || !data.hasBudget) && (
+        {(!data.milestonesExist || (showFinance && !data.hasBudget)) && (
           <span className="text-amber-600 font-medium ml-1">
             {!data.milestonesExist && 'No milestones. '}
-            {!data.hasBudget && 'No budget. '}
+            {showFinance && !data.hasBudget && 'No budget. '}
             Some analyses show limited results.
           </span>
         )}

@@ -16,7 +16,10 @@ import {
   Package,
   X,
   SlidersHorizontal,
+  Pencil,
 } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance, isAdminRole } from '@/utils/rbac';
 import { Card } from '@/components/ui/card';
 import {
   purchaseApi,
@@ -43,6 +46,7 @@ interface MaterialsTabProps {
   stats?: MaterialsStatsSummary;
   onRefresh: () => void;
   onOpenAddEntry: () => void;
+  onEditEntry?: (entry: ReceivedSummary) => void;
   onRateVendor: (vendorId: string, vendorName: string) => void;
 }
 
@@ -56,9 +60,13 @@ export default function MaterialsTab({
   stats,
   onRefresh,
   onOpenAddEntry,
+  onEditEntry,
   onRateVendor,
 }: MaterialsTabProps) {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
+  const isAdmin = isAdminRole(user);
 
   const [subView, setSubView] = useState<'entries' | 'stock'>('entries');
   const [searchQuery, setSearchQuery] = useState('');
@@ -143,31 +151,39 @@ export default function MaterialsTab({
     doc.setFont('helvetica', 'bold');
     doc.text('Vendor:', 14, 64);
     doc.text('Quality:', 14, 71);
-    doc.text('Total Value:', 115, 64);
-    doc.text('Payment:', 115, 71);
+    if (canSeeFinance) {
+      doc.text('Total Value:', 115, 64);
+      doc.text('Payment:', 115, 71);
+    }
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
     doc.text(r.vendor, 36, 64);
     doc.text(r.quality, 36, 71);
-    doc.text(r.amount, 145, 64);
-    const payLabel =
-      (r.remainingDue || 0) > 0
-        ? `Due ₹${Math.round(r.remainingDue || 0).toLocaleString('en-IN')}`
-        : 'Settled';
-    doc.text(payLabel, 145, 71);
+    if (canSeeFinance) {
+      doc.text(r.amount || '₹0', 145, 64);
+      const payLabel =
+        (r.remainingDue || 0) > 0
+          ? `Due ₹${Math.round(r.remainingDue || 0).toLocaleString('en-IN')}`
+          : 'Settled';
+      doc.text(payLabel, 145, 71);
+    }
 
     let currentY = 80;
     if (r.fullItems && r.fullItems.length > 0) {
       autoTable(doc, {
         startY: currentY,
-        head: [['Material', 'Qty', 'Rate (₹)', 'Total (₹)']],
-        body: r.fullItems.map((item) => [
-          item.name,
-          `${item.qty} ${item.unit}`,
-          `₹${item.price.toLocaleString('en-IN')}`,
-          `₹${item.total.toLocaleString('en-IN')}`,
-        ]),
+        head: canSeeFinance ? [['Material', 'Qty', 'Rate (₹)', 'Total (₹)']] : [['Material', 'Qty']],
+        body: r.fullItems.map((item) =>
+          canSeeFinance
+            ? [
+                item.name,
+                `${item.qty} ${item.unit}`,
+                `₹${(item.price || 0).toLocaleString('en-IN')}`,
+                `₹${(item.total || 0).toLocaleString('en-IN')}`,
+              ]
+            : [item.name, `${item.qty} ${item.unit}`]
+        ),
         headStyles: { fillColor: [38, 72, 231] },
         styles: { fontSize: 9 },
       });
@@ -269,7 +285,8 @@ export default function MaterialsTab({
 
   return (
     <div className="space-y-4">
-      {/* ─── Budget & Finance Connected Strip ───────────────────────── */}
+      {/* ─── Budget & Finance Connected Strip (finance-privileged only) ─── */}
+      {canSeeFinance && (
       <div className="bg-white rounded-2xl border border-border p-4 shadow-2xs space-y-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
@@ -338,6 +355,7 @@ export default function MaterialsTab({
           </div>
         )}
       </div>
+      )}
 
       {/* ─── Entries vs Stock & Usage Switcher ──────────────────────── */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -362,13 +380,15 @@ export default function MaterialsTab({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate('/finance?tab=cashbook')}
-          className="text-xs font-bold text-[#2648E7] hover:underline inline-flex items-center gap-1 cursor-pointer"
-        >
-          <Wallet size={13} /> Open Finance Cashbook
-        </button>
+        {canSeeFinance && (
+          <button
+            type="button"
+            onClick={() => navigate('/finance?tab=cashbook')}
+            className="text-xs font-bold text-[#2648E7] hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Wallet size={13} /> Open Finance Cashbook
+          </button>
+        )}
       </div>
 
       {subView === 'entries' ? (
@@ -497,27 +517,29 @@ export default function MaterialsTab({
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
-                      Payment Status
-                    </label>
-                    <div className="flex bg-slate-50 border border-border rounded-xl p-1 gap-1">
-                      {(['ALL', 'PAID', 'DUE'] as const).map((pf) => (
-                        <button
-                          key={pf}
-                          type="button"
-                          onClick={() => setPaymentFilter(pf)}
-                          className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                            paymentFilter === pf
-                              ? 'bg-[#2648E7] text-white shadow-2xs'
-                              : 'text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          {pf === 'ALL' ? 'All' : pf === 'PAID' ? 'Paid' : 'Pending Due'}
-                        </button>
-                      ))}
+                  {canSeeFinance && (
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
+                        Payment Status
+                      </label>
+                      <div className="flex bg-slate-50 border border-border rounded-xl p-1 gap-1">
+                        {(['ALL', 'PAID', 'DUE'] as const).map((pf) => (
+                          <button
+                            key={pf}
+                            type="button"
+                            onClick={() => setPaymentFilter(pf)}
+                            className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                              paymentFilter === pf
+                                ? 'bg-[#2648E7] text-white shadow-2xs'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {pf === 'ALL' ? 'All' : pf === 'PAID' ? 'Paid' : 'Pending Due'}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 <DateRangeFilter
@@ -655,23 +677,25 @@ export default function MaterialsTab({
                       </div>
                     </div>
 
-                    {/* Amount & Finance Status */}
-                    <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1.5 shrink-0">
-                      <p className="text-sm font-black text-foreground tabular-nums">{r.amount}</p>
-                      {hasDue ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-                          Due: ₹{Math.round(r.remainingDue || 0).toLocaleString('en-IN')}
-                        </span>
-                      ) : r.quality !== 'REJECTED' ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          Paid
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-200">
-                          REJECTED
-                        </span>
-                      )}
-                    </div>
+                    {/* Amount & Finance Status (finance-privileged only) */}
+                    {canSeeFinance && (
+                      <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1.5 shrink-0">
+                        <p className="text-sm font-black text-foreground tabular-nums">{r.amount}</p>
+                        {hasDue ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                            Due: ₹{Math.round(r.remainingDue || 0).toLocaleString('en-IN')}
+                          </span>
+                        ) : r.quality !== 'REJECTED' ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Paid
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-200">
+                            REJECTED
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Line Items Pill Strip */}
@@ -684,8 +708,8 @@ export default function MaterialsTab({
                         >
                           <strong className="text-slate-900">{it.name}</strong>
                           {it.unit === 'lumpsum' && it.qty === 1
-                            ? ` · ₹${Math.round(it.total).toLocaleString('en-IN')}`
-                            : ` · ${it.qty} ${it.unit}${it.price > 0 ? ` × ₹${it.price.toLocaleString('en-IN')}` : ''}${it.total > 0 ? ` · ₹${Math.round(it.total).toLocaleString('en-IN')}` : ''}`}
+                            ? (canSeeFinance && (it.total || 0) > 0 ? ` · ₹${Math.round(it.total || 0).toLocaleString('en-IN')}` : '')
+                            : ` · ${it.qty} ${it.unit}${canSeeFinance && (it.price || 0) > 0 ? ` × ₹${(it.price || 0).toLocaleString('en-IN')}` : ''}${canSeeFinance && (it.total || 0) > 0 ? ` · ₹${Math.round(it.total || 0).toLocaleString('en-IN')}` : ''}`}
                         </span>
                       ))}
                     </div>
@@ -706,7 +730,7 @@ export default function MaterialsTab({
                     </span>
 
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {hasDue && r.dueId && (
+                      {canSeeFinance && hasDue && r.dueId && (
                         <button
                           type="button"
                           onClick={() => {
@@ -739,15 +763,28 @@ export default function MaterialsTab({
                         <Download size={12} /> PDF
                       </button>
 
-                      <button
-                        type="button"
-                        disabled={deletingId === r.id}
-                        onClick={() => handleDeleteEntry(r)}
-                        className="p-1.5 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
-                        title="Delete Material Entry"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {isAdmin && onEditEntry && (
+                        <button
+                          type="button"
+                          onClick={() => onEditEntry(r)}
+                          className="p-1.5 text-muted-foreground hover:text-[#2648E7] hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                          title="Edit Material Entry"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
+
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={deletingId === r.id}
+                          onClick={() => handleDeleteEntry(r)}
+                          className="p-1.5 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                          title="Delete Material Entry"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </Card>

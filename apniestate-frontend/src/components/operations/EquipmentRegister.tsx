@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 import { Plus, Wrench, Fuel, Edit2, Trash2, Download } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import jsPDF from 'jspdf';
@@ -41,6 +43,8 @@ function getEquipmentIcon(name: string, type: string) {
 
 export default function EquipmentRegister() {
   const { activeProject } = useProject();
+  const { user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
   const [equipmentList, setEquipmentList] = useState<Equipment[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [editingEq, setEditingEq] = useState<Equipment | null>(null);
@@ -147,18 +151,22 @@ export default function EquipmentRegister() {
     
     doc.text(`Status: ${running} Running | ${idle} Idle | ${maintenance} Maintenance`, 14, 44);
 
-    const tableData = equipmentList.map(eq => [
-      eq.name,
-      eq.type,
-      eq.status,
-      `Rs. ${eq.rental_cost.toLocaleString()}`,
-      `Rs. ${eq.fuel_cost.toLocaleString()}`
-    ]);
+    const tableData = equipmentList.map(eq =>
+      canSeeFinance
+        ? [
+            eq.name,
+            eq.type,
+            eq.status,
+            `Rs. ${(eq.rental_cost || 0).toLocaleString()}`,
+            `Rs. ${(eq.fuel_cost || 0).toLocaleString()}`
+          ]
+        : [eq.name, eq.type, eq.status]
+    );
 
     if (tableData.length > 0) {
       autoTable(doc, {
         startY: 51,
-        head: [['Equipment', 'Type', 'Status', 'Rental/Day', 'Fuel/Day']],
+        head: canSeeFinance ? [['Equipment', 'Type', 'Status', 'Rental/Day', 'Fuel/Day']] : [['Equipment', 'Type', 'Status']],
         body: tableData,
       });
     }
@@ -217,21 +225,23 @@ export default function EquipmentRegister() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                <div className="bg-muted rounded-xl px-3 py-2">
-                  <p className="text-xs text-muted-foreground">Rental / day</p>
-                  <p className="font-bold text-foreground">Rs. {eq.rental_cost.toLocaleString()}</p>
-                </div>
+              <div className={`grid ${canSeeFinance ? 'grid-cols-2' : 'grid-cols-1'} gap-2 text-sm`}>
+                {canSeeFinance && (
+                  <div className="bg-muted rounded-xl px-3 py-2">
+                    <p className="text-xs text-muted-foreground">Rental / day</p>
+                    <p className="font-bold text-foreground">Rs. {(eq.rental_cost || 0).toLocaleString()}</p>
+                  </div>
+                )}
                 <div className="bg-muted rounded-xl px-3 py-2">
                   <p className="text-xs text-muted-foreground">Type</p>
                   <p className="font-bold text-foreground truncate">{eq.type}</p>
                 </div>
                 
-                {eq.fuel_cost > 0 && (
+                {canSeeFinance && (eq.fuel_cost || 0) > 0 && (
                   <div className="col-span-2 bg-muted rounded-xl px-3 py-2 flex items-center gap-2">
                     <Fuel size={13} className="text-muted-foreground" />
                     <span className="text-xs text-muted-foreground">Fuel today</span>
-                    <span className="font-bold text-foreground ml-auto">Rs. {eq.fuel_cost.toLocaleString()}</span>
+                    <span className="font-bold text-foreground ml-auto">Rs. {(eq.fuel_cost || 0).toLocaleString()}</span>
                   </div>
                 )}
               </div>
@@ -323,16 +333,18 @@ export default function EquipmentRegister() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="text-sm font-bold text-foreground">Daily Rental (Rs)</label>
-                    <input required type="number" className="w-full bg-white border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] text-gray-900" placeholder="0" value={rentalCost} onChange={e => setRentalCost(e.target.value)} />
+                {canSeeFinance && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-bold text-foreground">Daily Rental (Rs)</label>
+                      <input type="number" className="w-full bg-white border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] text-gray-900" placeholder="0" value={rentalCost} onChange={e => setRentalCost(e.target.value)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-bold text-foreground">Fuel Cost (Rs)</label>
+                      <input type="number" className="w-full bg-white border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] text-gray-900" placeholder="0" value={fuelCost} onChange={e => setFuelCost(e.target.value)} />
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="text-sm font-bold text-foreground">Fuel Cost (Rs)</label>
-                    <input required type="number" className="w-full bg-white border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#2648E7]/20 focus:border-[#2648E7] text-gray-900" placeholder="0" value={fuelCost} onChange={e => setFuelCost(e.target.value)} />
-                  </div>
-                </div>
+                )}
 
                 <div className="space-y-1.5">
                   <label className="text-sm font-bold text-foreground">Status</label>

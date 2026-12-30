@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/middleware/auth.middleware';
+import { isOrgFinanceRole } from '@/modules/finance/expense-auth';
 
 export const GET = withAuth(async (request: any, user) => {
   try {
+    const canSeeFinance = isOrgFinanceRole(user.role);
     const { searchParams } = new URL(request.url);
     const site_id = searchParams.get('site_id');
     const project_id = searchParams.get('project_id');
@@ -35,7 +37,25 @@ export const GET = withAuth(async (request: any, user) => {
       orderBy: { date: 'desc' }
     });
 
-    return NextResponse.json({ success: true, data: logs });
+    const data = canSeeFinance
+      ? logs
+      : logs.map((l) => ({
+          ...l,
+          regular_cost: null,
+          half_day_cost: null,
+          ot_cost: null,
+          total_cost: null,
+          category: l.category
+            ? {
+                ...l.category,
+                daily_wage: null,
+                half_day_multiplier: null,
+                ot_multiplier: null,
+              }
+            : null,
+        }));
+
+    return NextResponse.json({ success: true, data });
   } catch (error: any) {
     console.error('Fetch logs error:', error);
     return NextResponse.json({ success: false, error: error.message || 'Failed to fetch logs' }, { status: 500 });

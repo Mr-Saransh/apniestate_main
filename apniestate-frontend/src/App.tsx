@@ -71,6 +71,7 @@ const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
 const UsersPage = lazy(() => import('@/pages/UsersPage'));
 const DocumentsPage = lazy(() => import('@/pages/DocumentsPage'));
 const ReportsPage = lazy(() => import('@/pages/ReportsPage'));
+const EmployeeReportsPage = lazy(() => import('@/pages/EmployeeReportsPage'));
 const MilestoneReportPage = lazy(() => import('@/pages/MilestoneReportPage'));
 const DailyLogsPage = lazy(() => import('@/pages/DailyLogsPage'));
 const ExportAttendancePage = lazy(() => import('@/pages/ExportAttendancePage'));
@@ -199,6 +200,7 @@ export default function App() {
                       <Route path="/notifications" element={<NotificationsPage />} />
                       <Route path="/profile" element={<ProfilePage />} />
                       <Route path="/settings" element={<SettingsPage />} />
+                      <Route path="/employee-reports" element={<EmployeeReportsPage />} />
 
                       {/* Guarded Modules */}
                       <Route element={<RouteGuard permission="tasks.read" />}>
@@ -229,11 +231,17 @@ export default function App() {
                       {/* Finance Workspace */}
                       <Route element={<RouteGuard permission="finance.read" />}>
                         <Route path="/finance" element={<FinanceWorkspace />} />
-                        <Route path="/cashbook" element={<Navigate to="/finance?tab=cashbook" replace />} />
                         <Route path="/expenses" element={<Navigate to="/finance?tab=expenses" replace />} />
+                      </Route>
+
+                      <Route element={<RouteGuard financeOnly />}>
+                        <Route path="/cashbook" element={<Navigate to="/finance?tab=cashbook" replace />} />
                         <Route path="/invoices" element={<Navigate to="/finance?tab=invoices" replace />} />
                         <Route path="/payments" element={<Navigate to="/finance?tab=payments" replace />} />
                         <Route path="/budgets" element={<Navigate to="/finance?tab=budgets" replace />} />
+                        <Route path="/payroll" element={<PayrollPage />} />
+                        <Route path="/cost-dashboard" element={<Navigate to="/finance?tab=cashbook" replace />} />
+                        <Route path="/boq-approvals" element={<Navigate to="/purchase?tab=boq" replace />} />
                       </Route>
 
                       {/* Operations Workspace */}
@@ -265,10 +273,7 @@ export default function App() {
                       <Route path="/export-attendance" element={<ExportAttendancePage />} />
                       <Route path="/export-dpr" element={<ExportDprPage />} />
                       <Route path="/leaves" element={<LeavesPage />} />
-                      <Route path="/payroll" element={<PayrollPage />} />
                       <Route path="/approvals" element={<ApprovalsPage />} />
-                      <Route path="/cost-dashboard" element={<Navigate to="/finance?tab=cashbook" replace />} />
-                      <Route path="/boq-approvals" element={<Navigate to="/purchase?tab=boq" replace />} />
                     </Route>
                   </Routes>
                 </Suspense>

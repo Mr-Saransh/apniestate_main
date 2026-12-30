@@ -3,8 +3,10 @@ import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok } from "@/lib/response";
 import { calculateProjectProgress, calculateProjectRiskScore } from "@/lib/engines";
+import { isOrgFinanceRole } from "@/modules/finance/expense-auth";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
+  const canSeeFinance = isOrgFinanceRole(user.role);
   const dbUser = await prisma.user.findUnique({ where: { id: user.sub }, select: { company_id: true } });
   const company_id = dbUser?.company_id || undefined;
 
@@ -62,8 +64,8 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       riskScore,
       startDate: p.start_date?.toISOString(),
       endDate: p.end_date?.toISOString(),
-      budget: p.budget,
-      actualCost: p.actual_cost,
+      budget: canSeeFinance ? p.budget : null,
+      actualCost: canSeeFinance ? p.actual_cost : null,
       sitesCount: p.sites.length
     });
   }
@@ -140,7 +142,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     vendor: po.vendor.name,
     project: po.project?.name,
     deliveryDate: po.delivery_date?.toISOString(),
-    amount: po.total_amount,
+    amount: canSeeFinance ? po.total_amount : null,
     status: po.status
   }));
 

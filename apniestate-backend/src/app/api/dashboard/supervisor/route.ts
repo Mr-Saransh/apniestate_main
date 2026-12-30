@@ -6,8 +6,10 @@ import {
   calculateProjectProgress,
   calculateSiteHealthScore
 } from "@/lib/engines";
+import { isOrgFinanceRole } from "@/modules/finance/expense-auth";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
+  const canSeeFinance = isOrgFinanceRole(user.role);
   const company_id = user.company_id!;
   // The shared scope covers direct supervision, site and project assignments.
   const siteWhere = { company_id };
@@ -240,7 +242,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
         present: todayAttendances.length,
         absent: Math.max(0, activeWorkers - todayAttendances.length)
       },
-      labourCost: todayLabourCost,
+      labourCost: canSeeFinance ? todayLabourCost : null,
       tasksProgress,
       pendingMRs,
       dprSubmitted: !!todayDPR,
@@ -289,16 +291,18 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       unit: inv.material.unit,
       minQuantity: inv.min_quantity
     })),
-    cashbookSummary: {
-      credit,
-      debit,
-      balance: credit - debit
-    },
+    cashbookSummary: canSeeFinance
+      ? {
+          credit,
+          debit,
+          balance: credit - debit
+        }
+      : null,
     upcomingDeliveries: upcomingPOs.map(po => ({
       poNumber: po.po_number,
       vendor: po.vendor.name,
       deliveryDate: po.delivery_date?.toISOString(),
-      amount: po.total_amount
+      amount: canSeeFinance ? po.total_amount : null
     }))
   });
 });

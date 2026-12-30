@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/middleware/auth.middleware';
 import { calculateProjectCategorySpending } from '@/modules/budgets/budgets.service';
+import { assertProjectAccess, isOrgFinanceRole } from '@/modules/finance/expense-auth';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -15,6 +16,12 @@ export const GET = withAuth(async (request: Request, user: any) => {
     if (!projectId) {
       return NextResponse.json({ error: 'project_id is required' }, { status: 400 });
     }
+
+    const access = await assertProjectAccess(user, projectId);
+    if (!access.ok) {
+      return NextResponse.json({ error: access.error }, { status: access.status });
+    }
+    const canSeeFinance = isOrgFinanceRole(user.role);
     
     console.log(`[API /purchase/summary] Fetching for projectId: ${projectId}`);
 
@@ -463,9 +470,12 @@ export const GET = withAuth(async (request: Request, user: any) => {
         totalAmount: computedTotal,
         paidAmount,
         remainingDue,
+        paymentMode: poMeta?.paymentMode || (remainingDue <= 0.01 ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'CREDIT'),
+        paymentMethod: poMeta?.paymentMethod || 'UPI',
         paymentStatus,
         dueId: linkedDue?.id || null,
         received: new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+        deliveryDateRaw: (g.purchase_order.delivery_date || g.date || g.created_at).toISOString().slice(0, 10),
         receivedAt: (g.date || g.created_at).toISOString(),
         receivedTime: deliveryTime,
         deliverySpeed,
@@ -553,25 +563,86 @@ export const GET = withAuth(async (request: Request, user: any) => {
       time: new Date(c.date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     }));
 
+    const safeReceived = canSeeFinance
+      ? formattedGrns
+      : formattedGrns.map((g) => ({
+          ...g,
+          amount: null,
+          totalAmount: null,
+          paidAmount: null,
+          remainingDue: null,
+          paymentStatus: g.quality === 'REJECTED' ? 'REJECTED' : 'LOGGED',
+          dueId: null,
+          fullItems: g.fullItems.map((it) => ({
+            ...it,
+            price: null,
+            total: null,
+          })),
+        }));
+
+    const safeOrders = canSeeFinance
+      ? formattedOrders
+      : formattedOrders.map((o) => ({
+          ...o,
+          amount: null,
+          numericAmount: null,
+          totalQuotedAmount: null,
+          totalNegotiatedSavings: null,
+          items: o.items.map((it) => ({
+            ...it,
+            unitPrice: null,
+            quotedPrice: null,
+            priceVariance: null,
+          })),
+        }));
+
+    const safeVendors = canSeeFinance
+      ? formattedVendors
+      : formattedVendors.map((v) => ({
+          ...v,
+          gst: v.gst,
+          totalPurchased: null,
+          paidAmount: null,
+          dueAmount: null,
+          due: null,
+        }));
+
+    const safeCatalog = canSeeFinance
+      ? materialsCatalog
+      : materialsCatalog.map((c) => ({ ...c, lastRate: 0 }));
+
     return NextResponse.json({
-      boq_items: boqItems,
-      boq_categories: boqCategories,
+      financeRestricted: !canSeeFinance,
+      boq_items: canSeeFinance ? boqItems : [],
+      boq_categories: canSeeFinance ? boqCategories : [],
       material_requests: formattedRequests,
-      orders: formattedOrders,
-      vendors: formattedVendors,
-      received: formattedGrns,
-      quotations: formattedQuotations,
+      orders: safeOrders,
+      vendors: safeVendors,
+      received: safeReceived,
+      quotations: canSeeFinance ? formattedQuotations : [],
       inventory: formattedInventory,
       consumption_logs: formattedConsumption,
-      materials_budget: {
-        allocated: totalMaterialsBudgetAllocated,
-        spent: totalMaterialsBudgetSpent,
-        remaining: totalMaterialsBudgetAllocated - totalMaterialsBudgetSpent,
-        utilization: totalMaterialsBudgetAllocated > 0 ? Math.round((totalMaterialsBudgetSpent / totalMaterialsBudgetAllocated) * 100) : 0,
-        configured: materialBudgets.length > 0,
-      },
-      materials_stats: materialsStats,
-      materials_catalog: materialsCatalog,
+      materials_budget: canSeeFinance
+        ? {
+            allocated: totalMaterialsBudgetAllocated,
+            spent: totalMaterialsBudgetSpent,
+            remaining: totalMaterialsBudgetAllocated - totalMaterialsBudgetSpent,
+            utilization:
+              totalMaterialsBudgetAllocated > 0
+                ? Math.round((totalMaterialsBudgetSpent / totalMaterialsBudgetAllocated) * 100)
+                : 0,
+            configured: materialBudgets.length > 0,
+          }
+        : null,
+      materials_stats: canSeeFinance
+        ? materialsStats
+        : {
+            totalPurchased: null,
+            totalPaid: null,
+            totalDue: null,
+            entriesCount: formattedGrns.length,
+          },
+      materials_catalog: safeCatalog,
     });
   } catch (error: any) {
     console.error('Purchase Summary API Error:', error);

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { withAuth } from "@/middleware/auth.middleware";
+import { withAuth, withPermission } from "@/middleware/auth.middleware";
+import { isWorkspaceAdminRole } from "@/middleware/policy";
 import { validateBody } from "@/middleware/validate.middleware";
 import { CreateProjectSchema } from "@/modules/projects/projects.schema";
 import { getProjects, createProject } from "@/modules/projects/projects.service";
@@ -11,7 +12,11 @@ export const GET = withAuth(async (_req, user) => {
   return ok(projects);
 });
 
-export const POST = withAuth(async (req, user) => {
+export const POST = withPermission("projects.create", async (req, user) => {
+  if (!isWorkspaceAdminRole(user.role)) {
+    return forbidden("Only Admin or Builder accounts can create projects.");
+  }
+
   const parsed = await validateBody(req, CreateProjectSchema);
   if ("error" in parsed) return parsed.error;
 

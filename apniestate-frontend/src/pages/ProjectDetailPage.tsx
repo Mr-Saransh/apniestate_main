@@ -1,6 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance, isAdminRole } from '@/utils/rbac';
 import { projectsApi, type Project } from '@/api/projects';
 import { milestonesApi, type Milestone } from '@/api/milestones';
 import { budgetsApi, type Budget } from '@/api/budgets';
@@ -37,7 +38,10 @@ import {
 const tabs = ['Overview', 'Milestones', 'Sites', 'Tasks', 'Finance', 'Timeline', 'Units'];
 
 export default function ProjectDetailPage() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
+  const isAdmin = isAdminRole(user);
+  const visibleTabs = canSeeFinance ? tabs : tabs.filter((t) => t !== 'Finance');
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   
@@ -547,20 +551,22 @@ export default function ProjectDetailPage() {
               </p>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-            <button className="btn btn-secondary btn-sm" onClick={() => setShowEditProjectModal(true)}>
-              <Edit2 size={14} style={{ marginRight: '6px' }} /> Edit Project
-            </button>
-            <button className="btn btn-ghost btn-sm text-danger" onClick={handleDeleteProject} style={{ color: 'var(--color-danger)' }}>
-              <Trash2 size={14} style={{ marginRight: '6px' }} /> Delete
-            </button>
-          </div>
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+              <button className="btn btn-secondary btn-sm" onClick={() => setShowEditProjectModal(true)}>
+                <Edit2 size={14} style={{ marginRight: '6px' }} /> Edit Project
+              </button>
+              <button className="btn btn-ghost btn-sm text-danger" onClick={handleDeleteProject} style={{ color: 'var(--color-danger)' }}>
+                <Trash2 size={14} style={{ marginRight: '6px' }} /> Delete
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Tabs */}
       <div className="tabs" style={{ marginBottom: 'var(--space-5)' }}>
-        {tabs.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button
             key={tab}
             className={`tab ${activeTab === tab ? 'active' : ''}`}
@@ -620,13 +626,15 @@ export default function ProjectDetailPage() {
               onClick={() => setActiveTab('Sites')}
               shortcut="Sites"
             />
-            <InfoCard
-              icon={<Wallet size={18} />}
-              label="Project Budget"
-              value={project.budget ? `₹${project.budget.toLocaleString('en-IN')}` : 'Not set'}
-              onClick={() => setActiveTab('Finance')}
-              shortcut="Finance"
-            />
+            {canSeeFinance && (
+              <InfoCard
+                icon={<Wallet size={18} />}
+                label="Project Budget"
+                value={project.budget ? `₹${project.budget.toLocaleString('en-IN')}` : 'Not set'}
+                onClick={() => setActiveTab('Finance')}
+                shortcut="Finance"
+              />
+            )}
           </div>
 
           <div className="grid-2" style={{ marginBottom: 'var(--space-5)' }}>
@@ -684,6 +692,8 @@ export default function ProjectDetailPage() {
           </div>
 
           {/* Budget Health Card */}
+          {canSeeFinance && (
+          <>
           <div className="card" style={{ marginBottom: 'var(--space-5)', background: getHealthBadgeColor(healthStatus).bg + '20', border: `1px solid ${getHealthBadgeColor(healthStatus).color}40` }}>
             <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -776,6 +786,8 @@ export default function ProjectDetailPage() {
               </div>
             </div>
           </div>
+          </>
+          )}
 
           {/* Address Card */}
           {(project.address || project.city) && (
@@ -825,7 +837,7 @@ export default function ProjectDetailPage() {
                       </span>
                     </div>
                     {u.client_name && <div className="list-card-subtitle">Client: {u.client_name}</div>}
-                    {u.price && (
+                    {canSeeFinance && u.price && (
                       <div className="list-card-subtitle" style={{ marginTop: '4px', fontWeight: 'bold' }}>
                         Price: ₹{u.price.toLocaleString('en-IN')}
                       </div>

@@ -17,13 +17,19 @@ export const GET = withAuth(async (req, user) => {
   const fromParam = url.searchParams.get("from") || url.searchParams.get("start_date");
   const toParam = url.searchParams.get("to") || url.searchParams.get("end_date");
 
+  const canSeeFinance = isOrgFinanceRole(user.role);
+
+  if (type === "finance" && !canSeeFinance) {
+    return forbidden("Financial reports require Builder, Admin, or Accountant access.");
+  }
+
   if (projectId) {
     const access = await assertProjectAccess(user, projectId);
     if (!access.ok) {
       return Response.json({ success: false, message: access.error }, { status: access.status });
     }
-  } else if (type === "finance" && !isOrgFinanceRole(user.role)) {
-    return forbidden("Organization-wide financial reports require Builder, Admin, or Accountant access.");
+  } else if (!canSeeFinance && type === "vendors") {
+    return forbidden("Organization-wide vendor financial reports require Builder, Admin, or Accountant access.");
   }
 
   // Parse start of fromDate (00:00:00.000) and end of toDate (23:59:59.999) safely
@@ -51,6 +57,10 @@ export const GET = withAuth(async (req, user) => {
   switch (type) {
     case "attendance":
       report = await generateAttendanceReport(company_id, projectId, fromDate, toDate);
+      if (!canSeeFinance && report) {
+        report.total_labour_cost = null;
+        report.categories = (report.categories || []).map((c: any) => ({ ...c, cost: null }));
+      }
       break;
     case "inventory":
       report = await generateInventoryReport(company_id, projectId, fromDate, toDate);
@@ -60,15 +70,38 @@ export const GET = withAuth(async (req, user) => {
       break;
     case "projects":
       report = await generateProjectsReport(company_id, projectId, fromDate, toDate);
+      if (!canSeeFinance && report) {
+        report.projects = (report.projects || []).map((p: any) => ({
+          ...p,
+          budget: null,
+          actual_cost: null,
+          budget_variance: null,
+        }));
+      }
       break;
     case "workforce":
       report = await generateWorkforceReport(company_id, projectId, fromDate, toDate);
+      if (!canSeeFinance && report) {
+        report.total_daily_wage = null;
+        report.estimated_monthly_wage = null;
+      }
       break;
     case "vendors":
       report = await generateVendorReport(company_id, projectId, fromDate, toDate);
+      if (!canSeeFinance && report) {
+        report.vendors = (report.vendors || []).map((v: any) => ({ ...v, total_paid: null }));
+      }
       break;
     default:
       report = await generateProjectsReport(company_id, projectId, fromDate, toDate);
+      if (!canSeeFinance && report) {
+        report.projects = (report.projects || []).map((p: any) => ({
+          ...p,
+          budget: null,
+          actual_cost: null,
+          budget_variance: null,
+        }));
+      }
   }
 
   return ok(report);

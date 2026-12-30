@@ -81,11 +81,13 @@ function formatSmartCurrency(val: number | null | undefined): string {
 export default function SmartProjectHealth({
   data,
   className = "",
-  initiallyExpanded = false
+  initiallyExpanded = false,
+  hideFinance = false,
 }: {
   data: ProjectHealthData | null;
   className?: string;
   initiallyExpanded?: boolean;
+  hideFinance?: boolean;
 }) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(initiallyExpanded);
@@ -252,12 +254,14 @@ export default function SmartProjectHealth({
   // =========================================================================
   // 4. COMPOSITE OVERALL HEALTH SCORE (Weighted Average)
   // =========================================================================
-  const factors = [financeFactor, scheduleFactor, opsFactor];
-  const compositeScore = Math.round(
-    (financeScore * 0.35) +
-    (scheduleScore * 0.35) +
-    (opsScore * 0.30)
-  );
+  const factors = hideFinance ? [scheduleFactor, opsFactor] : [financeFactor, scheduleFactor, opsFactor];
+  const compositeScore = hideFinance
+    ? Math.round((scheduleScore * 0.54) + (opsScore * 0.46))
+    : Math.round(
+        (financeScore * 0.35) +
+        (scheduleScore * 0.35) +
+        (opsScore * 0.30)
+      );
 
   let overallRating: 'EXCELLENT' | 'STABLE' | 'NEEDS_ATTENTION' | 'CRITICAL' = 'STABLE';
   let ratingLabel = 'Optimal Health';
@@ -346,7 +350,7 @@ export default function SmartProjectHealth({
                 </span>
               </div>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Budget, schedule &amp; site workforce indicators
+                {hideFinance ? 'Schedule & site workforce indicators' : 'Budget, schedule & site workforce indicators'}
               </p>
             </div>
           </div>
@@ -399,8 +403,8 @@ export default function SmartProjectHealth({
           </div>
         </div>
 
-        {/* Interactive 3-Pillar Glanceable Shortcut Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+        {/* Interactive Glanceable Shortcut Strip */}
+        <div className={`grid grid-cols-1 ${hideFinance ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2 mt-3`}>
           {factors.map((factor) => {
             const shortTitle = factor.id === 'finance' ? 'Finance' : factor.id === 'schedule' ? 'Schedule' : 'Operations';
             return (

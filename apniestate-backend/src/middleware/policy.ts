@@ -27,7 +27,7 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
     (await getRolePermissions(role)).some(p=>p.permission.module==="attendance" && p.permission.action===(read?"read":"create")));
   if (group === "permissions") return owner && read;
   if (group === "companies") return read || owner;
-  if (group === "notifications" || group === "resignations") return true;
+  if (group === "notifications" || group === "resignations" || group === "employee-reports") return true;
   if (group === "invitations") return owner || actor.crm_role === "CRM_MANAGER";
   if (group === "crm") return section === "hrm" ? roles.includes("HR") || ["BUILDER","CRM_MANAGER"].includes(actor.crm_role || "") : !!actor.crm_role;
   if (group === "subcontractors") return owner || role === "SUB_CONTRACTOR" || role === "PROJECT_MANAGER" || (read && role === "ACCOUNTANT");
@@ -42,6 +42,7 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
     return (await getRolePermissions(role)).some(p => p.permission.module === "users" && p.permission.action === required);
   }
   if (group === "approvals") return owner || (method === "POST" && ["PROJECT_MANAGER", "ACCOUNTANT", "INVENTORY_MANAGER", "SITE_SUPERVISOR"].includes(role));
+  if (group === "projects" && !read && !owner) return false;
   const required = requiredGrant(group, method, role);
   if (role !== "ADMIN" && required && !(await getRolePermissions(role))
       .some(({ permission: p }) => p.module + "." + p.action === required)) return false;
@@ -57,18 +58,24 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
     case "projects": case "sites": case "units": case "project-summary": return read;
     case "activities": case "search": case "calendar": case "timeline": return read;
     case "reports": return read && !inventory;
-    case "budgets": return read && (accountant || pm);
-    case "payroll": case "payments": return accountant;
+    case "budgets": return accountant;
+    case "payroll": case "payments": case "invoices": case "cashbook": return accountant;
     case "leaves": return read && !inventory || method === "POST" && field;
     case "attendance": case "labour-logs": return field || read && accountant;
     case "labour-categories": return read && !inventory;
     case "tasks": case "dpr": return field || read && accountant;
-    case "milestones": case "project-intelligence": case "cost-intelligence": return pm || read && !inventory;
+    case "milestones": case "project-intelligence": return pm || read && !inventory;
+    case "cost-intelligence": return accountant;
     case "workers": return read && !inventory;
     case "attachments": case "cloudinary": return !inventory || group === "attachments";
     case "documents": return !inventory;
-    case "finance": case "expenses": case "cashbook": return !inventory && (!section || accountant || field && (read || group !== "finance" || !["dues","quotations","org-expenses"].includes(section)));
-    case "invoices": return accountant || read && pm;
+    case "finance": {
+      if (accountant) return true;
+      if (!field) return false;
+      // Employees (PM / Site Supervisor) may only access their operational daily site expenses, not financial summaries, dues, quotations, or org-wide finance.
+      return !["summary", "dues", "quotations", "org-expenses"].includes(section || "");
+    }
+    case "expenses": return !inventory && (accountant || field);
     case "material-requests": return read || method === "POST" && (field || inventory) || inventory;
     case "equipment": case "equipment-logs": case "materials": case "inventory": case "grn": return read || field || inventory;
     case "vendors": case "contractors": return read || accountant || inventory || pm;
@@ -81,13 +88,23 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
 // Modules with database-managed grants must also pass their route policy.
 // Unseeded actions (for example daily labour entry by a builder) follow
 // the explicit operational role policy above.
+export const WORKSPACE_ADMIN_ROLES: readonly Role[] = ["ADMIN", "BUILDER"];
+export const FINANCE_PRIVILEGED_ROLES: readonly Role[] = ["ADMIN", "BUILDER", "ACCOUNTANT"];
+
+export function isWorkspaceAdminRole(role?: string | null): boolean {
+  return role === "ADMIN" || role === "BUILDER";
+}
+
+export function canViewCriticalFinance(role?: string | null): boolean {
+  return role === "ADMIN" || role === "BUILDER" || role === "ACCOUNTANT";
+}
+
 function requiredGrant(group: string, method: string, role: Role): string | undefined {
   const read = ["GET", "HEAD"].includes(method);
   const field = role === "SITE_SUPERVISOR" || role === "PROJECT_MANAGER";
   const builder = role === "BUILDER";
   const accountant = role === "ACCOUNTANT";
-  if (group === "budgets") return read && role === "PROJECT_MANAGER" ? "reports.read" :
-    "budgets." + (read ? "read" : method === "POST" ? "create" : "update");
+  if (group === "budgets") return "budgets." + (read ? "read" : method === "POST" ? "create" : "update");
   if (group === "payroll") return "finance.read";
   if (group === "leaves") return read ? (field || accountant ? "attendance.read" : "leaves.read") :
     method === "POST" ? "attendance.read" : "leaves.approve";
@@ -100,11 +117,17 @@ function requiredGrant(group: string, method: string, role: Role): string | unde
   if (group === "reports") return "reports.read";
   if (group === "tasks" && !accountant) return "tasks." + (read || builder ? "read" :
     method === "POST" ? "create" : method === "DELETE" ? "delete" : "update");
-  if (["projects","sites"].includes(group) && (builder || field))
-    return group + "." + (read ? "read" : method === "POST" ? "create" : "update");
+  if (group === "projects") {
+    if (!read && builder) {
+      return method === "POST" ? "projects.create" : method === "DELETE" ? "projects.delete" : "projects.update";
+    }
+    if (read && (builder || field)) return "projects.read";
+    return undefined;
+  }
+  if (group === "sites" && (builder || field))
+    return "sites." + (read ? "read" : method === "POST" ? "create" : "update");
   if (group === "inventory" && !accountant) return "inventory.read";
   if (group === "payments" || group === "invoices") {
-    if (role === "PROJECT_MANAGER") return "finance.read";
     return group + "." + (read || builder ? "read" : method === "POST" ? "create" : "update");
   }
 }

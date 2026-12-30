@@ -9,12 +9,15 @@ import { getFabConfig } from '@/config/navigation.config';
 export function FAB() {
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Maximum 6 visible actions, slice to guarantee compliance
-  const rawActions = getFabConfig(user?.role || 'SITE_SUPERVISOR');
+  const canCreateProjects = (user?.role === 'ADMIN' || user?.role === 'BUILDER') && hasPermission('projects.create');
+  const rawActions = getFabConfig(user?.role || 'SITE_SUPERVISOR').filter(
+    (a) => a.path !== '/projects?create=true' || canCreateProjects
+  );
   const actions = rawActions.slice(0, 6);
 
   const handleAction = useCallback(

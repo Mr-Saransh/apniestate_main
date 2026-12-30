@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { withAuth } from "@/middleware/auth.middleware";
+import { withAuth, withPermission } from "@/middleware/auth.middleware";
+import { isWorkspaceAdminRole } from "@/middleware/policy";
 import { validateBody } from "@/middleware/validate.middleware";
 import { UpdateProjectSchema } from "@/modules/projects/projects.schema";
 import { getProjectById, updateProject, deleteProject } from "@/modules/projects/projects.service";
@@ -10,12 +11,15 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = withAuth(async (_req, user, ctx?: Ctx) => {
   const { id } = await ctx!.params;
-  const project = await getProjectById(id, user.company_id);
+  const project = await getProjectById(id, user.company_id, user.role);
   if (!project) return notFound("Project");
   return ok(project);
 });
 
-export const PATCH = withAuth(async (req, user, ctx?: Ctx) => {
+export const PATCH = withPermission("projects.update", async (req, user, ctx?: Ctx) => {
+  if (!isWorkspaceAdminRole(user.role)) {
+    return forbidden("Only Admin or Builder accounts can update projects.");
+  }
   const { id } = await ctx!.params;
   const parsed = await validateBody(req, UpdateProjectSchema);
   if ("error" in parsed) return parsed.error;
@@ -39,7 +43,10 @@ export const PATCH = withAuth(async (req, user, ctx?: Ctx) => {
   return ok(project, "Project updated");
 });
 
-export const DELETE = withAuth(async (_req, user, ctx?: Ctx) => {
+export const DELETE = withPermission("projects.delete", async (_req, user, ctx?: Ctx) => {
+  if (!isWorkspaceAdminRole(user.role)) {
+    return forbidden("Only Admin or Builder accounts can delete projects.");
+  }
   const { id } = await ctx!.params;
   const success = await deleteProject(id, user.company_id);
   if (!success) return notFound("Project");

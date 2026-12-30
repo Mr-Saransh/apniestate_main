@@ -299,11 +299,47 @@ export async function getAllPermissions() {
   });
 }
 
+const ADMIN_ONLY_PROJECT_PERMS = new Set([
+  "projects.create",
+  "projects.update",
+  "projects.delete",
+]);
+
+function isProjectAdminRole(role: Role): boolean {
+  return role === Role.ADMIN || role === Role.BUILDER;
+}
+
 export async function getRolePermissions(role: Role) {
-  return prisma.rolePermission.findMany({ where: { role }, include: { permission: true } });
+  const rows = await prisma.rolePermission.findMany({ where: { role }, include: { permission: true } });
+  if (isProjectAdminRole(role)) {
+    return rows;
+  }
+  return rows.filter(
+    ({ permission }) => !ADMIN_ONLY_PROJECT_PERMS.has(`${permission.module}.${permission.action}`)
+  );
+}
+
+export async function hasRestrictedProjectPermissions(permissionIds: string[]): Promise<boolean> {
+  if (permissionIds.length === 0) return false;
+  const matched = await prisma.permission.findMany({
+    where: { id: { in: permissionIds } },
+    select: { module: true, action: true },
+  });
+  return matched.some((p) => ADMIN_ONLY_PROJECT_PERMS.has(`${p.module}.${p.action}`));
 }
 
 export async function updateRolePermissions(role: Role, permissionIds: string[]) {
+  let allowedIds = permissionIds;
+  if (!isProjectAdminRole(role) && permissionIds.length > 0) {
+    const perms = await prisma.permission.findMany({
+      where: { id: { in: permissionIds } },
+      select: { id: true, module: true, action: true },
+    });
+    allowedIds = perms
+      .filter((p) => !ADMIN_ONLY_PROJECT_PERMS.has(`${p.module}.${p.action}`))
+      .map((p) => p.id);
+  }
+
   const result = await prisma.$transaction(async (tx) => {
     // Delete existing
     await tx.rolePermission.deleteMany({
@@ -311,9 +347,9 @@ export async function updateRolePermissions(role: Role, permissionIds: string[])
     });
 
     // Insert new
-    if (permissionIds.length > 0) {
+    if (allowedIds.length > 0) {
       await tx.rolePermission.createMany({
-        data: permissionIds.map((pid) => ({
+        data: allowedIds.map((pid) => ({
           role,
           permission_id: pid,
         })),

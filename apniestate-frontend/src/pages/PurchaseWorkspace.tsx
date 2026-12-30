@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 import {
   ShoppingCart,
   Plus,
@@ -11,7 +13,7 @@ import {
   X,
   CheckCircle2,
 } from 'lucide-react';
-import { purchaseApi, type PurchaseSummaryResponse } from '@/api/purchase';
+import { purchaseApi, type PurchaseSummaryResponse, type ReceivedSummary } from '@/api/purchase';
 import { vendorsApi } from '@/api/vendors';
 import MaterialsTab from '@/components/purchase/MaterialsTab';
 import MaterialEntryModal from '@/components/purchase/MaterialEntryModal';
@@ -35,12 +37,19 @@ function normalizeTab(raw: string | null): PurchaseTab {
 export default function PurchaseWorkspace() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { activeProject, activeProjectId, loading: projectLoading } = useProject();
-  const tab = normalizeTab(searchParams.get('tab'));
+  const { user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
+  const visibleTabs = canSeeFinance
+    ? PURCHASE_TABS
+    : PURCHASE_TABS.filter((t) => t.id !== 'quotations');
+  const rawTab = normalizeTab(searchParams.get('tab'));
+  const tab: PurchaseTab = !canSeeFinance && rawTab === 'quotations' ? 'materials' : rawTab;
 
   const [data, setData] = useState<PurchaseSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [showMaterialModal, setShowMaterialModal] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<ReceivedSummary | null>(null);
   const [prefillVendorId, setPrefillVendorId] = useState<string | null>(null);
   const [vendorCreateTrigger, setVendorCreateTrigger] = useState(0);
   const [quoteCreateTrigger, setQuoteCreateTrigger] = useState(0);
@@ -97,10 +106,11 @@ export default function PurchaseWorkspace() {
       setVendorCreateTrigger((n) => n + 1);
       return;
     }
-    if (tab === 'quotations') {
+    if (tab === 'quotations' && canSeeFinance) {
       setQuoteCreateTrigger((n) => n + 1);
       return;
     }
+    setEditingEntry(null);
     setPrefillVendorId(null);
     setShowMaterialModal(true);
   };
@@ -129,7 +139,7 @@ export default function PurchaseWorkspace() {
           </div>
 
           <div className="flex gap-1 overflow-x-auto hide-scrollbar">
-            {PURCHASE_TABS.map((t) => (
+            {visibleTabs.map((t) => (
               <button
                 key={t.id}
                 type="button"
@@ -162,7 +172,13 @@ export default function PurchaseWorkspace() {
               stats={data?.materials_stats}
               onRefresh={refreshData}
               onOpenAddEntry={() => {
+                setEditingEntry(null);
                 setPrefillVendorId(null);
+                setShowMaterialModal(true);
+              }}
+              onEditEntry={(entry) => {
+                setEditingEntry(entry);
+                setPrefillVendorId(entry.vendorId || null);
                 setShowMaterialModal(true);
               }}
               onRateVendor={(vendorId, vendorName) => {
@@ -180,6 +196,7 @@ export default function PurchaseWorkspace() {
             <VendorsPage
               externalCreateTrigger={vendorCreateTrigger}
               onRecordMaterialForVendor={(vendorId) => {
+                setEditingEntry(null);
                 setPrefillVendorId(vendorId);
                 setSearchParams({ tab: 'materials' }, { replace: true });
                 setShowMaterialModal(true);
@@ -187,7 +204,7 @@ export default function PurchaseWorkspace() {
             />
           )}
 
-          {tab === 'quotations' && (
+          {tab === 'quotations' && canSeeFinance && (
             <QuotationsSection externalCreateTrigger={quoteCreateTrigger} />
           )}
         </div>
@@ -198,12 +215,14 @@ export default function PurchaseWorkspace() {
         isOpen={showMaterialModal}
         onClose={() => {
           setShowMaterialModal(false);
+          setEditingEntry(null);
           setPrefillVendorId(null);
         }}
         onSuccess={refreshData}
         projectId={activeProjectId}
         data={data}
         initialVendorId={prefillVendorId}
+        editingEntry={editingEntry}
       />
 
       {/* Quick Rate Vendor Modal */}

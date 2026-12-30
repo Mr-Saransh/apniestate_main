@@ -1,13 +1,17 @@
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
-import { ok, badRequest, notFound, serverError } from "@/lib/response";
+import { ok, badRequest, notFound, serverError, forbidden } from "@/lib/response";
+import { isOrgFinanceRole } from "@/modules/finance/expense-auth";
 import { PaymentMethod } from "@prisma/client";
 import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
 
 // POST /api/finance/dues/[id]/pay
 export const POST = withAuth(async (req, user, context: any) => {
   try {
+    if (!isOrgFinanceRole(user.role)) {
+      return forbidden("Settling dues requires Builder, Admin, or Accountant access.");
+    }
     if (!user.company_id) return badRequest("Company context required");
 
     const params = await context.params;

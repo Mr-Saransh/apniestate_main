@@ -30,8 +30,11 @@ import { getFabConfig } from '@/config/navigation.config';
 export default function FloatingQuickActions() {
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const fabActions = getFabConfig(user?.role || 'SITE_SUPERVISOR');
+  const { user, hasPermission } = useAuth();
+  const canCreateProjects = (user?.role === 'ADMIN' || user?.role === 'BUILDER') && hasPermission('projects.create');
+  const fabActions = getFabConfig(user?.role || 'SITE_SUPERVISOR').filter(
+    (a) => a.path !== '/projects?create=true' || canCreateProjects
+  );
 
   if (!fabActions || fabActions.length === 0) {
     return null; // Don't render FAB if no actions available for this role

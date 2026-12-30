@@ -4,6 +4,8 @@ import {
   Download, Loader2, CheckCircle, AlertCircle, Layers, Calendar
 } from 'lucide-react';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import DateRangeFilter from '@/components/shared/DateRangeFilter';
@@ -162,7 +164,13 @@ function formatCurrency(n: number | null | undefined) {
 
 /* ─── Report-specific PDF generators ─────────────────────── */
 
-async function generateProjectsPdf(projectId: string, projectName?: string, from?: string, to?: string) {
+async function generateProjectsPdf(
+  projectId: string,
+  projectName?: string,
+  from?: string,
+  to?: string,
+  canSeeFinance = true
+) {
   const data = await fetchReportData('projects', projectId, from, to);
   const rangeText = formatDateRangeDisplay(from, to);
   const doc = new jsPDF();
@@ -182,14 +190,27 @@ async function generateProjectsPdf(projectId: string, projectName?: string, from
     y = addSectionTitle(doc, 'Project Details', y);
     autoTable(doc, {
       startY: y,
-      head: [['Name', 'Status', 'Progress', 'Tasks', 'Sites', 'Budget', 'Actual Cost', 'Delay (days)']],
-      body: data.projects.map((p: any) => [
-        p.name, p.status, `${p.progress ?? p.task_completion ?? 0}%`,
-        `${p.completed_tasks ?? 0}/${p.total_tasks ?? 0}`,
-        p.sites ?? 0,
-        formatCurrency(p.budget), formatCurrency(p.actual_cost),
-        p.delay_days ?? 0
-      ]),
+      head: [
+        canSeeFinance
+          ? ['Name', 'Status', 'Progress', 'Tasks', 'Sites', 'Budget', 'Actual Cost', 'Delay (days)']
+          : ['Name', 'Status', 'Progress', 'Tasks', 'Sites', 'Delay (days)'],
+      ],
+      body: data.projects.map((p: any) =>
+        canSeeFinance
+          ? [
+              p.name, p.status, `${p.progress ?? p.task_completion ?? 0}%`,
+              `${p.completed_tasks ?? 0}/${p.total_tasks ?? 0}`,
+              p.sites ?? 0,
+              formatCurrency(p.budget), formatCurrency(p.actual_cost),
+              p.delay_days ?? 0,
+            ]
+          : [
+              p.name, p.status, `${p.progress ?? p.task_completion ?? 0}%`,
+              `${p.completed_tasks ?? 0}/${p.total_tasks ?? 0}`,
+              p.sites ?? 0,
+              p.delay_days ?? 0,
+            ]
+      ),
       styles: { fontSize: 8 },
       headStyles: { fillColor: [38, 72, 231] },
     });
@@ -275,7 +296,13 @@ async function generateMaterialPdf(projectId: string, projectName?: string, from
   doc.save(`material_report${dateSuffix}.pdf`);
 }
 
-async function generateLabourPdf(projectId: string, projectName?: string, from?: string, to?: string) {
+async function generateLabourPdf(
+  projectId: string,
+  projectName?: string,
+  from?: string,
+  to?: string,
+  canSeeFinance = true
+) {
   const data = await fetchReportData('attendance', projectId, from, to);
   const rangeText = formatDateRangeDisplay(from, to);
   const doc = new jsPDF();
@@ -292,7 +319,7 @@ async function generateLabourPdf(projectId: string, projectName?: string, from?:
     ['Total Overtime Hours', data.total_overtime_hours ?? 0],
     ['Attendance Rate', `${data.attendance_rate ?? 0}%`],
   ];
-  if (data.total_labour_cost) {
+  if (canSeeFinance && data.total_labour_cost) {
     pairs.push(['Total Labour Cost', formatCurrency(data.total_labour_cost)]);
   }
 
@@ -303,14 +330,16 @@ async function generateLabourPdf(projectId: string, projectName?: string, from?:
     y = addSectionTitle(doc, 'Category-wise Labour Attendance', y);
     autoTable(doc, {
       startY: y,
-      head: [['Trade / Category', 'Present', 'Half Day', 'OT Hours', 'Cost']],
-      body: data.categories.map((c: any) => [
-        c.name,
-        c.present ?? 0,
-        c.halfDay ?? 0,
-        c.otHours ?? 0,
-        formatCurrency(c.cost),
-      ]),
+      head: [
+        canSeeFinance
+          ? ['Trade / Category', 'Present', 'Half Day', 'OT Hours', 'Cost']
+          : ['Trade / Category', 'Present', 'Half Day', 'OT Hours'],
+      ],
+      body: data.categories.map((c: any) =>
+        canSeeFinance
+          ? [c.name, c.present ?? 0, c.halfDay ?? 0, c.otHours ?? 0, formatCurrency(c.cost)]
+          : [c.name, c.present ?? 0, c.halfDay ?? 0, c.otHours ?? 0]
+      ),
       styles: { fontSize: 9 },
       headStyles: { fillColor: [124, 58, 237] },
     });
@@ -321,7 +350,13 @@ async function generateLabourPdf(projectId: string, projectName?: string, from?:
   doc.save(`labour_report${dateSuffix}.pdf`);
 }
 
-async function generateMilestonePdf(projectId: string, projectName?: string, from?: string, to?: string) {
+async function generateMilestonePdf(
+  projectId: string,
+  projectName?: string,
+  from?: string,
+  to?: string,
+  canSeeFinance = true
+) {
   const data = await fetchReportData('projects', projectId, from, to);
   const rangeText = formatDateRangeDisplay(from, to);
   const doc = new jsPDF();
@@ -330,15 +365,18 @@ async function generateMilestonePdf(projectId: string, projectName?: string, fro
   if (data.projects?.length) {
     data.projects.forEach((p: any) => {
       y = addSectionTitle(doc, p.name, y);
-      y = addKVPairs(doc, [
+      const rows: [string, string | number][] = [
         ['Report Period', rangeText],
         ['Status', p.status],
         ['Progress', `${p.progress ?? p.task_completion ?? 0}%`],
         ['Milestones', p.milestones ?? 0],
         ['Tasks Completed', `${p.completed_tasks ?? 0}/${p.total_tasks ?? 0}`],
         ['Delay (days)', p.delay_days ?? 0],
-        ['Budget Variance', formatCurrency(p.budget_variance)],
-      ], y);
+      ];
+      if (canSeeFinance) {
+        rows.push(['Budget Variance', formatCurrency(p.budget_variance)]);
+      }
+      y = addKVPairs(doc, rows, y);
       y += 5;
     });
   }
@@ -350,10 +388,16 @@ async function generateMilestonePdf(projectId: string, projectName?: string, fro
 
 /* ─── Combined "All in One" PDF ──────────────────────────── */
 
-async function generateAllInOnePdf(projectId: string, projectName?: string, from?: string, to?: string) {
+async function generateAllInOnePdf(
+  projectId: string,
+  projectName?: string,
+  from?: string,
+  to?: string,
+  canSeeFinance = true
+) {
   const [projects, finance, inventory, attendance, workforce, vendors] = await Promise.all([
     fetchReportData('projects', projectId, from, to),
-    fetchReportData('finance', projectId, from, to),
+    canSeeFinance ? fetchReportData('finance', projectId, from, to) : Promise.resolve(null),
     fetchReportData('inventory', projectId, from, to),
     fetchReportData('attendance', projectId, from, to),
     fetchReportData('workforce', projectId, from, to),
@@ -395,11 +439,11 @@ async function generateAllInOnePdf(projectId: string, projectName?: string, from
   doc.setFontSize(10);
   const toc = [
     '1. Projects Overview',
-    '2. Finance Report',
-    '3. Inventory & Materials',
-    '4. Labour & Attendance',
-    '5. Workforce Summary',
-    '6. Vendor Report',
+    ...(canSeeFinance ? ['2. Finance Report'] : []),
+    `${canSeeFinance ? '3' : '2'}. Inventory & Materials`,
+    `${canSeeFinance ? '4' : '3'}. Labour & Attendance`,
+    `${canSeeFinance ? '5' : '4'}. Workforce Summary`,
+    `${canSeeFinance ? '6' : '5'}. Vendor Report`,
   ];
   toc.forEach((item, i) => {
     doc.text(item, pageW / 2, 180 + i * 10, { align: 'center' });
@@ -419,47 +463,60 @@ async function generateAllInOnePdf(projectId: string, projectName?: string, from
     y += 5;
     autoTable(doc, {
       startY: y,
-      head: [['Name', 'Status', 'Progress', 'Tasks', 'Budget', 'Actual Cost']],
-      body: projects.projects.map((p: any) => [
-        p.name, p.status, `${p.progress ?? p.task_completion ?? 0}%`,
-        `${p.completed_tasks ?? 0}/${p.total_tasks ?? 0}`,
-        formatCurrency(p.budget), formatCurrency(p.actual_cost)
-      ]),
+      head: [
+        canSeeFinance
+          ? ['Name', 'Status', 'Progress', 'Tasks', 'Budget', 'Actual Cost']
+          : ['Name', 'Status', 'Progress', 'Tasks'],
+      ],
+      body: projects.projects.map((p: any) =>
+        canSeeFinance
+          ? [
+              p.name, p.status, `${p.progress ?? p.task_completion ?? 0}%`,
+              `${p.completed_tasks ?? 0}/${p.total_tasks ?? 0}`,
+              formatCurrency(p.budget), formatCurrency(p.actual_cost),
+            ]
+          : [
+              p.name, p.status, `${p.progress ?? p.task_completion ?? 0}%`,
+              `${p.completed_tasks ?? 0}/${p.total_tasks ?? 0}`,
+            ]
+      ),
       styles: { fontSize: 8 },
       headStyles: { fillColor: [38, 72, 231] },
     });
   }
 
-  // ── Page 3: Finance ──
-  doc.addPage();
-  y = addHeader(doc, '2. Finance Report', projectName, rangeText);
-  const finPairs: [string, string | number][] = [
-    ['Period', rangeText],
-    ['Total Expenses', formatCurrency(finance.total_expenses)],
-    ['Total Payments', formatCurrency(finance.total_payments)],
-    ['Pending Expenses', formatCurrency(finance.pending_expenses)],
-    ['Cash Flow', formatCurrency(finance.cash_flow)],
-    ['Receivable', formatCurrency(finance.receivable)],
-    ['Payable', formatCurrency(finance.payable)],
-  ];
-  if (finance.total_labour_cost) {
-    finPairs.push(['Labour Cost', formatCurrency(finance.total_labour_cost)]);
-  }
-  y = addKVPairs(doc, finPairs, y);
-  if (finance.by_category?.length) {
-    y += 5;
-    autoTable(doc, {
-      startY: y,
-      head: [['Category', 'Amount']],
-      body: finance.by_category.map((c: any) => [c.category, formatCurrency(c.amount)]),
-      styles: { fontSize: 9 },
-      headStyles: { fillColor: [16, 185, 129] },
-    });
+  // ── Page 3: Finance (Authorized Finance Roles Only) ──
+  if (canSeeFinance && finance) {
+    doc.addPage();
+    y = addHeader(doc, '2. Finance Report', projectName, rangeText);
+    const finPairs: [string, string | number][] = [
+      ['Period', rangeText],
+      ['Total Expenses', formatCurrency(finance.total_expenses)],
+      ['Total Payments', formatCurrency(finance.total_payments)],
+      ['Pending Expenses', formatCurrency(finance.pending_expenses)],
+      ['Cash Flow', formatCurrency(finance.cash_flow)],
+      ['Receivable', formatCurrency(finance.receivable)],
+      ['Payable', formatCurrency(finance.payable)],
+    ];
+    if (finance.total_labour_cost) {
+      finPairs.push(['Labour Cost', formatCurrency(finance.total_labour_cost)]);
+    }
+    y = addKVPairs(doc, finPairs, y);
+    if (finance.by_category?.length) {
+      y += 5;
+      autoTable(doc, {
+        startY: y,
+        head: [['Category', 'Amount']],
+        body: finance.by_category.map((c: any) => [c.category, formatCurrency(c.amount)]),
+        styles: { fontSize: 9 },
+        headStyles: { fillColor: [16, 185, 129] },
+      });
+    }
   }
 
   // ── Page 4: Inventory ──
   doc.addPage();
-  y = addHeader(doc, '3. Inventory & Materials', projectName, rangeText);
+  y = addHeader(doc, `${canSeeFinance ? '3' : '2'}. Inventory & Materials`, projectName, rangeText);
   y = addKVPairs(doc, [
     ['Period', rangeText],
     ['Total Items', inventory.total_items ?? 0],
@@ -480,7 +537,7 @@ async function generateAllInOnePdf(projectId: string, projectName?: string, from
 
   // ── Page 5: Attendance ──
   doc.addPage();
-  y = addHeader(doc, '4. Labour & Attendance', projectName, rangeText);
+  y = addHeader(doc, `${canSeeFinance ? '4' : '3'}. Labour & Attendance`, projectName, rangeText);
   const attPairs: [string, string | number][] = [
     ['Period', rangeText],
     ['Total Records / Workers', attendance.total_records ?? 0],
@@ -491,7 +548,7 @@ async function generateAllInOnePdf(projectId: string, projectName?: string, from
     ['Overtime Hours', attendance.total_overtime_hours ?? 0],
     ['Attendance Rate', `${attendance.attendance_rate ?? 0}%`],
   ];
-  if (attendance.total_labour_cost) {
+  if (canSeeFinance && attendance.total_labour_cost) {
     attPairs.push(['Labour Cost', formatCurrency(attendance.total_labour_cost)]);
   }
   y = addKVPairs(doc, attPairs, y);
@@ -499,10 +556,16 @@ async function generateAllInOnePdf(projectId: string, projectName?: string, from
     y += 5;
     autoTable(doc, {
       startY: y,
-      head: [['Trade', 'Present', 'Half Day', 'OT Hours', 'Cost']],
-      body: attendance.categories.map((c: any) => [
-        c.name, c.present ?? 0, c.halfDay ?? 0, c.otHours ?? 0, formatCurrency(c.cost)
-      ]),
+      head: [
+        canSeeFinance
+          ? ['Trade', 'Present', 'Half Day', 'OT Hours', 'Cost']
+          : ['Trade', 'Present', 'Half Day', 'OT Hours'],
+      ],
+      body: attendance.categories.map((c: any) =>
+        canSeeFinance
+          ? [c.name, c.present ?? 0, c.halfDay ?? 0, c.otHours ?? 0, formatCurrency(c.cost)]
+          : [c.name, c.present ?? 0, c.halfDay ?? 0, c.otHours ?? 0]
+      ),
       styles: { fontSize: 9 },
       headStyles: { fillColor: [124, 58, 237] },
     });
@@ -510,15 +573,19 @@ async function generateAllInOnePdf(projectId: string, projectName?: string, from
 
   // ── Page 6: Workforce ──
   doc.addPage();
-  y = addHeader(doc, '5. Workforce Summary', projectName, rangeText);
+  y = addHeader(doc, `${canSeeFinance ? '5' : '4'}. Workforce Summary`, projectName, rangeText);
   y = addKVPairs(doc, [
     ['Period', rangeText],
     ['Total Workers', workforce.total_workers ?? 0],
     ['Active', workforce.active_workers ?? 0],
     ['Assigned to Sites', workforce.assigned_to_sites ?? 0],
     ['Utilization Rate', `${workforce.utilization_rate ?? 0}%`],
-    ['Daily Wage (Total)', formatCurrency(workforce.total_daily_wage)],
-    ['Est. Monthly Wage', formatCurrency(workforce.estimated_monthly_wage)],
+    ...(canSeeFinance
+      ? [
+          ['Daily Wage (Total)', formatCurrency(workforce.total_daily_wage)] as [string, string],
+          ['Est. Monthly Wage', formatCurrency(workforce.estimated_monthly_wage)] as [string, string],
+        ]
+      : []),
   ], y);
   if (workforce.by_trade?.length) {
     y += 5;
@@ -533,7 +600,7 @@ async function generateAllInOnePdf(projectId: string, projectName?: string, from
 
   // ── Page 7: Vendors ──
   doc.addPage();
-  y = addHeader(doc, '6. Vendor Report', projectName, rangeText);
+  y = addHeader(doc, `${canSeeFinance ? '6' : '5'}. Vendor Report`, projectName, rangeText);
   y = addKVPairs(doc, [
     ['Period', rangeText],
     ['Total Vendors', vendors.total_vendors ?? 0],
@@ -543,11 +610,22 @@ async function generateAllInOnePdf(projectId: string, projectName?: string, from
     y += 5;
     autoTable(doc, {
       startY: y,
-      head: [['Name', 'Type', 'Category', 'Invoices', 'Total Paid', 'Rating']],
-      body: vendors.vendors.map((v: any) => [
-        v.name, v.type ?? '-', v.category ?? '-', v.invoices, formatCurrency(v.total_paid),
-        v.avg_rating != null ? `★ ${v.avg_rating}` : 'N/A'
-      ]),
+      head: [
+        canSeeFinance
+          ? ['Name', 'Type', 'Category', 'Invoices', 'Total Paid', 'Rating']
+          : ['Name', 'Type', 'Category', 'Invoices', 'Rating'],
+      ],
+      body: vendors.vendors.map((v: any) =>
+        canSeeFinance
+          ? [
+              v.name, v.type ?? '-', v.category ?? '-', v.invoices, formatCurrency(v.total_paid),
+              v.avg_rating != null ? `★ ${v.avg_rating}` : 'N/A',
+            ]
+          : [
+              v.name, v.type ?? '-', v.category ?? '-', v.invoices,
+              v.avg_rating != null ? `★ ${v.avg_rating}` : 'N/A',
+            ]
+      ),
       styles: { fontSize: 9 },
       headStyles: { fillColor: [2, 132, 199] },
     });
@@ -699,6 +777,8 @@ function ReportCard({
 /* ─── Main Page ──────────────────────────────────────────── */
 
 export default function ReportsPage() {
+  const { user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
   const { activeProjectId, activeProject } = useProject();
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
@@ -731,11 +811,13 @@ export default function ReportsPage() {
     {
       icon: <Layers size={28} />,
       title: 'Complete Project Report',
-      sub: 'All reports combined into a single comprehensive PDF — Projects, Finance, Materials, Labour, Workforce & Vendors',
+      sub: canSeeFinance
+        ? 'All reports combined into a single comprehensive PDF — Projects, Finance, Materials, Labour, Workforce & Vendors'
+        : 'All operational reports combined into a single PDF — Projects, Materials, Labour, Workforce & Vendors',
       bg: 'bg-gradient-to-br from-indigo-50 to-purple-50',
       iconColor: '#4F46E5',
       featured: true,
-      pdfFn: () => generateAllInOnePdf(activeProjectId, projectName, fromDate, toDate),
+      pdfFn: () => generateAllInOnePdf(activeProjectId, projectName, fromDate, toDate, canSeeFinance),
     },
     {
       icon: <FileBarChart size={22} />,
@@ -744,17 +826,19 @@ export default function ReportsPage() {
       bg: 'bg-indigo-50',
       iconColor: '#2648E7',
       csvType: 'Monthly Summary',
-      pdfFn: () => generateProjectsPdf(activeProjectId, projectName, fromDate, toDate),
+      pdfFn: () => generateProjectsPdf(activeProjectId, projectName, fromDate, toDate, canSeeFinance),
     },
-    {
-      icon: <IndianRupee size={22} />,
-      title: 'Finance Report',
-      sub: 'Expenses, payments, cash flow & receivables',
-      bg: 'bg-emerald-50',
-      iconColor: '#059669',
-      csvType: 'Finance Report',
-      pdfFn: () => generateFinancePdf(activeProjectId, projectName, fromDate, toDate),
-    },
+    ...(canSeeFinance
+      ? [{
+          icon: <IndianRupee size={22} />,
+          title: 'Finance Report',
+          sub: 'Expenses, payments, cash flow & receivables',
+          bg: 'bg-emerald-50',
+          iconColor: '#059669',
+          csvType: 'Finance Report',
+          pdfFn: () => generateFinancePdf(activeProjectId, projectName, fromDate, toDate),
+        }]
+      : []),
     {
       icon: <Package size={22} />,
       title: 'Material Report',
@@ -767,11 +851,11 @@ export default function ReportsPage() {
     {
       icon: <Users size={22} />,
       title: 'Labour Report',
-      sub: 'Attendance, overtime & rate summary',
+      sub: canSeeFinance ? 'Attendance, overtime & rate summary' : 'Attendance & overtime summary',
       bg: 'bg-purple-50',
       iconColor: '#7C3AED',
       csvType: 'Labour Report',
-      pdfFn: () => generateLabourPdf(activeProjectId, projectName, fromDate, toDate),
+      pdfFn: () => generateLabourPdf(activeProjectId, projectName, fromDate, toDate, canSeeFinance),
     },
     {
       icon: <FileBarChart size={22} />,
@@ -780,7 +864,7 @@ export default function ReportsPage() {
       bg: 'bg-sky-50',
       iconColor: '#0284C7',
       csvType: 'Milestone Progress Report',
-      pdfFn: () => generateMilestonePdf(activeProjectId, projectName, fromDate, toDate),
+      pdfFn: () => generateMilestonePdf(activeProjectId, projectName, fromDate, toDate, canSeeFinance),
     },
   ];
 

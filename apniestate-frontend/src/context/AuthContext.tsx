@@ -292,6 +292,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const hasPermission = useCallback((permission: string) => {
     if (user?.role === 'ADMIN' || user?.role === 'BUILDER') return true;
+    if (permission === 'projects.create' || permission === 'projects.update' || permission === 'projects.delete') {
+      return false;
+    }
     return permissions.includes(permission);
   }, [permissions, user]);
 

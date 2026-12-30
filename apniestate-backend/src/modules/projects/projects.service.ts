@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { isOrgFinanceRole } from "@/modules/finance/expense-auth";
 import type { CreateProjectInput, UpdateProjectInput } from "./projects.schema";
 
 
@@ -77,10 +78,14 @@ export const getProjects = async (userId: string, role: string, companyId?: stri
     orderBy: { created_at: "desc" },
   });
 
+  const includeFinancials = isOrgFinanceRole(role);
+
   return projects.map(p => {
     const progress_percentage = calculateProjectProgress(p);
     return {
       ...p,
+      budget: includeFinancials ? p.budget : null,
+      actual_cost: includeFinancials ? p.actual_cost : null,
       progress_percentage,
       tasks: undefined,
       milestones: undefined
@@ -88,8 +93,9 @@ export const getProjects = async (userId: string, role: string, companyId?: stri
   });
 };
 
-export const getProjectById = async (id: string, companyId?: string | null) => {
+export const getProjectById = async (id: string, companyId?: string | null, role?: string | null) => {
   if (!companyId) return null;
+  const includeFinancials = !role || isOrgFinanceRole(role);
 
   const project = await prisma.project.findFirst({
     where: { id, company_id: companyId },
@@ -109,7 +115,7 @@ export const getProjectById = async (id: string, companyId?: string | null) => {
           assignee: { select: { id: true, name: true } }
         }
       },
-      budgets: true,
+      budgets: includeFinancials,
       _count: { select: { sites: true, tasks: true, milestones: true, workers: true } }
     }
   });
@@ -120,6 +126,9 @@ export const getProjectById = async (id: string, companyId?: string | null) => {
 
   return {
     ...project,
+    budget: includeFinancials ? project.budget : null,
+    actual_cost: includeFinancials ? project.actual_cost : null,
+    budgets: includeFinancials ? project.budgets : [],
     progress_percentage,
   };
 };

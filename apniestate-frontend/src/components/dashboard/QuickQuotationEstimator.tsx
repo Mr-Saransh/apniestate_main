@@ -10,15 +10,14 @@ import UnifiedDocumentEditorModal from '@/components/documents/UnifiedDocumentEd
 import { mapQuotationToDocumentPayload } from '@/utils/documentMappers';
 import type { ClientQuotation, QuotationItem } from '@/components/finance/QuotationsSection';
 
-const QUOTATION_ROLES = ['BUILDER', 'ADMIN', 'ACCOUNTANT', 'PROJECT_MANAGER'];
+const QUOTATION_ROLES = ['BUILDER', 'ADMIN', 'ACCOUNTANT'];
 
 export default function QuickQuotationEstimator() {
   const navigate = useNavigate();
   const { activeProjectId, activeProject } = useProject();
-  const { user, hasPermission } = useAuth();
+  const { user } = useAuth();
 
-  const canAccess =
-    QUOTATION_ROLES.includes(user?.role || '') || hasPermission('finance.create');
+  const canAccess = QUOTATION_ROLES.includes(user?.role || '');
 
   const [clientName, setClientName] = useState('');
   const [selectedSorCode, setSelectedSorCode] = useState(CURRENT_SOR_CATALOG[7]?.sorCode || CURRENT_SOR_CATALOG[0]?.sorCode || '');

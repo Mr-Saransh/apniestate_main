@@ -2,8 +2,11 @@ import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { CreateVendorSchema, UpdateVendorSchema } from "./vendors.schema";
 
-export async function getVendors(userId: string, companyId?: string | null) {
+import { isOrgFinanceRole } from "@/modules/finance/expense-auth";
+
+export async function getVendors(userId: string, companyId?: string | null, role?: string | null) {
   if (!companyId) return [];
+  const includeFinancials = !role || isOrgFinanceRole(role);
   const vendors = await prisma.vendor.findMany({
     where: { company_id: companyId },
     include: {
@@ -11,25 +14,32 @@ export async function getVendors(userId: string, companyId?: string | null) {
         select: { id: true, score: true, comment: true, created_at: true, user: { select: { name: true } } },
         orderBy: { created_at: "desc" },
       },
-      finance_dues: {
+      finance_dues: includeFinancials ? {
         where: { due_type: "VENDOR_PURCHASE" },
         select: { total_amount: true, paid_amount: true, remaining_amount: true, status: true },
-      },
+      } : false,
       _count: { select: { invoices: true, payments: true, ratings: true, purchase_orders: true } },
     },
     orderBy: { name: "asc" },
   });
 
-  return vendors.map(v => {
+  return vendors.map((v: any) => {
     const ratingCount = v.ratings?.length || 0;
     const avgRating = ratingCount > 0
-      ? Number((v.ratings.reduce((sum, r) => sum + r.score, 0) / ratingCount).toFixed(1))
+      ? Number((v.ratings.reduce((sum: number, r: any) => sum + r.score, 0) / ratingCount).toFixed(1))
       : 0;
-    const totalPurchased = (v.finance_dues || []).reduce((sum, d) => sum + (Number(d.total_amount) || 0), 0);
-    const dueAmount = (v.finance_dues || []).reduce((sum, d) => sum + (Number(d.remaining_amount) || 0), 0);
-    const totalPaid = (v.finance_dues || []).reduce((sum, d) => sum + (Number(d.paid_amount) || 0), 0);
+    const totalPurchased = includeFinancials
+      ? (v.finance_dues || []).reduce((sum: number, d: any) => sum + (Number(d.total_amount) || 0), 0)
+      : null;
+    const dueAmount = includeFinancials
+      ? (v.finance_dues || []).reduce((sum: number, d: any) => sum + (Number(d.remaining_amount) || 0), 0)
+      : null;
+    const totalPaid = includeFinancials
+      ? (v.finance_dues || []).reduce((sum: number, d: any) => sum + (Number(d.paid_amount) || 0), 0)
+      : null;
     return {
       ...v,
+      finance_dues: undefined,
       ratingCount,
       avgRating,
       totalPurchased,

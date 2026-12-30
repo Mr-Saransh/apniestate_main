@@ -9,7 +9,7 @@ export const GET = withAuth(async (_req, user) => {
   if (user.role === "SUB_CONTRACTOR") {
     return forbidden("Sub contractors cannot access vendors.");
   }
-  const items = await getVendors(user.sub, user.company_id);
+  const items = await getVendors(user.sub, user.company_id, user.role);
   return ok(items);
 });
 

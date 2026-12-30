@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useMemo, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Plus, X, Truck, FileText, TrendingUp, IndianRupee, ArrowDownLeft, ArrowUpRight, Wallet, PieChart } from 'lucide-react';
+import { Plus, X, Truck, FileText, TrendingUp, IndianRupee, ArrowDownLeft, ArrowUpRight, Wallet, PieChart, Pencil, Trash2 } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { expensesApi, type Expense } from '@/api/expenses';
 import { duesApi, type DuesSummary } from '@/api/dues';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import { isAdminRole } from '@/utils/rbac';
 import UploadInvoiceModal from '@/components/finance/UploadInvoiceModal';
 
 interface CashbookEntry {
@@ -60,6 +62,8 @@ function fmt(n: number) {
 
 export default function FinancePage() {
   const { activeProjectId } = useProject();
+  const { user } = useAuth();
+  const isAdmin = isAdminRole(user);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -69,6 +73,7 @@ export default function FinancePage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [editingCashbookId, setEditingCashbookId] = useState<string | null>(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -131,6 +136,7 @@ export default function FinancePage() {
 
   const handleCloseModal = () => {
     setShowModal(false);
+    setEditingCashbookId(null);
     setType('DEBIT');
     setAmount('');
     setCategory('Materials');
@@ -139,6 +145,28 @@ export default function FinancePage() {
     setDate(new Date().toLocaleDateString('en-CA'));
     setFormError('');
     navigate('/finance', { replace: true });
+  };
+
+  const handleOpenEditCashbook = (tx: { rawId: string; flow: 'IN' | 'OUT'; amount: number; category: string; description: string; reference?: string; date: string }) => {
+    setEditingCashbookId(tx.rawId);
+    setType(tx.flow === 'IN' ? 'CREDIT' : 'DEBIT');
+    setAmount(String(tx.amount));
+    setCategory(tx.category || 'Other Expense');
+    setDescription(tx.description || '');
+    setReference(tx.reference || '');
+    setDate(new Date(tx.date).toLocaleDateString('en-CA'));
+    setFormError('');
+    setShowModal(true);
+  };
+
+  const handleDeleteCashbook = async (rawId: string, label: string) => {
+    if (!confirm(`Delete mistaken transaction "${label}"?`)) return;
+    try {
+      await apiClient.delete(`/cashbook/${rawId}`);
+      loadData();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to delete transaction');
+    }
   };
 
   const handleCreateEntry = async (e: FormEvent) => {
@@ -150,7 +178,7 @@ export default function FinancePage() {
 
     setSaving(true);
     try {
-      await apiClient.post('/cashbook', {
+      const payload = {
         amount: parseFloat(amount),
         type,
         category,
@@ -158,11 +186,16 @@ export default function FinancePage() {
         reference: reference || null,
         date,
         project_id: activeProjectId
-      });
+      };
+      if (editingCashbookId) {
+        await apiClient.patch(`/cashbook/${editingCashbookId}`, payload);
+      } else {
+        await apiClient.post('/cashbook', payload);
+      }
       handleCloseModal();
       loadData();
     } catch (err: any) {
-      setFormError(err.message || 'Failed to create entry');
+      setFormError(err.message || 'Failed to save transaction');
     } finally {
       setSaving(false);
     }
@@ -171,6 +204,7 @@ export default function FinancePage() {
   const recentTransactions = useMemo(() => {
     const cashbookItems = (data?.entries || []).map((entry) => ({
       id: `cb-${entry.id}`,
+      rawId: entry.id,
       flow: (entry.type === 'CREDIT' ? 'IN' : 'OUT') as 'IN' | 'OUT',
       amount: entry.amount,
       category: entry.category,
@@ -182,6 +216,7 @@ export default function FinancePage() {
 
     const expenseItems = expenses.map((e) => ({
       id: `exp-${e.id}`,
+      rawId: e.id,
       flow: 'OUT' as const,
       amount: e.amount,
       category: e.category,
@@ -482,13 +517,35 @@ export default function FinancePage() {
                             {new Date(tx.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {tx.category} · {tx.source}
                           </p>
                         </div>
-                        <p
-                          className={`font-bold text-sm shrink-0 ${
-                            isIn ? 'text-emerald-700' : 'text-red-600'
-                          }`}
-                        >
-                          {isIn ? '+' : '-'}{fmt(tx.amount)}
-                        </p>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <p
+                            className={`font-bold text-sm ${
+                              isIn ? 'text-emerald-700' : 'text-red-600'
+                            }`}
+                          >
+                            {isIn ? '+' : '-'}{fmt(tx.amount)}
+                          </p>
+                          {isAdmin && tx.source === 'Cashbook' && (
+                            <div className="flex items-center gap-0.5 ml-1">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditCashbook(tx)}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-[#2648E7] hover:bg-blue-50 cursor-pointer"
+                                title="Edit Transaction"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCashbook(tx.rawId, tx.description)}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                                title="Delete Transaction"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -503,7 +560,9 @@ export default function FinancePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white w-full max-w-sm rounded-2xl border border-border shadow-xl">
             <div className="flex justify-between items-center p-5 border-b border-border">
-              <h2 className="font-bold text-foreground text-lg" style={{ fontFamily: "var(--font-display)" }}>Add Transaction</h2>
+              <h2 className="font-bold text-foreground text-lg" style={{ fontFamily: "var(--font-display)" }}>
+                {editingCashbookId ? 'Edit Transaction' : 'Add Transaction'}
+              </h2>
               <button onClick={handleCloseModal} className="p-1.5 hover:bg-muted rounded-xl transition-colors">
                 <X size={18} className="text-muted-foreground" />
               </button>

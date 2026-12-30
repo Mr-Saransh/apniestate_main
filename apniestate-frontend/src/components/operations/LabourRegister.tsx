@@ -1,5 +1,6 @@
 import {remember} from "@/field/offline";
 import {useAuth} from "@/context/AuthContext";
+import { canViewCriticalFinance, isAdminRole } from "@/utils/rbac";
 import GroupPhotos,{today} from "@/field/GroupPhotos";
 import { useState, useEffect, useRef } from 'react';
 import { useProject } from '@/context/ProjectContext';
@@ -36,6 +37,8 @@ const EMOJI_MAP: Record<string, string> = {
 
 export default function LabourRegister() {
   const {user}=useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
+  const isAdmin = isAdminRole(user);
   const { activeProject } = useProject();
   const [chosenSite,choose]=useState("");
   const activeSiteId=activeProject?.sites?.find(s=>s.id===chosenSite)?.id||activeProject?.sites?.[0]?.id;
@@ -249,26 +252,37 @@ export default function LabourRegister() {
     doc.text(`Project: ${activeProject?.name || 'N/A'}`, 14, 30);
     doc.text(`Date: ${new Date(date).toLocaleDateString('en-GB')}`, 14, 37);
     doc.text(`Total Workers: ${totalMen}`, 14, 44);
-    doc.text(`Total Cost: Rs${totalCost.toLocaleString()}`, 14, 51);
+    if (canSeeFinance) {
+      doc.text(`Total Cost: Rs${totalCost.toLocaleString()}`, 14, 51);
+    }
 
     const tableData = Object.values(entries).map(entry => {
       const cat = categories.find(c => c.id === entry.category_id);
       if (!cat) return null;
       if (entry.present_count === 0 && entry.half_day_count === 0 && entry.ot_hours === 0) return null;
       const cost = calculateRowTotal(cat.id);
-      return [
-        cat.name,
-        entry.present_count.toString(),
-        entry.half_day_count.toString(),
-        entry.ot_hours.toString(),
-        `Rs${cost.toLocaleString()}`
-      ];
+      return canSeeFinance
+        ? [
+            cat.name,
+            entry.present_count.toString(),
+            entry.half_day_count.toString(),
+            entry.ot_hours.toString(),
+            `Rs${cost.toLocaleString()}`
+          ]
+        : [
+            cat.name,
+            entry.present_count.toString(),
+            entry.half_day_count.toString(),
+            entry.ot_hours.toString(),
+          ];
     }).filter(Boolean) as string[][];
 
     if (tableData.length > 0) {
       autoTable(doc, {
-        startY: 58,
-        head: [['Category', 'Present', 'Half Day', 'OT Hrs', 'Total Cost']],
+        startY: canSeeFinance ? 58 : 51,
+        head: canSeeFinance
+          ? [['Category', 'Present', 'Half Day', 'OT Hrs', 'Total Cost']]
+          : [['Category', 'Present', 'Half Day', 'OT Hrs']],
         body: tableData,
       });
     }
@@ -325,7 +339,7 @@ export default function LabourRegister() {
         </div>
         <div className="flex items-center gap-2">
           <p className="text-xs font-bold text-muted-foreground">
-            Total: {totalMen} workers · <span className="text-foreground font-bold">₹{Math.round(totalCost).toLocaleString('en-IN')}</span>
+            Total: {totalMen} workers{canSeeFinance ? <> · <span className="text-foreground font-bold">₹{Math.round(totalCost).toLocaleString('en-IN')}</span></> : null}
           </p>
           <button onClick={handleDownloadPDF} className="text-[#2648E7] hover:text-blue-800 flex items-center gap-1 text-xs font-semibold bg-[#2648E7]/10 px-2.5 py-1.5 rounded-lg transition-colors">
             <Download size={14} /> PDF
@@ -357,21 +371,25 @@ export default function LabourRegister() {
                   <div>
                     <div className="flex items-center gap-2">
                       <p className="font-bold text-foreground leading-tight text-sm">{cat.name}</p>
-                      <button onClick={() => handleOpenCatModal(cat)} className="text-muted-foreground hover:text-[#2648E7] transition-colors p-1 rounded-md hover:bg-muted" title="Configure Wage">
-                        <Edit2 size={12} />
-                      </button>
+                      {isAdmin && (
+                        <button onClick={() => handleOpenCatModal(cat)} className="text-muted-foreground hover:text-[#2648E7] transition-colors p-1 rounded-md hover:bg-muted" title="Configure Wage">
+                          <Edit2 size={12} />
+                        </button>
+                      )}
                     </div>
-                    {hasWage ? (
-                      <p className="text-xs font-semibold text-muted-foreground mt-0.5">₹{cat.daily_wage} per day</p>
-                    ) : (
-                      <button onClick={() => handleOpenCatModal(cat)} className="text-xs font-bold text-amber-600 hover:text-amber-700 mt-0.5 flex items-center gap-1">
-                        Wage Not Configured <span className="underline">Set →</span>
-                      </button>
+                    {canSeeFinance && (
+                      hasWage ? (
+                        <p className="text-xs font-semibold text-muted-foreground mt-0.5">₹{cat.daily_wage} per day</p>
+                      ) : isAdmin ? (
+                        <button onClick={() => handleOpenCatModal(cat)} className="text-xs font-bold text-amber-600 hover:text-amber-700 mt-0.5 flex items-center gap-1">
+                          Wage Not Configured <span className="underline">Set →</span>
+                        </button>
+                      ) : null
                     )}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  {hasAttendance && (
+                  {canSeeFinance && hasAttendance && (
                     hasWage ? (
                       <div className="text-right">
                         <p className="text-sm font-bold text-foreground leading-tight">₹{Math.round(cost).toLocaleString('en-IN')}</p>
@@ -429,39 +447,50 @@ export default function LabourRegister() {
           );
         })}
 
-        {unaddedCategories.length > 0 ? (
-          <div className="pt-2">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Add more categories</p>
+        {isAdmin && (
+          unaddedCategories.length > 0 ? (
+            <div className="pt-2">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Add more categories</p>
+                <button onClick={() => handleOpenCatModal(null)} className="text-[10px] font-bold text-[#2648E7] uppercase tracking-widest flex items-center gap-1"><Plus size={12} /> New Type</button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {unaddedCategories.map(cat => (
+                  <button
+                    key={cat.id}
+                    onClick={() => {
+                      setEntries(prev => ({ ...prev, [cat.id]: { category_id: cat.id, present_count: 0, half_day_count: 0, ot_hours: 0 } }));
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-border hover:border-[#2648E7] hover:text-[#2648E7] text-foreground text-xs font-bold rounded-xl transition-colors shadow-sm"
+                  >
+                    <Plus size={14} />
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="pt-2 flex justify-end">
               <button onClick={() => handleOpenCatModal(null)} className="text-[10px] font-bold text-[#2648E7] uppercase tracking-widest flex items-center gap-1"><Plus size={12} /> New Type</button>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {unaddedCategories.map(cat => (
-                <button
-                  key={cat.id}
-                  onClick={() => {
-                    setEntries(prev => ({ ...prev, [cat.id]: { category_id: cat.id, present_count: 0, half_day_count: 0, ot_hours: 0 } }));
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-border hover:border-[#2648E7] hover:text-[#2648E7] text-foreground text-xs font-bold rounded-xl transition-colors shadow-sm"
-                >
-                  <Plus size={14} />
-                  {cat.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="pt-2 flex justify-end">
-            <button onClick={() => handleOpenCatModal(null)} className="text-[10px] font-bold text-[#2648E7] uppercase tracking-widest flex items-center gap-1"><Plus size={12} /> New Type</button>
-          </div>
+          )
         )}
       </div>
 
       <div className="fixed bottom-16 left-0 right-0 p-4 bg-white/80 backdrop-blur-md border-t border-border lg:left-64 lg:bottom-0 z-20">
         <div className="max-w-2xl mx-auto flex items-center gap-4">
           <div className="flex-1">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Est. Today Cost</p>
-            <p className="text-lg font-black text-foreground">₨{Math.round(totalCost).toLocaleString()}</p>
+            {canSeeFinance ? (
+              <>
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Est. Today Cost</p>
+                <p className="text-lg font-black text-foreground">₨{Math.round(totalCost).toLocaleString()}</p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Workers Today</p>
+                <p className="text-lg font-black text-foreground">{totalMen} Workers</p>
+              </>
+            )}
           </div>
           <button
             onClick={handleSubmit}

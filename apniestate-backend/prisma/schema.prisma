@@ -477,6 +477,8 @@ model User {
   approved_sc_expenses              SubContractorExpense[]           @relation("SubContractorExpenseApprover")
   approved_sc_tasks                 SubContractorTask[]              @relation("SubContractorTaskApprover")
   hrm_employee_profiles             HrmEmployee[]                    @relation("HrmEmployeeUser")
+  submitted_employee_reports        EmployeeReport[]                 @relation("EmployeeReportReporter")
+  reviewed_employee_reports         EmployeeReport[]                 @relation("EmployeeReportReviewer")
 
   @@index([company_id], name: "idx_user_company_id")
   @@map("users")
@@ -589,6 +591,7 @@ model Project {
 
   subcontractor_assignments SubContractorProjectAssignment[] @relation("SubContractorProject")
   hrm_assigned_employees    HrmEmployee[]                    @relation("HrmEmployeeProject")
+  employee_reports          EmployeeReport[]
 
   @@index([builder_id], name: "idx_projects_builder_id")
   @@index([manager_id], name: "idx_projects_manager_id")
@@ -2041,6 +2044,7 @@ model Company {
   document_templates DocumentTemplate[]
   document_snapshots DocumentSnapshot[]
   email_logs         EmailDeliveryLog[]
+  employee_reports   EmployeeReport[]
 
   subscriptions   Subscription[]
 
@@ -3057,4 +3061,33 @@ model PlatformAction {
   created_at DateTime @default(now())
   @@index([company_id,created_at])
   @@map("platform_actions")
+}
+
+model EmployeeReport {
+  id             String    @id @default(cuid())
+  company_id     String
+  project_id     String?
+  reporter_id    String
+  reporter_role  String
+  category       String    @default("OTHER")
+  priority       String    @default("NORMAL")
+  title          String
+  description    String
+  attachment_url String?
+  is_anonymous   Boolean   @default(false)
+  status         String    @default("OPEN")
+  builder_reply  String?
+  reviewed_by    String?
+  reviewed_at    DateTime?
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  company  Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  project  Project? @relation(fields: [project_id], references: [id], onDelete: SetNull)
+  reporter User     @relation("EmployeeReportReporter", fields: [reporter_id], references: [id], onDelete: Cascade)
+  reviewer User?    @relation("EmployeeReportReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+
+  @@index([company_id, status, created_at], name: "idx_emp_report_company_status")
+  @@index([company_id, reporter_id], name: "idx_emp_report_reporter")
+  @@map("employee_reports")
 }

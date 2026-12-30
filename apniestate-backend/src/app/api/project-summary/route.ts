@@ -5,6 +5,7 @@ import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok } from "@/lib/response";
 import { calculateProjectSpendingSnapshot, getIstDayWindow } from "@/modules/budgets/budgets.service";
+import { assertProjectAccess, isOrgFinanceRole } from "@/modules/finance/expense-auth";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
   try {
@@ -14,6 +15,12 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     if (!projectId) {
       return Response.json({ message: "project_id is required" }, { status: 400 });
     }
+
+    const access = await assertProjectAccess(user, projectId);
+    if (!access.ok) {
+      return Response.json({ message: access.error }, { status: access.status });
+    }
+    const canSeeFinance = isOrgFinanceRole(user.role);
 
     // Verify project exists and user has access
     const project = await prisma.project.findUnique({
@@ -112,8 +119,8 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       });
     }
 
-    // Pending vendor payments
-    if (pendingVendorPayments > 0) {
+    // Pending vendor payments (critical finance only)
+    if (canSeeFinance && pendingVendorPayments > 0) {
       alerts.push({
         type: "VENDOR_PAYMENT",
         message: `${pendingVendorPayments} vendor payment${pendingVendorPayments > 1 ? 's' : ''} due`,
@@ -156,9 +163,9 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     // Use unified Total Spend across Procurement, Expenses, Cashbook, Equipment & Labour
     const calculatedTotalSpent = spendingSnapshot.totalSpent;
 
-    // Budget nearing limit
+    // Budget nearing limit (critical finance only)
     const totalBudget = project.budget || 0;
-    if (totalBudget > 0) {
+    if (canSeeFinance && totalBudget > 0) {
       const rawPct = (calculatedTotalSpent / totalBudget) * 100;
       const pct = rawPct > 0 && rawPct < 1 ? parseFloat(rawPct.toFixed(2)) : Math.round(rawPct);
       if (pct >= 85) {
@@ -215,13 +222,18 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       });
     }
 
+    const filteredRecentActivity = canSeeFinance
+      ? recentActivity
+      : recentActivity.filter((a) => !["Expense", "Invoice", "Cashbook", "PurchaseOrder"].includes(a.entity_type));
+
     return ok({
+      financeRestricted: !canSeeFinance,
       project: {
         id: project.id,
         name: project.name,
         status: project.status,
-        budget: project.budget,
-        actual_cost: calculatedTotalSpent,
+        budget: canSeeFinance ? project.budget : null,
+        actual_cost: canSeeFinance ? calculatedTotalSpent : null,
         start_date: project.start_date,
         end_date: project.end_date,
         progress_percentage: project.progress_percentage || 0,
@@ -232,21 +244,21 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       },
       todaySummary: {
         labourCount,
-        labourCost,
-        todayExpense: spendingSnapshot.today.totalTodaySpend,
+        labourCost: canSeeFinance ? labourCost : null,
+        todayExpense: canSeeFinance ? spendingSnapshot.today.totalTodaySpend : null,
         pendingMaterialRequests,
-        pendingVendorPayments,
-        pendingVendorPaymentAmount,
+        pendingVendorPayments: canSeeFinance ? pendingVendorPayments : 0,
+        pendingVendorPaymentAmount: canSeeFinance ? pendingVendorPaymentAmount : null,
         materialsReceivedToday,
         equipmentRunning,
       },
       projectIntelligence: {
-        budget: project.budget || 0,
-        actualSpend: calculatedTotalSpent,
-        remainingBudget: Math.max(0, (project.budget || 0) - calculatedTotalSpent),
-        todayLabourCost: labourCost,
-        pendingPaymentExposure: pendingVendorPaymentAmount,
-        pendingPaymentCount: pendingVendorPayments,
+        budget: canSeeFinance ? (project.budget || 0) : null,
+        actualSpend: canSeeFinance ? calculatedTotalSpent : null,
+        remainingBudget: canSeeFinance ? Math.max(0, (project.budget || 0) - calculatedTotalSpent) : null,
+        todayLabourCost: canSeeFinance ? labourCost : null,
+        pendingPaymentExposure: canSeeFinance ? pendingVendorPaymentAmount : null,
+        pendingPaymentCount: canSeeFinance ? pendingVendorPayments : 0,
         lowStockCount: actualLowStock.length,
         lowStockItems: actualLowStock.slice(0, 5).map(item => ({
           name: item.material.name,
@@ -276,12 +288,12 @@ export const GET = withAuth(async (req: NextRequest, user) => {
         totalMilestones: milestones.length,
         completedMilestones,
       },
-      recentActivity: recentActivity.map(a => ({
+      recentActivity: filteredRecentActivity.map(a => ({
         id: a.id,
         type: a.entity_type,
         action: a.action,
         description: `${a.user?.name || 'Someone'} ${a.action.toLowerCase()}d ${a.entity_type}`,
-        metadata: a.metadata,
+        metadata: canSeeFinance ? a.metadata : undefined,
         time: a.created_at,
       }))
     });

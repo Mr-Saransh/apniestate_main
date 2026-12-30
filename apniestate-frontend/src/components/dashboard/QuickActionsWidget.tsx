@@ -4,9 +4,12 @@ import { getQuickActionsConfig } from '@/config/navigation.config';
 import { useAuth } from '@/context/AuthContext';
 
 export function QuickActionsWidget() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const navigate = useNavigate();
-  const actions = getQuickActionsConfig(user?.role || 'SITE_SUPERVISOR');
+  const canCreateProjects = (user?.role === 'ADMIN' || user?.role === 'BUILDER') && hasPermission('projects.create');
+  const actions = getQuickActionsConfig(user?.role || 'SITE_SUPERVISOR').filter(
+    (a) => a.path !== '/projects?create=true' || canCreateProjects
+  );
 
   if (!actions || actions.length === 0) return null;
 

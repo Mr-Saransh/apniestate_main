@@ -3,9 +3,13 @@ import { withAuth } from "@/middleware/auth.middleware";
 import { validateBody } from "@/middleware/validate.middleware";
 import { CreateBudgetSchema, PresetBudgetSchema } from "@/modules/budgets/budgets.schema";
 import { getBudgets, createBudget, applyRecommendedPreset, getProjectBudgetSummary } from "@/modules/budgets/budgets.service";
-import { ok, created } from "@/lib/response";
+import { ok, created, forbidden } from "@/lib/response";
+import { isOrgFinanceRole } from "@/modules/finance/expense-auth";
 
-export const GET = withAuth(async (req) => {
+export const GET = withAuth(async (req, user) => {
+  if (!isOrgFinanceRole(user.role)) {
+    return forbidden("Budgets require Builder, Admin, or Accountant access.");
+  }
   const url = new URL(req.url);
   const projectId = url.searchParams.get("project_id") || undefined;
   const summary = url.searchParams.get("summary") === "true";
@@ -20,6 +24,9 @@ export const GET = withAuth(async (req) => {
 });
 
 export const POST = withAuth(async (req, user) => {
+  if (!isOrgFinanceRole(user.role)) {
+    return forbidden("Budgets require Builder, Admin, or Accountant access.");
+  }
   const url = new URL(req.url);
   const isPreset = url.searchParams.get("preset") === "true";
 

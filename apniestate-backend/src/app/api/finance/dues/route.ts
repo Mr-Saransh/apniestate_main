@@ -1,11 +1,15 @@
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
-import { ok, created, badRequest, serverError } from "@/lib/response";
+import { ok, created, badRequest, serverError, forbidden } from "@/lib/response";
+import { isOrgFinanceRole } from "@/modules/finance/expense-auth";
 
 // GET /api/finance/dues
 export const GET = withAuth(async (req, user) => {
   try {
+    if (!isOrgFinanceRole(user.role)) {
+      return forbidden("Vendor dues and payable ledgers require Builder, Admin, or Accountant access.");
+    }
     if (!user.company_id) return badRequest("Company context required");
 
     const url = new URL(req.url);
@@ -78,6 +82,9 @@ export const GET = withAuth(async (req, user) => {
 // POST /api/finance/dues
 export const POST = withAuth(async (req, user) => {
   try {
+    if (!isOrgFinanceRole(user.role)) {
+      return forbidden("Vendor dues and payable ledgers require Builder, Admin, or Accountant access.");
+    }
     if (!user.company_id) return badRequest("Company context required");
 
     const body = await req.json();

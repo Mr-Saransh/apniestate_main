@@ -5,7 +5,7 @@ import { ok, created, badRequest, forbidden, serverError } from "@/lib/response"
 import { assertProjectAccess, resolveUserCompanyId } from "@/modules/finance/expense-auth";
 import { createCompanyQuotation, listCompanyQuotations } from "@/modules/finance/quotations.service";
 
-const ALLOWED_QUOTATION_ROLES = new Set(["BUILDER", "ADMIN", "ACCOUNTANT", "PROJECT_MANAGER"]);
+const ALLOWED_QUOTATION_ROLES = new Set(["BUILDER", "ADMIN", "ACCOUNTANT"]);
 
 export const GET = withAuth(async (req: NextRequest, user) => {
   try {

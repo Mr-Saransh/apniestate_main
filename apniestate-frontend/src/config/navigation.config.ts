@@ -225,7 +225,10 @@ const masterFab: FabAction[] = [
 ];
 
 export function getFabConfig(role: string): FabAction[] {
-  return masterFab;
+  if (role === 'ADMIN' || role === 'BUILDER') {
+    return masterFab;
+  }
+  return masterFab.filter((a) => a.path !== '/projects?create=true');
 }
 
 // ─── Unified Quick Actions Config ─────────────────────────
@@ -238,7 +241,10 @@ const masterQA: QuickAction[] = [
 ];
 
 export function getQuickActionsConfig(role: string): QuickAction[] {
-  return masterQA;
+  if (role === 'ADMIN' || role === 'BUILDER') {
+    return masterQA;
+  }
+  return masterQA.filter((a) => a.path !== '/projects?create=true');
 }
 
 // ─── Route Authorization Helper ──────────────────────────

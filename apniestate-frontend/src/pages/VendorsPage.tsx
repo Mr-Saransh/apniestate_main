@@ -4,6 +4,8 @@ import { Truck, Plus, User, Phone, Mail, MapPin, X, Edit2, Trash2, Star, Message
 import { apiClient } from '@/api/client';
 import { vendorsApi, type Vendor, type VendorRating } from '@/api/vendors';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
+import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 
 const CATEGORIES = ['All', 'Suppliers', 'Consultants', 'Logistics', 'Services'];
 
@@ -24,6 +26,8 @@ interface VendorsPageProps {
 }
 
 export default function VendorsPage({ onRecordMaterialForVendor, externalCreateTrigger }: VendorsPageProps = {}) {
+  const { user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -295,8 +299,8 @@ export default function VendorsPage({ onRecordMaterialForVendor, externalCreateT
                   )}
                 </div>
 
-                {/* Connected Materials & Finance Ledger Strip */}
-                {(Number(vendor.orderCount || 0) > 0 || Number(vendor.totalPurchased || 0) > 0 || Number(vendor.dueAmount || 0) > 0) && (
+                {/* Connected Materials & Finance Ledger Strip (financial totals only for privileged roles) */}
+                {canSeeFinance && (Number(vendor.orderCount || 0) > 0 || Number(vendor.totalPurchased || 0) > 0 || Number(vendor.dueAmount || 0) > 0) && (
                   <div className="grid grid-cols-3 gap-1.5 px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200/70 text-[11px]">
                     <div>
                       <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">Entries</span>

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { getRolePermissions, getAllPermissions } from "@/modules/permissions/permissions.service";
+import { isWorkspaceAdminRole } from "@/middleware/policy";
 import { ok } from "@/lib/response";
 
 export const GET = withAuth(async (_req, user) => {
@@ -15,7 +16,10 @@ export const GET = withAuth(async (_req, user) => {
   }
 
   const perms = await getRolePermissions(user.role);
-  const permissionsList = perms.map(p => p.permission.module + "." + p.permission.action);
+  const rawPermissions = perms.map(p => p.permission.module + "." + p.permission.action);
+  const permissionsList = isWorkspaceAdminRole(user.role)
+    ? rawPermissions
+    : rawPermissions.filter((p) => !["projects.create", "projects.update", "projects.delete"].includes(p));
   // Shared workspaces combine multiple modules. Keep the entry point visible
   // when a role can use one of its tabs. Writes have their own API policy.
   if (permissionsList.some(p => ["inventory.read","material-requests.read","vendors.read"].includes(p)))
@@ -27,6 +31,6 @@ export const GET = withAuth(async (_req, user) => {
   return ok({
     role: user.role,
     permissions: permissionsList,
-    isAdmin: false,
+    isAdmin: isWorkspaceAdminRole(user.role),
   });
 });

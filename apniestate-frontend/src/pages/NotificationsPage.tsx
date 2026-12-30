@@ -101,6 +101,12 @@ export default function NotificationsPage() {
       }
     }
 
+    // Employee reports go straight to /employee-reports for all roles
+    if (n.entity_type === 'EmployeeReport') {
+      navigate('/employee-reports');
+      return;
+    }
+
     // 2. Telecallers / CRM-only staff: STRICTLY confine to CRM routes
     if (isCrmOnly || crmRole === 'TELECALLER') {
       if (n.link && n.link.startsWith('/crm')) {

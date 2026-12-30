@@ -1,17 +1,28 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/middleware/auth.middleware';
+import { isOrgFinanceRole } from '@/modules/finance/expense-auth';
 
 export const GET = withAuth(async (request: any, user) => {
   try {
     if (!user.company_id) return NextResponse.json({ success: false, error: 'User has no company' }, { status: 403 });
+    const canSeeFinance = isOrgFinanceRole(user.role);
 
     const categories = await prisma.labourCategory.findMany({
       where: { company_id: user.company_id },
       orderBy: { created_at: 'desc' }
     });
 
-    return NextResponse.json({ success: true, data: categories });
+    const data = canSeeFinance
+      ? categories
+      : categories.map((c) => ({
+          ...c,
+          daily_wage: null,
+          half_day_multiplier: null,
+          ot_multiplier: null,
+        }));
+
+    return NextResponse.json({ success: true, data });
   } catch (error: any) {
     console.error('Fetch categories error:', error);
     return NextResponse.json({ success: false, error: error.message || 'Failed to fetch categories' }, { status: 500 });

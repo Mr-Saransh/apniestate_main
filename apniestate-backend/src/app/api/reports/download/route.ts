@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
+import { assertProjectAccess, isOrgFinanceRole } from "@/modules/finance/expense-auth";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
   const { searchParams } = new URL(req.url);
@@ -11,6 +12,15 @@ export const GET = withAuth(async (req: NextRequest, user) => {
 
   if (!projectId || !type) {
     return NextResponse.json({ error: 'project_id and type are required' }, { status: 400 });
+  }
+
+  const access = await assertProjectAccess(user, projectId);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
+  }
+  const canSeeFinance = isOrgFinanceRole(user.role);
+  if (type === 'Finance Report' && !canSeeFinance) {
+    return NextResponse.json({ error: 'Finance reports require Builder, Admin, or Accountant access.' }, { status: 403 });
   }
 
   // Parse start of fromDate (00:00:00.000) and end of toDate (23:59:59.999) safely
@@ -106,12 +116,21 @@ export const GET = withAuth(async (req: NextRequest, user) => {
         orderBy: { date: 'desc' }
       });
 
-      csv = 'Date,Site,Category,Daily Wage,Present,Half Day,OT Hours,Total Cost\n';
+      csv = canSeeFinance
+        ? 'Date,Site,Category,Daily Wage,Present,Half Day,OT Hours,Total Cost\n'
+        : 'Date,Site,Category,Present,Half Day,OT Hours\n';
       logs.forEach(l => {
         const catName = l.category?.name || 'Unknown';
-        const wage = l.category?.daily_wage || 0;
-        const total = l.total_cost || (l.present_count * wage + l.half_day_count * wage * (l.category?.half_day_multiplier || 0.5) + l.ot_hours * wage * (l.category?.ot_multiplier || 1.5) / 8);
-        csv += `${new Date(l.date).toISOString().split('T')[0]},"${(l.site?.name || '').replace(/"/g, '""')}","${catName.replace(/"/g, '""')}",${wage},${l.present_count},${l.half_day_count},${l.ot_hours},${total.toFixed(2)}\n`;
+        const dStr = new Date(l.date).toISOString().split('T')[0];
+        const siteStr = (l.site?.name || '').replace(/"/g, '""');
+        const catStr = catName.replace(/"/g, '""');
+        if (canSeeFinance) {
+          const wage = l.category?.daily_wage || 0;
+          const total = l.total_cost || (l.present_count * wage + l.half_day_count * wage * (l.category?.half_day_multiplier || 0.5) + l.ot_hours * wage * (l.category?.ot_multiplier || 1.5) / 8);
+          csv += `${dStr},"${siteStr}","${catStr}",${wage},${l.present_count},${l.half_day_count},${l.ot_hours},${total.toFixed(2)}\n`;
+        } else {
+          csv += `${dStr},"${siteStr}","${catStr}",${l.present_count},${l.half_day_count},${l.ot_hours}\n`;
+        }
       });
       filename = `labour_report${dateSuffix}.csv`;
     }

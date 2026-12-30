@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, Suspense } from 'react';
-import { MapPin, Bell, Menu, ChevronDown, Check, Building2, Plus, Sparkles, Briefcase, HelpCircle } from 'lucide-react';
+import { MapPin, Bell, Menu, ChevronDown, Check, Building2, Plus, Sparkles, Briefcase, HelpCircle, MessageSquareWarning } from 'lucide-react';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { useAppMode } from '@/context/AppModeContext';
@@ -28,11 +28,12 @@ function StatusBadge({ status }: { status: string }) {
 
 export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const { projects, activeProject, activeProjectId, setActiveProjectId } = useProject();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { mode, isCrmOnly } = useAppMode();
   const navigate = useNavigate();
   const location = useLocation();
   const crmRole = getUserCrmRole(user);
+  const canCreateProjects = (user?.role === 'ADMIN' || user?.role === 'BUILDER') && hasPermission('projects.create');
   const initials = user?.name ? user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : 'AS';
   
   const [showSwitcher, setShowSwitcher] = useState(false);
@@ -199,14 +200,16 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
                     ))
                   )}
                 </div>
-                <div className="p-2 border-t border-border">
-                  <button 
-                    onClick={() => { setShowSwitcher(false); navigate('/projects?create=true'); }}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm text-slate-700 hover:bg-slate-100 transition-colors"
-                  >
-                    <Plus size={16} /> Create New Project
-                  </button>
-                </div>
+                {canCreateProjects && (
+                  <div className="p-2 border-t border-border">
+                    <button 
+                      onClick={() => { setShowSwitcher(false); navigate('/projects?create=true'); }}
+                      className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-semibold text-sm text-slate-700 hover:bg-slate-100 transition-colors"
+                    >
+                      <Plus size={16} /> Create New Project
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -215,6 +218,15 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
 
       {/* Right icons */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => navigate('/employee-reports')}
+          className="relative size-9 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+          title={user?.role === 'BUILDER' || user?.role === 'ADMIN' ? 'Employee Reports Inbox' : 'Report to Builder'}
+          aria-label="Employee Reports"
+        >
+          <MessageSquareWarning size={18} className="text-white" />
+        </button>
         <button
           type="button"
           data-tour="topbar-help"

@@ -128,7 +128,9 @@ export default function SubscriptionPage() {
               if (verifyRes.data.accessToken && verifyRes.data.user) {
                 setAuthSession(verifyRes.data.accessToken, verifyRes.data.user);
               }
-              navigate((verifyRes.data.user?.company_id || user?.company_id) ? '/dashboard' : '/projects?create=true', { replace: true });
+              const targetRole = verifyRes.data.user?.role || user?.role || '';
+              const canCreateFirst = targetRole === 'BUILDER' || targetRole === 'ADMIN';
+              navigate((verifyRes.data.user?.company_id || user?.company_id) ? '/dashboard' : (canCreateFirst ? '/projects?create=true' : '/projects'), { replace: true });
             } else {
               setError('Payment verification failed. Please contact support.');
             }

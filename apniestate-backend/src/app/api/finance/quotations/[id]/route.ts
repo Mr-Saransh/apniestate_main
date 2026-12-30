@@ -8,7 +8,7 @@ import {
   updateCompanyQuotation,
 } from "@/modules/finance/quotations.service";
 
-const ALLOWED_QUOTATION_ROLES = new Set(["BUILDER", "ADMIN", "ACCOUNTANT", "PROJECT_MANAGER"]);
+const ALLOWED_QUOTATION_ROLES = new Set(["BUILDER", "ADMIN", "ACCOUNTANT"]);
 
 export const GET = withAuth(async (_req: NextRequest, user, { params }: { params: Promise<{ id: string }> }) => {
   try {

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ok } from "@/lib/response";
 import { calculateProjectSpendingSnapshot, getIstDayWindow } from "@/modules/budgets/budgets.service";
 import { calculateScheduleStatus } from "@/lib/schedule";
+import { assertProjectAccess, isOrgFinanceRole } from "@/modules/finance/expense-auth";
 
 /**
  * GET /api/project-intelligence?project_id=xxx
@@ -22,6 +23,12 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     if (!projectId) {
       return Response.json({ message: "project_id is required" }, { status: 400 });
     }
+
+    const access = await assertProjectAccess(user, projectId);
+    if (!access.ok) {
+      return Response.json({ message: access.error }, { status: access.status });
+    }
+    const canSeeFinance = isOrgFinanceRole(user.role);
 
     // Verify project exists and user has access
     const project = await prisma.project.findUnique({
@@ -444,34 +451,56 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       suggestions = [];
     }
 
+    const opsCompositeScore = Math.round(scheduleScore * 0.54 + opsScore * 0.46);
+    const effectiveCompositeScore = canSeeFinance ? compositeScore : opsCompositeScore;
+    let effectiveOverallStatus = "Optimal";
+    if (effectiveCompositeScore < 60) effectiveOverallStatus = "Critical";
+    else if (effectiveCompositeScore < 75) effectiveOverallStatus = "Watch";
+    else if (effectiveCompositeScore < 90) effectiveOverallStatus = "Stable";
+
+    const filteredInsights = canSeeFinance
+      ? insights
+      : insights.filter((ins) => ins.type !== "MONEY_LEAKAGE" && ins.type !== "BUDGET_CRITICAL");
+
     return ok({
+      financeRestricted: !canSeeFinance,
       project: {
         id: project.id,
         name: project.name,
         status: project.status,
-        budget: project.budget,
-        actualSpend,
+        budget: canSeeFinance ? project.budget : null,
+        actualSpend: canSeeFinance ? actualSpend : null,
         startDate: project.start_date,
         endDate: project.end_date,
         progressPercentage: project.progress_percentage || 0,
       },
       health: {
-        compositeScore,
-        overallStatus,
+        compositeScore: effectiveCompositeScore,
+        overallStatus: effectiveOverallStatus,
         factors: {
-          finance: { score: financeScore, status: financeScore >= 90 ? "OPTIMAL" : financeScore >= 75 ? "WATCH" : "CRITICAL" },
+          ...(canSeeFinance
+            ? { finance: { score: financeScore, status: financeScore >= 90 ? "OPTIMAL" : financeScore >= 75 ? "WATCH" : "CRITICAL" } }
+            : {}),
           procurement: { score: 100, status: "OPTIMAL" },
           schedule: { score: scheduleScore, status: scheduleScore >= 90 ? "OPTIMAL" : scheduleScore >= 75 ? "WATCH" : "CRITICAL" },
           operations: { score: opsScore, status: opsScore >= 90 ? "OPTIMAL" : opsScore >= 75 ? "WATCH" : "CRITICAL" },
         },
-        budgetUtilization,
-        actualSpend,
-        totalBudget,
-        budgetBreakdown,
-        pendingPaymentExposure,
-        pendingPaymentCount: unpaidInvoices.length,
+        budgetUtilization: canSeeFinance ? budgetUtilization : null,
+        actualSpend: canSeeFinance ? actualSpend : null,
+        totalBudget: canSeeFinance ? totalBudget : null,
+        budgetBreakdown: canSeeFinance ? budgetBreakdown : [],
+        pendingPaymentExposure: canSeeFinance ? pendingPaymentExposure : null,
+        pendingPaymentCount: canSeeFinance ? unpaidInvoices.length : 0,
       },
-      moneyLeakage: moneyLeakageData,
+      moneyLeakage: canSeeFinance
+        ? moneyLeakageData
+        : {
+            totalLeakageAmount: null,
+            leakageCount: 0,
+            riskLevel: "RESTRICTED",
+            items: [],
+            categoryBreakdown: [],
+          },
       qomVariances,
       workTables,
       workTableStats,
@@ -490,16 +519,16 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       },
       workforce: {
         todayCount: todayLabourCount,
-        todayCost: todayLabourCost,
+        todayCost: canSeeFinance ? todayLabourCost : null,
         dprSubmitted: todayDprCount,
         activeSites: activeSites.length,
         equipmentRunning,
       },
       bottlenecks,
-      insights,
-      suggestions,
+      insights: filteredInsights,
+      suggestions: canSeeFinance ? suggestions : [],
       milestonesExist: milestones.length > 0,
-      hasBudget: totalBudget > 0,
+      hasBudget: canSeeFinance ? totalBudget > 0 : false,
       hasBoq: false,
     });
   } catch (error: any) {
