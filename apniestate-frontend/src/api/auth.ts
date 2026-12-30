@@ -83,6 +83,22 @@ export const authApi = {
   sendOtp: (email: string, type?: 'signup' | 'login' | 'invitation') =>
     apiClient.post<{success: boolean, message: string}>('/auth/send-otp', { email, type }),
 
+  forgotPassword: (email: string) =>
+    apiClient.post<{ cooldownSeconds: number }>('/auth/forgot-password', { email }, { skipOfflineQueue: true }),
+
+  verifyResetOtp: (email: string, otp: string) =>
+    apiClient.post<{ resetToken: string; expiresInSeconds: number }>(
+      '/auth/verify-reset-otp',
+      { email, otp },
+      { skipOfflineQueue: true }
+    ),
+
+  resetPassword: (
+    payload:
+      | { resetToken: string; newPassword: string }
+      | { email: string; otp: string; newPassword: string }
+  ) => apiClient.post<null>('/auth/reset-password', payload, { skipOfflineQueue: true }),
+
   switchWorkspace: (companyId: string, role: string) =>
     apiClient.post<AuthResponse>('/auth/switch-workspace', { company_id: companyId, role }),
 

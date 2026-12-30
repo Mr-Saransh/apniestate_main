@@ -4,6 +4,15 @@ import { getCompanySettingJson } from "@/lib/company-settings";
 
 const HARD_EXCLUDED_EMAILS = new Set(["admin@gmail.com"]);
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export interface EmailAttachment {
   filename: string;
   content: Buffer;
@@ -446,6 +455,140 @@ export const mailerService = {
           <p style="font-size: 12px; color: #64748b; margin-top: 20px;">
             If you have any questions regarding your payslip, please reach out to HR or Finance.
           </p>
+        </div>
+      `,
+    });
+  },
+
+  async sendPasswordResetOtpEmail(params: {
+    to: string;
+    otp: string;
+    recipientName?: string | null;
+    recipientUserId?: string | null;
+    companyId?: string | null;
+    requestedAtIst?: string;
+    transportOverride?: EmailDispatchOptions["transportOverride"];
+  }) {
+    const safeName = params.recipientName ? escapeHtml(params.recipientName.trim()) : "";
+    const safeOtp = escapeHtml(params.otp);
+    const requestedAt = escapeHtml(
+      params.requestedAtIst ||
+        new Date().toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          dateStyle: "medium",
+          timeStyle: "short",
+        }) + " IST"
+    );
+
+    return dispatchEmail({
+      to: params.to,
+      subject: `${params.otp} is your Apniestate password reset code`,
+      fromName: "Apniestate Security",
+      emailType: "OTP",
+      companyId: params.companyId || null,
+      recipientUserId: params.recipientUserId || null,
+      referenceType: "PASSWORD_RESET",
+      referenceId: params.recipientUserId || undefined,
+      transportOverride: params.transportOverride,
+      metadata: {
+        purpose: "password_reset",
+        requestedAt,
+      },
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background-color: #f8fafc; padding: 32px 16px;">
+          <div style="max-width: 540px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden;">
+            <div style="background: linear-gradient(135deg, #0a3d91 0%, #2648e7 100%); padding: 24px 28px; color: #ffffff;">
+              <p style="margin: 0; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; opacity: 0.85;">Account Security</p>
+              <h1 style="margin: 6px 0 0 0; font-size: 20px; font-weight: 700;">Password Reset Verification</h1>
+            </div>
+            <div style="padding: 28px; color: #1e293b;">
+              <p style="margin: 0 0 14px 0; font-size: 15px;">Hello${safeName ? ` <strong>${safeName}</strong>` : ""},</p>
+              <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #334155;">
+                We received a request to reset the password for your Apniestate account (requested on ${requestedAt}). Use the one-time verification code below to continue:
+              </p>
+              <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px 16px; text-align: center; margin: 0 0 22px 0;">
+                <div style="font-size: 11px; font-weight: 700; color: #475569; letter-spacing: 1.2px; text-transform: uppercase; margin-bottom: 8px;">6-Digit Verification Code</div>
+                <div style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #0f172a;">${safeOtp}</div>
+              </div>
+              <div style="background-color: #fffbeb; border-left: 3px solid #f59e0b; padding: 12px 14px; border-radius: 4px; margin-bottom: 18px;">
+                <p style="margin: 0; font-size: 13px; color: #78350f; line-height: 1.5;">
+                  <strong>Valid for 10 minutes • Single-use only.</strong> Never share this code with anyone. Apniestate team members will never ask for your verification code.
+                </p>
+              </div>
+              <p style="margin: 0; font-size: 13px; color: #64748b; line-height: 1.5;">
+                Didn't request a password reset? You can safely ignore this email — your password will remain unchanged and active sessions will stay protected.
+              </p>
+            </div>
+            <div style="padding: 16px 28px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
+              <p style="margin: 0; font-size: 11px; color: #94a3b8;">
+                Automated security message from Apniestate &bull; Do not reply to this email
+              </p>
+            </div>
+          </div>
+        </div>
+      `,
+    });
+  },
+
+  async sendPasswordChangedEmail(params: {
+    to: string;
+    recipientName?: string | null;
+    recipientUserId?: string | null;
+    companyId?: string | null;
+    changedAtIst?: string;
+    transportOverride?: EmailDispatchOptions["transportOverride"];
+  }) {
+    const safeName = params.recipientName ? escapeHtml(params.recipientName.trim()) : "";
+    const changedAt = escapeHtml(
+      params.changedAtIst ||
+        new Date().toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          dateStyle: "medium",
+          timeStyle: "short",
+        }) + " IST"
+    );
+
+    return dispatchEmail({
+      to: params.to,
+      subject: "Your Apniestate password was changed",
+      fromName: "Apniestate Security",
+      emailType: "SYSTEM",
+      companyId: params.companyId || null,
+      recipientUserId: params.recipientUserId || null,
+      referenceType: "PASSWORD_RESET_CONFIRM",
+      referenceId: params.recipientUserId || undefined,
+      transportOverride: params.transportOverride,
+      metadata: {
+        purpose: "password_changed_alert",
+        changedAt,
+      },
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background-color: #f8fafc; padding: 32px 16px;">
+          <div style="max-width: 540px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden;">
+            <div style="background-color: #0f172a; padding: 22px 28px; color: #ffffff;">
+              <p style="margin: 0; font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #94a3b8;">Security Alert</p>
+              <h1 style="margin: 6px 0 0 0; font-size: 20px; font-weight: 700;">Password Successfully Updated</h1>
+            </div>
+            <div style="padding: 28px; color: #1e293b;">
+              <p style="margin: 0 0 14px 0; font-size: 15px;">Hello${safeName ? ` <strong>${safeName}</strong>` : ""},</p>
+              <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.6; color: #334155;">
+                Your Apniestate account password was changed on <strong>${changedAt}</strong>.
+              </p>
+              <p style="margin: 0 0 18px 0; font-size: 14px; line-height: 1.6; color: #334155;">
+                For your protection, all previously signed-in sessions across web browsers and mobile devices have been signed out automatically.
+              </p>
+              <div style="background-color: #fef2f2; border-left: 3px solid #ef4444; padding: 12px 14px; border-radius: 4px;">
+                <p style="margin: 0; font-size: 13px; color: #991b1b; line-height: 1.5;">
+                  <strong>Wasn't you?</strong> Contact your organization administrator or Apniestate support immediately to secure your account.
+                </p>
+              </div>
+            </div>
+            <div style="padding: 16px 28px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
+              <p style="margin: 0; font-size: 11px; color: #94a3b8;">
+                Automated security message from Apniestate &bull; Do not reply to this email
+              </p>
+            </div>
+          </div>
         </div>
       `,
     });

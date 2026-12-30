@@ -270,6 +270,9 @@ class ApiClient {
           response.status === 401 &&
           !endpoint.includes('/auth/login') &&
           !endpoint.includes('/auth/signup') &&
+          !endpoint.includes('/auth/forgot-password') &&
+          !endpoint.includes('/auth/verify-reset-otp') &&
+          !endpoint.includes('/auth/reset-password') &&
           !endpoint.includes('/auth/refresh') &&
           !endpoint.includes('/auth/logout') &&
           retries > 0

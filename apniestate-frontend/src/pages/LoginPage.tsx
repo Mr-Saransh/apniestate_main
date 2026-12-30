@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, Link, useNavigate } from 'react-router-dom';
+import { Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { authApi } from '@/api/auth';
 import { ApiError } from '@/api/client';
@@ -9,8 +9,10 @@ import '@/styles/login.css';
 
 export default function LoginPage() {
   const { login, isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
-  const [identifier, setIdentifier] = useState('');
+  const prefilledEmail = ((location.state as { email?: string } | null)?.email || '').trim();
+  const [identifier, setIdentifier] = useState(prefilledEmail);
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password');
@@ -303,7 +305,13 @@ export default function LoginPage() {
                     />
                     <span>Remember me</span>
                   </label>
-                  <a href="#" className="forgot-password">Forgot Password?</a>
+                  <Link
+                    to="/forgot-password"
+                    state={identifier.includes('@') ? { email: identifier.trim() } : undefined}
+                    className="forgot-password"
+                  >
+                    Forgot Password?
+                  </Link>
                 </div>
 
                 <button

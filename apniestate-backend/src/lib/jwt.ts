@@ -29,6 +29,58 @@ export function signRefreshToken(sub: string, sid: string) {
   } as jwt.SignOptions);
 }
 
+export function passwordFingerprint(passwordHash: string): string {
+  return createHmac("sha256", secret("JWT_SECRET"))
+    .update("apniestate/pwd-fp/v1\0")
+    .update(passwordHash)
+    .digest("hex")
+    .slice(0, 24);
+}
+
+export function signPasswordResetToken(params: { sub: string; email: string; pwd_fp: string }) {
+  return jwt.sign(
+    {
+      sub: params.sub,
+      email: params.email.trim().toLowerCase(),
+      pwd_fp: params.pwd_fp,
+      kind: "password_reset",
+    },
+    secret("JWT_SECRET"),
+    {
+      algorithm: "HS256",
+      expiresIn: "10m",
+      jwtid: randomUUID(),
+    }
+  );
+}
+
+export function verifyPasswordResetToken(
+  token: string
+): { sub: string; email: string; pwd_fp: string; jti: string } | null {
+  try {
+    const data = jwt.verify(token, secret("JWT_SECRET"), { algorithms: ["HS256"] });
+    if (
+      typeof data !== "string" &&
+      data.kind === "password_reset" &&
+      typeof data.sub === "string" &&
+      typeof data.email === "string" &&
+      typeof data.pwd_fp === "string" &&
+      typeof data.jti === "string" &&
+      data.exp
+    ) {
+      return {
+        sub: data.sub,
+        email: data.email,
+        pwd_fp: data.pwd_fp,
+        jti: data.jti,
+      };
+    }
+  } catch {
+    /* Invalid or expired reset token */
+  }
+  return null;
+}
+
 function verify(token: string, kind: "access" | "refresh") {
   try {
     const key = secret(kind === "access" ? "JWT_SECRET" : "JWT_REFRESH_SECRET");

@@ -43,6 +43,7 @@ function HomeRoute() {
 
 // Lazy-loaded pages for lightning-fast initial load & route code splitting
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
+const ForgotPasswordPage = lazy(() => import('@/pages/ForgotPasswordPage'));
 const LandingPage = lazy(() => import('@/pages/LandingPageV3'));
 const SignupPage = lazy(() => import('@/pages/SignupPage'));
 const MyInvitationsPage = lazy(() => import('@/pages/MyInvitationsPage'));
@@ -138,6 +139,7 @@ export default function App() {
                   <Routes>
                     {/* Public routes */}
                     <Route path="/login" element={<LoginPage />} />
+                    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                     <Route path="/signup" element={<SignupPage />} />
                     <Route path="/" element={<HomeRoute />} />
                     <Route path="/landing" element={<LandingPage />} />
