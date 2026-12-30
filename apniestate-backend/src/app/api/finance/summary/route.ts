@@ -3,6 +3,7 @@ import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok } from "@/lib/response";
 import { assertProjectAccess } from "@/modules/finance/expense-auth";
+import { calculateProjectSpendingSnapshot } from "@/modules/budgets/budgets.service";
 
 export const GET = withAuth(async (req, user) => {
   const url = new URL(req.url);
@@ -39,12 +40,10 @@ export const GET = withAuth(async (req, user) => {
     project,
     budgets,
     expenses,
-    pos,
-    equipment,
-    sites,
     cashbook,
     payments,
     invoices,
+    spendingSnapshot,
   ] = await Promise.all([
     prisma.project.findUnique({
       where: { id: projectId },
@@ -52,17 +51,10 @@ export const GET = withAuth(async (req, user) => {
     }),
     prisma.budget.findMany({ where: { project_id: projectId } }),
     prisma.expense.findMany({ where: { project_id: projectId } }),
-    prisma.purchaseOrder.findMany({
-      where: { project_id: projectId, status: { in: ['APPROVED', 'SENT', 'DELIVERED', 'PARTIAL'] } },
-    }),
-    prisma.equipment.findMany({ where: { project_id: projectId } }),
-    prisma.site.findMany({
-      where: { project_id: projectId },
-      select: { id: true },
-    }),
     prisma.cashbook.findMany({ where: { project_id: projectId } }),
     prisma.payment.count({ where: { company_id: companyId } }),
     prisma.invoice.count({ where: { project_id: projectId, company_id: companyId } }),
+    calculateProjectSpendingSnapshot(projectId),
   ]);
 
   // 1. Calculate Budget
@@ -71,38 +63,12 @@ export const GET = withAuth(async (req, user) => {
     totalBudget = budgets.reduce((s, b) => s + b.allocated, 0);
   }
 
-  // 2. Direct Expenses
-  const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
-
-  // 3. Purchases (Approved POs)
-  const totalPurchases = pos.reduce((s, p) => s + p.total_amount, 0);
-
-  // 4. Equipment Cost
-  const totalEquipmentCost = equipment.reduce((s, e) => s + e.rental_cost + e.fuel_cost, 0);
-
-  // 5. Labour Cost
-  const siteIds = sites.map(s => s.id);
-  let totalLabourCost = 0;
-  if (siteIds.length > 0) {
-    const logs = await prisma.labourLog.findMany({
-      where: { site_id: { in: siteIds } },
-      include: { category: true },
-    });
-    totalLabourCost = logs.reduce((s, log) => {
-      const dailyWage = log.category?.daily_wage || 0;
-      const otMultiplier = log.category?.ot_multiplier || 1.5;
-      const halfMultiplier = log.category?.half_day_multiplier || 0.5;
-
-      const regularCost = log.present_count * dailyWage;
-      const halfCost = log.half_day_count * (dailyWage * halfMultiplier);
-      const otCost = log.ot_hours * ((dailyWage / 8) * otMultiplier);
-
-      return s + regularCost + halfCost + otCost;
-    }, 0);
-  }
-
-  // Calculate Total Spent (Accrued)
-  const totalSpent = totalExpenses + totalPurchases + totalEquipmentCost + totalLabourCost;
+  // 2. Unified Total Spent & Breakdown (zero double-count)
+  const totalExpenses = spendingSnapshot.breakdown.directExpenses;
+  const totalPurchases = spendingSnapshot.breakdown.materials;
+  const totalEquipmentCost = spendingSnapshot.breakdown.equipment;
+  const totalLabourCost = spendingSnapshot.breakdown.labour;
+  const totalSpent = spendingSnapshot.totalSpent;
   const budgetVariance = totalBudget - totalSpent;
 
   // 6. Cashbook calculations

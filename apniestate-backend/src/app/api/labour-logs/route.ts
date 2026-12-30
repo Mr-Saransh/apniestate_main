@@ -48,6 +48,7 @@ import sharp from "sharp";
 import {badRequest,conflict,forbidden,ok,serverError} from "@/lib/response";
 import {capture,verifyLocation,workDay} from "@/lib/location";
 import {privatePhotos,retentionDays} from "@/storage/evidence";
+import {syncProjectFinancialSnapshots} from "@/modules/budgets/budgets.service";
 
 const count=z.number().int().min(0).max(100000);
 const payload=z.object({
@@ -142,6 +143,7 @@ export const POST=withAuth(async(req,user)=>{
         else await tx.expense.delete({where:{id:expenses[0].id}});
       }else if(amount>0) await tx.expense.create({data});
     },{timeout:20000});
+    await syncProjectFinancialSnapshots(site.project_id);
     return ok({success:true,result:verified?.result});
   }catch(error){
     if(stored){

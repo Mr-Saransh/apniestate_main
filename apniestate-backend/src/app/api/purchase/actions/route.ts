@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/middleware/auth.middleware';
+import { getIstDayWindow, syncProjectFinancialSnapshots } from '@/modules/budgets/budgets.service';
 
 export const POST = withAuth(async (request: Request, user: any) => {
   try {
@@ -632,8 +633,9 @@ export const POST = withAuth(async (request: Request, user: any) => {
         });
 
         return po;
-      });
+      }, { maxWait: 10000, timeout: 30000 });
 
+      await syncProjectFinancialSnapshots(projectId);
       return NextResponse.json({ success: true, po: poResult });
     }
 
@@ -653,6 +655,7 @@ export const POST = withAuth(async (request: Request, user: any) => {
         where: { id: poId },
         data: { status }
       });
+      await syncProjectFinancialSnapshots(updated.project_id);
       return NextResponse.json({ success: true, po: updated });
     }
 
@@ -859,8 +862,9 @@ export const POST = withAuth(async (request: Request, user: any) => {
         });
 
         return newGrn;
-      });
+      }, { maxWait: 10000, timeout: 30000 });
 
+      await syncProjectFinancialSnapshots(po.project_id || projectId);
       return NextResponse.json({ success: true, grn: result });
     }
 
@@ -1017,7 +1021,7 @@ export const POST = withAuth(async (request: Request, user: any) => {
           }
         }
         return consumptions;
-      });
+      }, { maxWait: 10000, timeout: 30000 });
       return NextResponse.json({ success: true, consumptions: result });
     }
 
@@ -1034,6 +1038,7 @@ export const POST = withAuth(async (request: Request, user: any) => {
         quality = 'GOOD',
         deliveryDate,
         deliveryTime,
+        deliveryTimestampIso,
         deliverySpeed = 'ON_TIME',
         challanNumber,
         remarks,
@@ -1044,11 +1049,11 @@ export const POST = withAuth(async (request: Request, user: any) => {
         return NextResponse.json({ error: 'projectId is required' }, { status: 400 });
       }
       const validRawItems = (items || []).filter(
-        (it: any) => String(it.materialName || '').trim() && Number(it.quantity) > 0
+        (it: any) => String(it.materialName || '').trim().length > 0
       );
       if (validRawItems.length === 0) {
         return NextResponse.json(
-          { error: 'Please add at least one material with quantity greater than 0.' },
+          { error: 'Please enter at least one material item.' },
           { status: 400 }
         );
       }
@@ -1068,7 +1073,7 @@ export const POST = withAuth(async (request: Request, user: any) => {
           });
         }
 
-        // 2. Resolve or Create Connected Vendor
+        // 2. Resolve or Create Connected Vendor (completely optional)
         let resolvedVendor: any = null;
         if (vendorId && vendorId !== '__NEW__' && vendorId !== '__DIRECT__') {
           resolvedVendor = await tx.vendor.findUnique({ where: { id: vendorId } });
@@ -1113,7 +1118,7 @@ export const POST = withAuth(async (request: Request, user: any) => {
           }
         }
 
-        // 3. Resolve Materials, Accepted Qty & Value
+        // 3. Resolve Materials, Qty/Rate OR Direct Total Amount
         let totalOrderedAmount = 0;
         let totalAcceptedAmount = 0;
         const poItemsData: any[] = [];
@@ -1123,10 +1128,24 @@ export const POST = withAuth(async (request: Request, user: any) => {
 
         for (const it of validRawItems) {
           const cleanName = String(it.materialName).trim();
-          const unit = String(it.unit || 'nos').trim() || 'nos';
-          const qty = Number(it.quantity) || 0;
-          const rate = Math.max(0, Number(it.rate) || 0);
-          const lineTotal = qty * rate;
+          const rawQty = Number(it.quantity) || 0;
+          const rawRate = Math.max(0, Number(it.rate) || 0);
+          const rawTotalInput = it.totalAmount ?? it.amount ?? it.total;
+          const hasExplicitTotal =
+            rawTotalInput !== undefined &&
+            rawTotalInput !== null &&
+            String(rawTotalInput).trim() !== '' &&
+            !isNaN(Number(rawTotalInput));
+          const explicitTotal = hasExplicitTotal ? Math.max(0, Number(rawTotalInput) || 0) : 0;
+
+          const isLumpsum = rawQty <= 0;
+          const qty = isLumpsum ? 1 : rawQty;
+          const unit = isLumpsum
+            ? (String(it.unit || '').trim() || 'lumpsum')
+            : (String(it.unit || '').trim() || 'nos');
+
+          const lineTotal = hasExplicitTotal ? explicitTotal : qty * rawRate;
+          const rate = rawRate > 0 ? rawRate : (qty > 0 ? Math.round((lineTotal / qty) * 100) / 100 : 0);
 
           let material = await tx.material.findFirst({
             where: {
@@ -1156,9 +1175,16 @@ export const POST = withAuth(async (request: Request, user: any) => {
             acceptedQty = Math.max(0, qty - rejectedQty);
           }
 
+          const acceptedLineTotal =
+            acceptedQty === qty
+              ? lineTotal
+              : qty > 0
+              ? Math.round((lineTotal * (acceptedQty / qty)) * 100) / 100
+              : 0;
+
           totalOrderedAmount += lineTotal;
-          totalAcceptedAmount += acceptedQty * rate;
-          itemLabels.push(`${cleanName} (${qty} ${unit})`);
+          totalAcceptedAmount += acceptedLineTotal;
+          itemLabels.push(isLumpsum ? cleanName : `${cleanName} (${qty} ${unit})`);
 
           poItemsData.push({
             material_id: material.id,
@@ -1182,10 +1208,19 @@ export const POST = withAuth(async (request: Request, user: any) => {
           }
         }
 
-        // 4. Timestamp
+        // 4. Calendar Date (@db.Date) & Timestamp (IST-safe)
+        const { dayStart } = getIstDayWindow();
+        const dateOnly = deliveryDate ? new Date(String(deliveryDate).slice(0, 10)) : dayStart;
+        const resolvedDateOnly = !isNaN(dateOnly.getTime()) ? dateOnly : dayStart;
+
         let deliveryTimestamp = new Date();
-        if (deliveryDate) {
-          const parsedDt = deliveryTime ? new Date(`${deliveryDate}T${deliveryTime}`) : new Date(deliveryDate);
+        if (deliveryTimestampIso) {
+          const parsedIso = new Date(deliveryTimestampIso);
+          if (!isNaN(parsedIso.getTime())) deliveryTimestamp = parsedIso;
+        } else if (deliveryDate) {
+          const parsedDt = deliveryTime
+            ? new Date(`${String(deliveryDate).slice(0, 10)}T${deliveryTime}`)
+            : resolvedDateOnly;
           if (!isNaN(parsedDt.getTime())) deliveryTimestamp = parsedDt;
         }
 
@@ -1198,7 +1233,7 @@ export const POST = withAuth(async (request: Request, user: any) => {
           paymentMethod,
         });
 
-        // 5. Create PO (Connected to Project Budgets & Finance Summary)
+        // 5. Create PO (Connected to Project Budgets, Dashboard & Finance Summary)
         const po = await tx.purchaseOrder.create({
           data: {
             po_number: entryCode,
@@ -1209,7 +1244,7 @@ export const POST = withAuth(async (request: Request, user: any) => {
             status: quality === 'REJECTED' ? 'CANCELLED' : 'DELIVERED',
             total_amount: quality === 'REJECTED' ? 0 : totalAcceptedAmount,
             company_id: user.company_id,
-            delivery_date: deliveryTimestamp,
+            delivery_date: resolvedDateOnly,
             notes: poMeta,
             items: { create: poItemsData },
           },
@@ -1326,44 +1361,46 @@ export const POST = withAuth(async (request: Request, user: any) => {
           });
 
           if (paidNow > 0) {
-            await tx.duePayment.create({
-              data: {
-                due_id: dueRecord.id,
-                company_id: user.company_id,
-                amount: paidNow,
-                payment_date: deliveryTimestamp,
-                payment_method: mappedMethod,
-                reference: challanNumber?.trim() || entryCode,
-                notes: `Paid during material entry ${entryCode}`,
-                created_by: user.sub,
-              },
-            });
-
-            await tx.cashbook.create({
-              data: {
-                company_id: user.company_id,
-                project_id: projectId,
-                vendor_id: resolvedVendor.id,
-                recorded_by: user.sub,
-                type: 'DEBIT',
-                amount: paidNow,
-                category: 'Materials',
-                description: `Materials: ${summaryLabel.slice(0, 65)} (${resolvedVendor.name})`,
-                reference: challanNumber?.trim() || entryCode,
-                date: deliveryTimestamp,
-              },
-            });
+            await Promise.all([
+              tx.duePayment.create({
+                data: {
+                  due_id: dueRecord.id,
+                  company_id: user.company_id,
+                  amount: paidNow,
+                  payment_date: deliveryTimestamp,
+                  payment_method: mappedMethod,
+                  reference: challanNumber?.trim() || entryCode,
+                  notes: `Paid during material entry ${entryCode}`,
+                  created_by: user.sub,
+                },
+              }),
+              tx.cashbook.create({
+                data: {
+                  company_id: user.company_id,
+                  project_id: projectId,
+                  vendor_id: resolvedVendor.id,
+                  recorded_by: user.sub,
+                  type: 'DEBIT',
+                  amount: paidNow,
+                  category: 'Materials',
+                  description: `Materials: ${summaryLabel.slice(0, 65)} (${resolvedVendor.name})`,
+                  reference: challanNumber?.trim() || entryCode,
+                  date: resolvedDateOnly,
+                },
+              }),
+            ]);
           }
         }
 
         return { grn: newGrn, po, vendor: resolvedVendor, totalAcceptedAmount, totalOrderedAmount };
-      });
+      }, { maxWait: 10000, timeout: 30000 });
 
+      await syncProjectFinancialSnapshots(projectId);
       return NextResponse.json({ success: true, ...entryResult });
     }
 
     if (action === 'DELETE_MATERIAL_ENTRY') {
-      const { grnId } = payload;
+      const { grnId, projectId } = payload;
       if (!grnId) {
         return NextResponse.json({ error: 'grnId is required' }, { status: 400 });
       }
@@ -1378,6 +1415,8 @@ export const POST = withAuth(async (request: Request, user: any) => {
       if (!existingGrn) {
         return NextResponse.json({ error: 'Material entry not found' }, { status: 404 });
       }
+
+      const affectedProjectId = existingGrn.purchase_order?.project_id || projectId;
 
       await prisma.$transaction(async (tx) => {
         // 1. Rollback accepted inventory counts cleanly
@@ -1427,7 +1466,6 @@ export const POST = withAuth(async (request: Request, user: any) => {
             existingGrn.purchase_order?.po_number || '',
           ].filter(Boolean);
 
-          // Try deleting matching cashbook rows recorded for this PO/due
           const poNum = existingGrn.purchase_order?.po_number;
           await tx.cashbook.deleteMany({
             where: {
@@ -1454,8 +1492,9 @@ export const POST = withAuth(async (request: Request, user: any) => {
         if (remainingGrns === 0) {
           await tx.purchaseOrder.delete({ where: { id: existingGrn.po_id } });
         }
-      });
+      }, { maxWait: 10000, timeout: 30000 });
 
+      await syncProjectFinancialSnapshots(affectedProjectId);
       return NextResponse.json({ success: true });
     }
 

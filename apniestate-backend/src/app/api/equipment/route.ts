@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest } from "@/lib/response";
+import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
   const url = new URL(req.url);
@@ -53,6 +54,7 @@ export const POST = withAuth(async (req: NextRequest, user) => {
     },
   });
 
+  await syncProjectFinancialSnapshots(equipment.project_id);
   return ok(equipment);
 });
 
@@ -63,6 +65,8 @@ export const PUT = withAuth(async (req: NextRequest, user) => {
 
   const body = await req.json();
   
+  const existingEq = await prisma.equipment.findFirst({ where: { id, company_id: user.company_id }, select: { project_id: true } });
+
   const equipment = await prisma.equipment.updateMany({
     where: { id, company_id: user.company_id },
     data: { 
@@ -80,6 +84,7 @@ export const PUT = withAuth(async (req: NextRequest, user) => {
     },
   });
 
+  await syncProjectFinancialSnapshots(body.project_id || existingEq?.project_id);
   return ok(equipment);
 });
 
@@ -88,9 +93,12 @@ export const DELETE = withAuth(async (req: NextRequest, user) => {
   const id = url.searchParams.get("id");
   if (!id) return badRequest("Equipment ID is required");
 
+  const existingEq = await prisma.equipment.findFirst({ where: { id, company_id: user.company_id }, select: { project_id: true } });
+
   await prisma.equipment.deleteMany({
     where: { id, company_id: user.company_id },
   });
 
+  await syncProjectFinancialSnapshots(existingEq?.project_id);
   return ok({ deleted: true });
 });

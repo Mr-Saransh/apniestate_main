@@ -4,6 +4,7 @@ import { validateBody } from "@/middleware/validate.middleware";
 import { UpdateFinanceSchema } from "@/modules/finance/finance.schema";
 import { updateExpense, deleteExpense } from "@/modules/finance/finance.service";
 import { assertExpenseMutationAccess } from "@/modules/finance/expense-auth";
+import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
 import { ok } from "@/lib/response";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -24,6 +25,7 @@ export const PATCH = withPermission("finance.update", async (req: NextRequest, u
   }
 
   const item = await updateExpense(id, safeData);
+  await syncProjectFinancialSnapshots(item.project_id || access.expense.project_id);
   return ok(item, "Expense updated successfully");
 });
 
@@ -42,5 +44,6 @@ export const DELETE = withPermission("finance.update", async (_req: NextRequest,
   }
 
   await deleteExpense(id);
+  await syncProjectFinancialSnapshots(access.expense.project_id);
   return ok(null, "Expense deleted successfully");
 });

@@ -55,7 +55,7 @@ export default function ExpensesPage() {
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('Materials');
   const [description, setDescription] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -72,6 +72,19 @@ export default function ExpensesPage() {
       fetchProjectExpenses();
     }
   }, [activeProjectId, scope]);
+
+  useEffect(() => {
+    const onDataUpdated = () => {
+      if (scope === 'project' && activeProjectId) fetchProjectExpenses();
+      else if (scope === 'org' && isOrgViewer) fetchOrgExpenses();
+    };
+    window.addEventListener('apni:data-updated', onDataUpdated);
+    window.addEventListener('focus', onDataUpdated);
+    return () => {
+      window.removeEventListener('apni:data-updated', onDataUpdated);
+      window.removeEventListener('focus', onDataUpdated);
+    };
+  }, [activeProjectId, scope, isOrgViewer]);
 
   useEffect(() => {
     if (scope === 'org' && isOrgViewer) {
@@ -121,8 +134,8 @@ export default function ExpensesPage() {
     });
   }, [expenses, search, selectedCategory, fromDate, toDate]);
 
-  // Daily total & category breakdown for active project view
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Daily total & category breakdown for active project view (local IST calendar day)
+  const todayStr = new Date().toLocaleDateString('en-CA');
   const dailySummary = useMemo(() => {
     let todayTotal = 0;
     let filteredTotal = 0;
@@ -148,7 +161,7 @@ export default function ExpensesPage() {
     setAmount('');
     setCategory('Materials');
     setDescription('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(new Date().toLocaleDateString('en-CA'));
     setReceiptFile(null);
     setReceiptUrl(null);
     setShowModal(true);

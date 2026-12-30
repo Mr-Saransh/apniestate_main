@@ -10,6 +10,7 @@ import {
   isOrgFinanceRole,
   resolveUserCompanyId,
 } from "@/modules/finance/expense-auth";
+import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
 import { ok, created, badRequest, forbidden } from "@/lib/response";
 
 export const GET = withPermission("finance.read", async (req: NextRequest, user) => {
@@ -69,5 +70,6 @@ export const POST = withPermission("finance.create", async (req: NextRequest, us
     companyId,
     isCompanyOwnerRole(user.role) ? "APPROVED" : "PENDING"
   );
+  await syncProjectFinancialSnapshots(item.project_id || payload.project_id);
   return created(item, "Expense created");
 });

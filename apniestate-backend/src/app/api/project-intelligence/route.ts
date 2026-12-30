@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok } from "@/lib/response";
-import { calculateProjectCategorySpending } from "@/modules/budgets/budgets.service";
+import { calculateProjectSpendingSnapshot, getIstDayWindow } from "@/modules/budgets/budgets.service";
 import { calculateScheduleStatus } from "@/lib/schedule";
 
 /**
@@ -37,48 +37,22 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     }
 
     const siteIds = project.sites.map((s) => s.id);
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
+    const { dayStart: today, nextDayStart: tomorrow } = getIstDayWindow();
 
     // ═══════════════════════════════════════════════════════════
-    // 1. FINANCE & BUDGET DATA
+    // 1. FINANCE & BUDGET DATA (Unified source of truth)
     // ═══════════════════════════════════════════════════════════
-    const expenses = await prisma.expense.findMany({ where: { project_id: projectId } });
-    const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
-
-    const pos = await prisma.purchaseOrder.findMany({
-      where: { project_id: projectId, status: { in: ["APPROVED", "SENT", "DELIVERED", "PARTIAL"] } },
-    });
-    const totalPurchases = pos.reduce((s, p) => s + p.total_amount, 0);
-
-    const equipment = await prisma.equipment.findMany({ where: { project_id: projectId } });
-    const totalEquipmentCost = equipment.reduce((s, e) => s + e.rental_cost + e.fuel_cost, 0);
-
-    let totalLabourCost = 0;
-    if (siteIds.length > 0) {
-      const logs = await prisma.labourLog.findMany({
-        where: { site_id: { in: siteIds } },
-        include: { category: true },
-      });
-      totalLabourCost = logs.reduce((s, log) => {
-        const dailyWage = log.category?.daily_wage || 0;
-        const otMultiplier = log.category?.ot_multiplier || 1.5;
-        const halfMultiplier = log.category?.half_day_multiplier || 0.5;
-        const regularCost = log.present_count * dailyWage;
-        const halfCost = log.half_day_count * (dailyWage * halfMultiplier);
-        const otCost = log.ot_hours * ((dailyWage / 8) * otMultiplier);
-        return s + regularCost + halfCost + otCost;
-      }, 0);
-    }
-
-    const actualSpend = totalExpenses + totalPurchases + totalEquipmentCost + totalLabourCost;
+    const spendingSnapshot = await calculateProjectSpendingSnapshot(projectId);
+    const totalExpenses = spendingSnapshot.breakdown.directExpenses;
+    const totalPurchases = spendingSnapshot.breakdown.materials;
+    const totalEquipmentCost = spendingSnapshot.breakdown.equipment;
+    const totalLabourCost = spendingSnapshot.breakdown.labour;
+    const actualSpend = spendingSnapshot.totalSpent;
     const totalBudget = project.budget || 0;
     const budgetUtilization = totalBudget > 0 ? Math.round((actualSpend / totalBudget) * 100) : 0;
 
     // Live connected spending per category across labour logs, purchase orders, equipment, expenses, and cashbook
-    const categorySpending = await calculateProjectCategorySpending(projectId);
+    const categorySpending = spendingSnapshot.categorySpending;
     const budgets = await prisma.budget.findMany({ where: { project_id: projectId } });
 
     const categoryLabels: Record<string, string> = {

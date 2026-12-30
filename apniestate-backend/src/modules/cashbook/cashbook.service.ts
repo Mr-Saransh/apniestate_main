@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getIstDayWindow } from "@/modules/budgets/budgets.service";
 
 export async function getCashbook(startDate?: string, endDate?: string, siteId?: string, projectId?: string) {
   const where: any = {};
@@ -42,11 +43,13 @@ export async function getCashbook(startDate?: string, endDate?: string, siteId?:
 
 export async function createCashbookEntry(data: any, userId: string) {
   const dbUser = await prisma.user.findUnique({ where: { id: userId }, select: { company_id: true } });
+  const { dayStart } = getIstDayWindow();
+  const parsedDate = data.date ? new Date(String(data.date).slice(0, 10)) : dayStart;
   const entry = await prisma.cashbook.create({
     data: {
       amount: data.amount,
       type: data.type,
-      date: new Date(data.date),
+      date: !isNaN(parsedDate.getTime()) ? parsedDate : dayStart,
       category: data.category,
       description: data.description,
       reference: data.reference,

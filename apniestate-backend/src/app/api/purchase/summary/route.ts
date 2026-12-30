@@ -425,6 +425,12 @@ export const GET = withAuth(async (request: Request, user: any) => {
           : g.quality_status === 'PARTIAL'
             ? Math.max(0, i.received_qty - ((i.rejected_qty || 0) + (i.damaged_qty || 0)))
             : i.received_qty;
+        const itemTotal =
+          g.quality_status === 'REJECTED'
+            ? 0
+            : acceptedQty === i.received_qty && poItem?.total !== undefined
+            ? Number(poItem.total) || 0
+            : Math.round((price * acceptedQty) * 100) / 100;
         return {
           materialId: i.material_id,
           name: i.material.name,
@@ -432,7 +438,7 @@ export const GET = withAuth(async (request: Request, user: any) => {
           acceptedQty,
           unit: i.material.unit,
           price,
-          total: price * acceptedQty,
+          total: itemTotal,
         };
       });
 

@@ -272,6 +272,16 @@ export default function BudgetsPage() {
   }, [activeProjectId]);
 
   useEffect(() => {
+    const onDataUpdated = () => fetchBudgets();
+    window.addEventListener('apni:data-updated', onDataUpdated);
+    window.addEventListener('focus', onDataUpdated);
+    return () => {
+      window.removeEventListener('apni:data-updated', onDataUpdated);
+      window.removeEventListener('focus', onDataUpdated);
+    };
+  }, [activeProjectId]);
+
+  useEffect(() => {
     if (activeProject?.budget && activeProject.budget > 0) {
       setPresetTotalAmount(activeProject.budget);
     }

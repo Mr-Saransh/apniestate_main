@@ -122,9 +122,11 @@ export default function App() {
     };
     window.addEventListener(OFFLINE_SYNCED_EVENT, invalidate);
     window.addEventListener('field:synced', invalidate);
+    window.addEventListener('apni:data-updated', invalidate);
     return () => {
       window.removeEventListener(OFFLINE_SYNCED_EVENT, invalidate);
       window.removeEventListener('field:synced', invalidate);
+      window.removeEventListener('apni:data-updated', invalidate);
     };
   }, []);
 

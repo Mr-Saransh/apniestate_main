@@ -9,6 +9,7 @@ import {
   isOrgFinanceRole,
   resolveUserCompanyId,
 } from "@/modules/finance/expense-auth";
+import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
 
 export const GET = withPermission("finance.read", async (req: NextRequest, user) => {
   const url = new URL(req.url);
@@ -179,5 +180,6 @@ export const POST = withPermission("finance.create", async (req: NextRequest, us
     },
   });
 
+  await syncProjectFinancialSnapshots(projectId);
   return created(expense, "Expense logged successfully");
 });

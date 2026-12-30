@@ -3,6 +3,7 @@ import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok, badRequest, notFound, serverError } from "@/lib/response";
 import { PaymentMethod } from "@prisma/client";
+import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
 
 // POST /api/finance/dues/[id]/pay
 export const POST = withAuth(async (req, user, context: any) => {
@@ -103,9 +104,10 @@ export const POST = withAuth(async (req, user, context: any) => {
         },
       });
 
-      return refreshed;
-    });
+        return refreshed;
+    }, { maxWait: 10000, timeout: 20000 });
 
+    await syncProjectFinancialSnapshots(due.project_id);
     return ok(updatedDue, "Payment recorded successfully and reflected in finance");
   } catch (err: any) {
     console.error("Due Payment POST error:", err);

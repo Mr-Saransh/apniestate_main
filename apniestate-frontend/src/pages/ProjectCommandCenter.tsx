@@ -93,19 +93,34 @@ export default function ProjectCommandCenter() {
   const [data, setData] = useState<ProjectSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const fetchSummary = (showSpinner = true) => {
     if (!activeProjectId) {
       setData(null);
       setLoading(false);
       return;
     }
-    setLoading(true);
-    apiClient.get<ProjectSummary>(`/project-summary?project_id=${activeProjectId}`)
+    if (showSpinner) setLoading(true);
+    apiClient.get<ProjectSummary>(`/project-summary?project_id=${activeProjectId}`, { noCache: true })
       .then(res => {
         if (res.data) setData(res.data);
       })
       .catch(err => console.error('Failed to load project summary', err))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    setData(null);
+    fetchSummary(true);
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    const onRefresh = () => fetchSummary(false);
+    window.addEventListener('apni:data-updated', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    return () => {
+      window.removeEventListener('apni:data-updated', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+    };
   }, [activeProjectId]);
 
   if (projectLoading || loading) {

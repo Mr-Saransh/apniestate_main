@@ -9,6 +9,7 @@ import {
   calculateProjectRiskScore,
   calculateMonthlyLabourCost
 } from "@/lib/engines";
+import { calculateProjectSpendingSnapshot, getIstDayWindow } from "@/modules/budgets/budgets.service";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
   try {
@@ -98,13 +99,22 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     totalAllocated += b.allocated;
   }
 
-  let totalSpent = 0;
+  const projectSnapshots = await Promise.all(
+    projects.map((p) => calculateProjectSpendingSnapshot(p.id))
+  );
+  const snapshotByProjectId = new Map(
+    projects.map((p, idx) => [p.id, projectSnapshots[idx]])
+  );
+
+  // Include company-wide non-project expenses + all live project spend snapshots
   const expenses = await prisma.expense.findMany({
-    where: { company_id, status: "APPROVED" }
+    where: { company_id, status: { not: "REJECTED" } }
   });
-  for (const e of expenses) {
-    totalSpent += e.amount;
-  }
+  const unlinkedExpensesSpend = expenses
+    .filter((e) => !e.project_id && !(e.reference_id && e.reference_id.startsWith("LABOUR_LOG_")))
+    .reduce((s, e) => s + e.amount, 0);
+  const totalSpent =
+    projectSnapshots.reduce((sum, snap) => sum + snap.totalSpent, 0) + unlinkedExpensesSpend;
 
   // Better budget utilization calculation for small percentages (e.g. 68k of 10cr)
   const rawPct = totalAllocated > 0 ? (totalSpent / totalAllocated) * 100 : 0;
@@ -125,14 +135,13 @@ export const GET = withAuth(async (req: NextRequest, user) => {
   }
   const currentCashBalance = creditSum - debitSum;
 
-  // 4. Labour wages today
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
+  // 4. Labour wages today (IST)
+  const { dayStart: today, nextDayStart: tomorrow } = getIstDayWindow();
 
   const todayAttendances = await prisma.workerAttendance.findMany({
     where: {
       site: { company_id },
-      date: today,
+      date: { gte: today, lt: tomorrow },
       status: "PRESENT"
     },
     include: { worker: true }
@@ -274,7 +283,11 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     }
     const healthScore = projectSites.length > 0 ? Math.round(healthSum / projectSites.length) : 100;
 
-    const budgetStatus = (project.actual_cost || 0) > (project.budget || 0) && (project.budget || 0) > 0 
+    const liveSnap = snapshotByProjectId.get(project.id);
+    const liveProjectSpent = liveSnap ? liveSnap.totalSpent : (project.actual_cost || 0);
+    const liveProjectBudget = project.budget || budgets.filter(b => b.project_id === project.id).reduce((s, b) => s + b.allocated, 0);
+
+    const budgetStatus = liveProjectSpent > liveProjectBudget && liveProjectBudget > 0 
       ? "OVER_BUDGET" 
       : "ON_TRACK";
 
@@ -289,7 +302,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       decisionCards.push({
         id: `dec-budget-${project.id}`,
         title: `${project.name} is likely to exceed budget`,
-        reason: `Spent ₹${project.actual_cost?.toLocaleString()} against budget of ₹${project.budget?.toLocaleString()}.`,
+        reason: `Spent ₹${liveProjectSpent.toLocaleString()} against budget of ₹${liveProjectBudget.toLocaleString()}.`,
         suggestedAction: "Review cost breakdown and freeze non-essential expenses.",
         ctaText: "View Financials",
         ctaLink: `/projects/${project.id}`,
@@ -308,8 +321,8 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       budgetStatus,
       riskScore,
       healthScore,
-      budgetUsed: project.actual_cost || 0,
-      budgetRemaining: Math.max(0, (project.budget || 0) - (project.actual_cost || 0)),
+      budgetUsed: liveProjectSpent,
+      budgetRemaining: Math.max(0, liveProjectBudget - liveProjectSpent),
       expectedFinish: project.end_date?.toISOString(),
       supervisor: project.manager?.name || "Unassigned",
       delayedDays: timelineStatus === "DELAYED" && project.end_date ? Math.max(0, Math.floor((new Date().getTime() - project.end_date.getTime()) / (1000 * 3600 * 24))) : 0,
@@ -330,10 +343,11 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     take: 5
   });
 
-  const todayExpenses = expenses.filter(e => {
-    const eDate = new Date(e.date);
-    return eDate.getFullYear() === today.getFullYear() && eDate.getMonth() === today.getMonth() && eDate.getDate() === today.getDate();
-  }).reduce((sum, e) => sum + e.amount, 0);
+  const unlinkedTodayExpenses = expenses
+    .filter((e) => !e.project_id && !(e.reference_id && e.reference_id.startsWith("LABOUR_LOG_")) && e.date >= today && e.date < tomorrow)
+    .reduce((sum, e) => sum + e.amount, 0);
+  const todayExpenses =
+    projectSnapshots.reduce((sum, snap) => sum + snap.today.totalTodaySpend, 0) + unlinkedTodayExpenses;
 
   const expenseCategories = await prisma.expense.groupBy({
     by: ['category'],
@@ -455,15 +469,16 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     });
   }
 
-  // Budget Burn Chart data per project
+  // Budget Burn Chart data per project (live snapshot)
   const budgetBurn = projects.map(p => {
     const projBudgets = budgets.filter(b => b.project_id === p.id);
     const allocated = projBudgets.reduce((s, b) => s + b.allocated, 0);
-    const spent = projBudgets.reduce((s, b) => s + b.spent, 0);
+    const liveSnap = snapshotByProjectId.get(p.id);
+    const spent = liveSnap ? liveSnap.totalSpent : (p.actual_cost || 0);
     return {
       projectName: p.name,
       allocated: allocated || p.budget || 0,
-      spent: spent || p.actual_cost || 0
+      spent
     };
   });
 

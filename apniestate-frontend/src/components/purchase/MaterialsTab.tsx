@@ -682,7 +682,10 @@ export default function MaterialsTab({
                           key={i}
                           className="text-[11px] bg-slate-50 border border-slate-200/80 px-2.5 py-1 rounded-lg text-slate-700 font-medium"
                         >
-                          <strong className="text-slate-900">{it.name}</strong> · {it.qty} {it.unit} × ₹{it.price.toLocaleString('en-IN')}
+                          <strong className="text-slate-900">{it.name}</strong>
+                          {it.unit === 'lumpsum' && it.qty === 1
+                            ? ` · ₹${Math.round(it.total).toLocaleString('en-IN')}`
+                            : ` · ${it.qty} ${it.unit}${it.price > 0 ? ` × ₹${it.price.toLocaleString('en-IN')}` : ''}${it.total > 0 ? ` · ₹${Math.round(it.total).toLocaleString('en-IN')}` : ''}`}
                         </span>
                       ))}
                     </div>

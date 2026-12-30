@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { getCashbook, createCashbookEntry } from "@/modules/cashbook/cashbook.service";
+import { syncProjectFinancialSnapshots } from "@/modules/budgets/budgets.service";
 import {
   assertProjectAccess,
   isOrgFinanceRole,
@@ -45,5 +46,6 @@ export const POST = withAuth(async (req: NextRequest, user) => {
   }
 
   const entry = await createCashbookEntry(body, user.sub);
+  await syncProjectFinancialSnapshots(entry.project_id || projectId);
   return created(entry, "Cashbook entry created");
 });

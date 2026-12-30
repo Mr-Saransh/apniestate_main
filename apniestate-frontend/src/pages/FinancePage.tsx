@@ -78,7 +78,7 @@ export default function FinancePage() {
   const [category, setCategory] = useState('Materials');
   const [description, setDescription] = useState('');
   const [reference, setReference] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [txFilter, setTxFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
 
   const loadData = async () => {
@@ -113,6 +113,16 @@ export default function FinancePage() {
   useEffect(() => { loadData(); }, [activeProjectId]);
 
   useEffect(() => {
+    const onDataUpdated = () => loadData();
+    window.addEventListener('apni:data-updated', onDataUpdated);
+    window.addEventListener('focus', onDataUpdated);
+    return () => {
+      window.removeEventListener('apni:data-updated', onDataUpdated);
+      window.removeEventListener('focus', onDataUpdated);
+    };
+  }, [activeProjectId]);
+
+  useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('create') === 'true') {
       setShowModal(true);
@@ -126,7 +136,7 @@ export default function FinancePage() {
     setCategory('Materials');
     setDescription('');
     setReference('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(new Date().toLocaleDateString('en-CA'));
     setFormError('');
     navigate('/finance', { replace: true });
   };

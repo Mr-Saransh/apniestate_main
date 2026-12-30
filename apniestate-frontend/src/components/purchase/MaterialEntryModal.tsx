@@ -6,6 +6,7 @@ import {
   type VendorSummary,
   type MaterialCatalogEntry,
 } from '@/api/purchase';
+import { apiClient } from '@/api/client';
 import { COMMON_MATERIAL_SUGGESTIONS } from '@/data/sorCatalog';
 import ChallanCameraUpload from '@/components/shared/ChallanCameraUpload';
 
@@ -14,6 +15,8 @@ interface MaterialRow {
   quantity: string;
   unit: string;
   rate: string;
+  total: string;
+  entryMode: 'auto' | 'total';
   rejectedQty?: string;
 }
 
@@ -43,6 +46,25 @@ const STANDARD_UNITS = [
   'lumpsum',
 ];
 
+function formatNum(val: number): string {
+  if (!Number.isFinite(val) || val <= 0) return '';
+  const rounded = Math.round(val * 100) / 100;
+  return String(rounded);
+}
+
+function getLocalTodayDate(): string {
+  return new Date().toLocaleDateString('en-CA');
+}
+
+const EMPTY_ROW = (): MaterialRow => ({
+  materialName: '',
+  quantity: '',
+  unit: 'bags',
+  rate: '',
+  total: '',
+  entryMode: 'auto',
+});
+
 export default function MaterialEntryModal({
   isOpen,
   onClose,
@@ -60,9 +82,7 @@ export default function MaterialEntryModal({
   const [newVendorPhone, setNewVendorPhone] = useState('');
   const [newVendorCategory, setNewVendorCategory] = useState('Suppliers');
 
-  const [rows, setRows] = useState<MaterialRow[]>([
-    { materialName: '', quantity: '', unit: 'bags', rate: '' },
-  ]);
+  const [rows, setRows] = useState<MaterialRow[]>([EMPTY_ROW()]);
 
   const [paymentMode, setPaymentMode] = useState<'PAID' | 'PARTIAL' | 'CREDIT'>('PAID');
   const [paidAmount, setPaidAmount] = useState('');
@@ -70,7 +90,7 @@ export default function MaterialEntryModal({
   const [dueDate, setDueDate] = useState('');
 
   const [challanNumber, setChallanNumber] = useState('');
-  const [deliveryDate, setDeliveryDate] = useState(new Date().toISOString().slice(0, 10));
+  const [deliveryDate, setDeliveryDate] = useState(getLocalTodayDate);
   const [deliverySpeed, setDeliverySpeed] = useState<'ON_TIME' | 'SLOW' | 'DELAYED'>('ON_TIME');
   const [quality, setQuality] = useState<'GOOD' | 'PARTIAL' | 'REJECTED'>('GOOD');
   const [remarks, setRemarks] = useState('');
@@ -79,7 +99,6 @@ export default function MaterialEntryModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Build merged suggestion list (project/company catalog first, then standard construction materials)
   const materialSuggestions = useMemo(() => {
     const map = new Map<string, { name: string; unit: string; rate: number }>();
     catalog.forEach((c) => {
@@ -96,13 +115,13 @@ export default function MaterialEntryModal({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
-    setRows([{ materialName: '', quantity: '', unit: 'bags', rate: '' }]);
+    setRows([EMPTY_ROW()]);
     setPaymentMode('PAID');
     setPaidAmount('');
     setPaymentMethod('UPI');
     setDueDate('');
     setChallanNumber('');
-    setDeliveryDate(new Date().toISOString().slice(0, 10));
+    setDeliveryDate(getLocalTodayDate());
     setDeliverySpeed('ON_TIME');
     setQuality('GOOD');
     setRemarks('');
@@ -118,20 +137,31 @@ export default function MaterialEntryModal({
       setVendorMode('existing');
       setVendorId(vendors[0].id);
     } else {
-      setVendorMode('new');
+      setVendorMode('existing');
       setVendorId('');
     }
   }, [isOpen, initialVendorId, vendors.length]);
 
   if (!isOpen) return null;
 
-  const entryTotal = rows.reduce((sum, r) => {
-    const qty = Math.max(0, Number(r.quantity) || 0);
-    const rej = quality === 'PARTIAL' ? Math.max(0, Math.min(qty, Number(r.rejectedQty) || 0)) : quality === 'REJECTED' ? qty : 0;
-    const accepted = Math.max(0, qty - rej);
-    const rate = Math.max(0, Number(r.rate) || 0);
-    return sum + accepted * rate;
-  }, 0);
+  const getRowAcceptedTotal = (r: MaterialRow): number => {
+    if (quality === 'REJECTED') return 0;
+    const rawQty = Math.max(0, Number(r.quantity) || 0);
+    const rawRate = Math.max(0, Number(r.rate) || 0);
+    const hasExplicitTotal = r.total.trim() !== '' && !isNaN(Number(r.total));
+    const fullTotal = hasExplicitTotal
+      ? Math.max(0, Number(r.total) || 0)
+      : (rawQty > 0 ? rawQty * rawRate : 0);
+
+    if (quality === 'PARTIAL' && rawQty > 0) {
+      const rej = Math.max(0, Math.min(rawQty, Number(r.rejectedQty) || 0));
+      const acc = Math.max(0, rawQty - rej);
+      return rawQty > 0 ? Math.round((fullTotal * (acc / rawQty)) * 100) / 100 : fullTotal;
+    }
+    return fullTotal;
+  };
+
+  const entryTotal = rows.reduce((sum, r) => sum + getRowAcceptedTotal(r), 0);
 
   const budgetInfo = data?.materials_budget;
   const projectedSpent = (budgetInfo?.spent || 0) + entryTotal;
@@ -142,17 +172,41 @@ export default function MaterialEntryModal({
   const handleRowChange = (idx: number, field: keyof MaterialRow, value: string) => {
     setRows((prev) => {
       const next = [...prev];
-      const updated = { ...next[idx], [field]: value };
+      const updated: MaterialRow = { ...next[idx], [field]: value };
 
-      // Auto-populate unit and typical/last rate when selecting a known material name
       if (field === 'materialName') {
         const match = materialSuggestions.find(
           (m) => m.name.toLowerCase() === value.trim().toLowerCase()
         );
         if (match) {
           updated.unit = match.unit;
-          if (!updated.rate && match.rate > 0) {
+          if (!updated.rate && updated.entryMode !== 'total' && match.rate > 0) {
             updated.rate = String(match.rate);
+            const q = Number(updated.quantity) || 0;
+            if (q > 0) updated.total = formatNum(q * match.rate);
+          }
+        }
+      } else if (field === 'quantity') {
+        const q = Math.max(0, Number(value) || 0);
+        if (updated.entryMode === 'auto') {
+          const r = Math.max(0, Number(updated.rate) || 0);
+          updated.total = q > 0 && r > 0 ? formatNum(q * r) : '';
+        }
+      } else if (field === 'rate') {
+        updated.entryMode = 'auto';
+        const q = Math.max(0, Number(updated.quantity) || 0);
+        const r = Math.max(0, Number(value) || 0);
+        if (q > 0 && value.trim() !== '') {
+          updated.total = formatNum(q * r);
+        } else if (value.trim() === '' && q > 0) {
+          updated.total = '';
+        }
+      } else if (field === 'total') {
+        updated.entryMode = value.trim() === '' ? 'auto' : 'total';
+        if (value.trim() !== '') {
+          updated.rate = '';
+          if (!(Number(updated.quantity) > 0) && updated.unit === 'bags') {
+            updated.unit = 'lumpsum';
           }
         }
       }
@@ -163,7 +217,7 @@ export default function MaterialEntryModal({
   };
 
   const addRow = () => {
-    setRows((prev) => [...prev, { materialName: '', quantity: '', unit: 'bags', rate: '' }]);
+    setRows((prev) => [...prev, EMPTY_ROW()]);
   };
 
   const removeRow = (idx: number) => {
@@ -175,23 +229,16 @@ export default function MaterialEntryModal({
     e.preventDefault();
     setErrorMsg(null);
 
-    const validRows = rows.filter(
-      (r) => r.materialName.trim() && Number(r.quantity) > 0
-    );
+    const validRows = rows.filter((r) => r.materialName.trim().length > 0);
     if (validRows.length === 0) {
-      setErrorMsg('Enter at least one material name and quantity greater than 0.');
+      setErrorMsg('Enter at least one material name.');
       return;
     }
 
-    if (vendorMode === 'new' && !newVendorName.trim()) {
-      setErrorMsg('Please enter the new vendor name.');
-      return;
-    }
-
-    if (paymentMode === 'PARTIAL') {
+    if (paymentMode === 'PARTIAL' && entryTotal > 0) {
       const paidNum = Number(paidAmount) || 0;
       if (paidNum <= 0 || paidNum >= entryTotal) {
-        setErrorMsg('For Partial Payment, enter an amount greater than 0 and less than the total.');
+        setErrorMsg('For Part Paid, enter an amount greater than 0 and less than the total.');
         return;
       }
     }
@@ -202,37 +249,36 @@ export default function MaterialEntryModal({
       if (billFile) {
         const uploadData = new FormData();
         uploadData.append('file', billFile);
-        const token = localStorage.getItem('access_token') || localStorage.getItem('token');
-        const API_BASE = import.meta.env.VITE_API_URL || '/api';
-        const uploadRes = await fetch(`${API_BASE}/cloudinary/upload`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          body: uploadData,
-        });
-        if (!uploadRes.ok) throw new Error('Failed to upload bill photo');
-        const cloudJson = await uploadRes.json();
-        billUrl = cloudJson.result?.secure_url;
+        const cloudJson: any = await apiClient.upload('/cloudinary/upload', uploadData);
+        billUrl = cloudJson?.result?.secure_url || cloudJson?.data?.secure_url || cloudJson?.url;
       }
 
       const now = new Date();
       await purchaseApi.performAction('DIRECT_MATERIAL_ENTRY', {
         projectId,
-        vendorId: vendorMode === 'existing' ? vendorId : undefined,
+        vendorId: vendorMode === 'existing' && vendorId ? vendorId : undefined,
         quickVendor:
-          vendorMode === 'new'
+          vendorMode === 'new' && newVendorName.trim()
             ? {
                 name: newVendorName.trim(),
                 phone: newVendorPhone.trim() || undefined,
                 category: newVendorCategory,
               }
             : undefined,
-        items: validRows.map((r) => ({
-          materialName: r.materialName.trim(),
-          quantity: Number(r.quantity),
-          unit: r.unit,
-          rate: Number(r.rate) || 0,
-          rejectedQty: Number(r.rejectedQty) || 0,
-        })),
+        items: validRows.map((r) => {
+          const hasTotal = r.total.trim() !== '' && !isNaN(Number(r.total));
+          const parsedTotal = hasTotal ? Math.max(0, Number(r.total) || 0) : undefined;
+          const parsedQty = Number(r.quantity) || 0;
+          const parsedRate = Number(r.rate) || 0;
+          return {
+            materialName: r.materialName.trim(),
+            quantity: parsedQty > 0 ? parsedQty : undefined,
+            unit: r.unit,
+            rate: parsedRate > 0 ? parsedRate : undefined,
+            totalAmount: parsedTotal,
+            rejectedQty: Number(r.rejectedQty) || 0,
+          };
+        }),
         paymentMode,
         paidAmount: paymentMode === 'PARTIAL' ? Number(paidAmount) : undefined,
         paymentMethod,
@@ -240,6 +286,7 @@ export default function MaterialEntryModal({
         challanNumber: challanNumber.trim() || undefined,
         deliveryDate,
         deliveryTime: now.toTimeString().slice(0, 5),
+        deliveryTimestampIso: now.toISOString(),
         deliverySpeed,
         quality,
         remarks: remarks.trim() || undefined,
@@ -259,17 +306,13 @@ export default function MaterialEntryModal({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 backdrop-blur-xs">
       <div className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
-              Add Material Entry
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              Updates site stock, vendor ledger, budget & cashbook automatically
-            </p>
-          </div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
+            Add Material Entry
+          </h2>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="size-8 rounded-full bg-slate-200/70 hover:bg-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
           >
             <X size={16} />
@@ -283,23 +326,22 @@ export default function MaterialEntryModal({
             </div>
           )}
 
-          {/* 1. Vendor Connection */}
+          {/* 1. Vendor (Optional) */}
           <div className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                 <Building2 size={14} className="text-[#2648E7]" />
-                <span>Vendor / Supplier</span>
+                <span>Vendor (Optional)</span>
               </label>
               <div className="inline-flex bg-white border border-slate-200 p-0.5 rounded-lg text-[11px] font-bold">
                 <button
                   type="button"
                   onClick={() => setVendorMode('existing')}
-                  disabled={vendors.length === 0}
-                  className={`px-2.5 py-1 rounded-md cursor-pointer disabled:opacity-40 ${
+                  className={`px-2.5 py-1 rounded-md cursor-pointer ${
                     vendorMode === 'existing' ? 'bg-[#2648E7] text-white' : 'text-slate-600'
                   }`}
                 >
-                  Select Saved
+                  Select
                 </button>
                 <button
                   type="button"
@@ -308,7 +350,7 @@ export default function MaterialEntryModal({
                     vendorMode === 'new' ? 'bg-[#2648E7] text-white' : 'text-slate-600'
                   }`}
                 >
-                  + New Vendor
+                  + New
                 </button>
               </div>
             </div>
@@ -319,6 +361,7 @@ export default function MaterialEntryModal({
                 onChange={(e) => setVendorId(e.target.value)}
                 className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#2648E7]"
               >
+                <option value="">Direct Purchase (No Vendor)</option>
                 {vendors.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name} ({v.category || 'Supplier'})
@@ -329,8 +372,7 @@ export default function MaterialEntryModal({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <input
                   type="text"
-                  required
-                  placeholder="Vendor Name *"
+                  placeholder="Vendor name (optional)"
                   value={newVendorName}
                   onChange={(e) => setNewVendorName(e.target.value)}
                   className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900"
@@ -356,7 +398,7 @@ export default function MaterialEntryModal({
             )}
           </div>
 
-          {/* 2. Materials List (With Autocomplete) */}
+          {/* 2. Materials List (Qty+Rate or Direct Total — Everything Optional) */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-slate-800 uppercase tracking-wider">
@@ -367,7 +409,7 @@ export default function MaterialEntryModal({
                 onClick={addRow}
                 className="text-xs font-bold text-[#2648E7] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                <Plus size={13} /> Add Another Material
+                <Plus size={13} /> Add Item
               </button>
             </div>
 
@@ -379,15 +421,22 @@ export default function MaterialEntryModal({
 
             <div className="space-y-2.5">
               {rows.map((row, idx) => {
-                const lineTotal = (Number(row.quantity) || 0) * (Number(row.rate) || 0);
+                const qtyNum = Number(row.quantity) || 0;
+                const totalNum = Number(row.total) || 0;
+                const derivedRateHint =
+                  row.entryMode === 'total' && qtyNum > 0 && totalNum > 0 && !row.rate
+                    ? `~${(Math.round((totalNum / qtyNum) * 100) / 100).toLocaleString('en-IN')}`
+                    : 'Optional';
+
                 return (
                   <div key={idx} className="p-3 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold text-slate-400">MATERIAL #{idx + 1}</span>
+                      <span className="text-[10px] font-bold text-slate-400">ITEM #{idx + 1}</span>
                       {rows.length > 1 && (
                         <button
                           type="button"
                           onClick={() => removeRow(idx)}
+                          aria-label="Remove item"
                           className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer"
                         >
                           <Trash2 size={13} />
@@ -399,21 +448,20 @@ export default function MaterialEntryModal({
                       type="text"
                       list="material-entry-suggestions"
                       required
-                      placeholder="Type or select material (e.g. OPC 53 Cement, TMT 12mm, River Sand)"
+                      placeholder="Material name (e.g. Cement, Sand, Steel)"
                       value={row.materialName}
                       onChange={(e) => handleRowChange(idx, 'materialName', e.target.value)}
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#2648E7]"
                     />
 
-                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 items-center">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-center">
                       <div>
-                        <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Qty *</label>
+                        <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Qty</label>
                         <input
                           type="number"
-                          min="0.01"
+                          min="0"
                           step="any"
-                          required
-                          placeholder="0"
+                          placeholder="Optional"
                           value={row.quantity}
                           onChange={(e) => handleRowChange(idx, 'quantity', e.target.value)}
                           className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
@@ -432,33 +480,38 @@ export default function MaterialEntryModal({
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Rate (₹) *</label>
+                        <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">Rate (₹)</label>
                         <input
                           type="number"
                           min="0"
                           step="any"
-                          required
-                          placeholder="0"
+                          placeholder={derivedRateHint}
                           value={row.rate}
                           onChange={(e) => handleRowChange(idx, 'rate', e.target.value)}
                           className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
                         />
                       </div>
-                      <div className="col-span-3 sm:col-span-1 text-right">
-                        <span className="block text-[9px] font-bold uppercase text-slate-400">Line Total</span>
-                        <span className="text-xs font-extrabold text-slate-900 tabular-nums">
-                          ₹{lineTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                        </span>
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Total Amount (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="0"
+                          value={row.total}
+                          onChange={(e) => handleRowChange(idx, 'total', e.target.value)}
+                          className="w-full px-2.5 py-2 bg-white border border-blue-200 rounded-xl text-xs font-extrabold text-[#2648E7] focus:outline-none focus:border-[#2648E7]"
+                        />
                       </div>
                     </div>
 
-                    {quality === 'PARTIAL' && (
+                    {quality === 'PARTIAL' && qtyNum > 0 && (
                       <div className="flex items-center gap-2 pt-1">
                         <label className="text-[11px] font-semibold text-amber-800">Rejected Qty:</label>
                         <input
                           type="number"
                           min="0"
-                          max={Number(row.quantity) || undefined}
+                          max={qtyNum}
                           step="any"
                           placeholder="0"
                           value={row.rejectedQty || ''}
@@ -473,12 +526,12 @@ export default function MaterialEntryModal({
             </div>
           </div>
 
-          {/* 3. Finance & Budget Impact + Payment Mode */}
+          {/* 3. Payment & Budget Sync */}
           <div className="p-3.5 rounded-2xl border border-blue-200/80 bg-blue-50/40 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
                 <Wallet size={14} className="text-[#2648E7]" />
-                <span>Payment & Finance Sync</span>
+                <span>Payment</span>
               </div>
               <span className="text-sm font-black text-[#2648E7] tabular-nums">
                 Total: ₹{entryTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
@@ -504,7 +557,7 @@ export default function MaterialEntryModal({
                   <>
                     <CheckCircle2 size={14} className="shrink-0" />
                     <span>
-                      Within Materials Budget (₹{Math.max(0, Math.round(budgetInfo.allocated - projectedSpent)).toLocaleString('en-IN')} remaining after entry)
+                      Remaining Materials Budget: ₹{Math.max(0, Math.round(budgetInfo.allocated - projectedSpent)).toLocaleString('en-IN')}
                     </span>
                   </>
                 )}
@@ -516,7 +569,7 @@ export default function MaterialEntryModal({
                 [
                   { id: 'PAID', label: 'Paid Now' },
                   { id: 'PARTIAL', label: 'Part Paid' },
-                  { id: 'CREDIT', label: 'On Credit (Due)' },
+                  { id: 'CREDIT', label: 'On Credit' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -538,13 +591,12 @@ export default function MaterialEntryModal({
               {paymentMode === 'PARTIAL' && (
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                    Paid Amount Today (₹)
+                    Paid Today (₹)
                   </label>
                   <input
                     type="number"
-                    min="1"
+                    min="0"
                     step="any"
-                    required
                     value={paidAmount}
                     onChange={(e) => setPaidAmount(e.target.value)}
                     placeholder="0"
@@ -556,7 +608,7 @@ export default function MaterialEntryModal({
               {(paymentMode === 'PAID' || paymentMode === 'PARTIAL') && (
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                    Payment Mode
+                    Mode
                   </label>
                   <select
                     value={paymentMethod}
@@ -574,7 +626,7 @@ export default function MaterialEntryModal({
               {(paymentMode === 'CREDIT' || paymentMode === 'PARTIAL') && (
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                    Payment Due Date
+                    Due Date (Optional)
                   </label>
                   <input
                     type="date"
@@ -587,13 +639,13 @@ export default function MaterialEntryModal({
             </div>
           </div>
 
-          {/* 4. Challan & Delivery Inspection */}
+          {/* 4. Challan & Date (Optional) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Challan / Bill #</label>
+              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Challan #</label>
               <input
                 type="text"
-                placeholder="e.g. CH-408"
+                placeholder="Optional"
                 value={challanNumber}
                 onChange={(e) => setChallanNumber(e.target.value)}
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900"
@@ -636,15 +688,14 @@ export default function MaterialEntryModal({
 
           <input
             type="text"
-            placeholder="Optional site note or unloading remarks..."
+            placeholder="Note (optional)"
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
             className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800"
           />
 
           <ChallanCameraUpload
-            label="Challan / Bill Photo (Optional)"
-            helperText="Attaches bill image to Material Receipt PDF"
+            label="Bill Photo (Optional)"
             value={billFile}
             onChange={(file) => setBillFile(file)}
           />
@@ -662,7 +713,7 @@ export default function MaterialEntryModal({
               disabled={saving}
               className="px-5 py-2 text-xs font-bold text-white bg-[#2648E7] hover:opacity-95 rounded-xl shadow-sm disabled:opacity-50 cursor-pointer"
             >
-              {saving ? 'Saving Entry...' : 'Save Material Entry'}
+              {saving ? 'Saving...' : 'Save Material Entry'}
             </button>
           </div>
         </form>

@@ -217,12 +217,57 @@ class ApiClient {
   }
 
   private invalidateForEndpoint(endpoint: string): void {
-    // Determine base resource path (e.g., /cashbook, /finance, /dues, /projects)
-    const base = endpoint.split('?')[0].split('/')[1];
+    const cleanPath = endpoint.split('?')[0].toLowerCase();
+    const base = cleanPath.split('/')[1];
     if (base) {
       this.clearCache(`/${base}`);
     } else {
       this.clearCache();
+    }
+
+    const interconnectedPrefixes = [
+      '/purchase',
+      '/grn',
+      '/materials',
+      '/inventory',
+      '/vendors',
+      '/finance',
+      '/expenses',
+      '/cashbook',
+      '/budgets',
+      '/labour-logs',
+      '/attendance',
+      '/equipment',
+      '/subcontractors',
+      '/dpr',
+      '/milestones',
+      '/projects',
+    ];
+
+    if (interconnectedPrefixes.some((p) => cleanPath.startsWith(p))) {
+      for (const prefix of [
+        '/purchase',
+        '/grn',
+        '/materials',
+        '/inventory',
+        '/vendors',
+        '/finance',
+        '/expenses',
+        '/cashbook',
+        '/budgets',
+        '/project-summary',
+        '/project-intelligence',
+        '/cost-intelligence',
+        '/dashboard',
+        '/projects',
+        '/reports',
+        '/dpr',
+      ]) {
+        this.clearCache(prefix);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('apni:data-updated', { detail: { endpoint } }));
+      }
     }
   }
 

@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
 import { ok } from "@/lib/response";
+import { calculateProjectSpendingSnapshot, getIstDayWindow } from "@/modules/budgets/budgets.service";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
   try {
@@ -32,54 +33,13 @@ export const GET = withAuth(async (req: NextRequest, user) => {
     }
 
     const siteIds = project.sites.map(s => s.id);
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
+    const { dayStart: today, nextDayStart: tomorrow } = getIstDayWindow();
 
-    // === TODAY'S SUMMARY ===
-
-    // Today's labour (attendance)
-    const todayLabourLogs = await prisma.labourLog.findMany({
-      where: {
-        site_id: { in: siteIds },
-        date: { gte: today, lt: tomorrow }
-      },
-      include: { category: true }
-    });
-    
-    let labourCount = 0;
-    let labourCost = 0;
-    for (const log of todayLabourLogs) {
-      labourCount += (log.present_count || 0) + (log.half_day_count || 0);
-      if (log.total_cost && log.total_cost > 0) {
-        labourCost += log.total_cost;
-      } else if (log.category && log.category.daily_wage > 0) {
-        const regularCost = (log.present_count || 0) * log.category.daily_wage;
-        const halfCost = (log.half_day_count || 0) * (log.category.daily_wage * (log.category.half_day_multiplier || 0.5));
-        const otCost = (log.ot_hours || 0) * ((log.category.daily_wage / 8) * (log.category.ot_multiplier || 1.5));
-        labourCost += regularCost + halfCost + otCost;
-      }
-    }
-
-    // Today's expense
-    const todayExpenses = await prisma.expense.findMany({
-      where: {
-        project_id: projectId,
-        date: { gte: today, lt: tomorrow }
-      }
-    });
-    const todayExpenseTotal = todayExpenses.reduce((sum, e) => sum + e.amount, 0);
-
-    // Today's POs
-    const todayPOs = await prisma.purchaseOrder.findMany({
-      where: {
-        project_id: projectId,
-        created_at: { gte: today, lt: tomorrow },
-        status: { in: ['APPROVED', 'SENT'] }
-      }
-    });
-    const todayPOCost = todayPOs.reduce((sum, po) => sum + po.total_amount, 0);
+    // Unified real-time spending snapshot (Materials + POs + Labour + Expenses + Cashbook + Equipment)
+    const spendingSnapshot = await calculateProjectSpendingSnapshot(projectId);
+    const labourCount = spendingSnapshot.today.labourCount;
+    const labourCost = spendingSnapshot.today.labourCost;
+    const equipmentCost = spendingSnapshot.today.equipmentCost;
 
     // Pending material requests
     const pendingMaterialRequests = await prisma.materialRequest.count({
@@ -89,42 +49,47 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       }
     });
 
-    // Pending vendor payments (unpaid invoices for this specific project)
-    const unpaidInvoices = await prisma.invoice.findMany({
-      where: {
-        project_id: project.id,
-        status: { in: ["DRAFT", "PENDING", "APPROVED", "SENT", "OVERDUE"] }
-      }
-    });
-    const pendingVendorPayments = unpaidInvoices.length;
-    const pendingVendorPaymentAmount = unpaidInvoices.reduce((sum, inv) => sum + (inv.total || inv.amount || 0), 0);
+    // Pending vendor payments (unpaid invoices + unpaid procurement dues for this project)
+    const [unpaidInvoices, unpaidVendorDues] = await Promise.all([
+      prisma.invoice.findMany({
+        where: {
+          project_id: project.id,
+          status: { in: ["DRAFT", "PENDING", "APPROVED", "SENT", "OVERDUE"] }
+        }
+      }),
+      prisma.financeDue.findMany({
+        where: {
+          project_id: project.id,
+          due_type: "VENDOR_PURCHASE",
+          status: { in: ["UNPAID", "PARTIAL"] },
+        }
+      }),
+    ]);
+    const pendingVendorPayments = unpaidInvoices.length + unpaidVendorDues.length;
+    const pendingVendorPaymentAmount =
+      unpaidInvoices.reduce((sum, inv) => sum + (inv.total || inv.amount || 0), 0) +
+      unpaidVendorDues.reduce((sum, d) => sum + (d.remaining_amount || 0), 0);
 
-    // Materials received today (inventory transactions IN today)
-    // Avoid missing model errors if inventoryTransaction is removed, but for now we keep it
+    // Materials received today (inventory transactions IN / GRN_RECEIPT today)
     const materialsReceivedToday = await prisma.inventoryTransaction.count({
       where: {
         item: { site_id: { in: siteIds } },
-        type: "IN",
+        type: { in: ["IN", "GRN_RECEIPT"] },
         created_at: { gte: today, lt: tomorrow }
       }
     });
 
-    // Equipment running today & costs
-    const todayEquipmentLogs = await prisma.equipmentLog.findMany({
-      where: {
-        equipment: { site_id: { in: siteIds } },
-        date: { gte: today, lt: tomorrow }
-      },
-      include: { equipment: true }
-    });
-
+    // Equipment running today
+    const todayEquipmentLogs = siteIds.length > 0
+      ? await prisma.equipmentLog.findMany({
+          where: {
+            equipment: { OR: [{ project_id: projectId }, { site_id: { in: siteIds } }] },
+            date: { gte: today, lt: tomorrow }
+          },
+          select: { status: true }
+        })
+      : [];
     const equipmentRunning = todayEquipmentLogs.filter(l => l.status === 'RUNNING').length;
-    let equipmentCost = 0;
-    for (const log of todayEquipmentLogs) {
-        equipmentCost += (log.running_hours * log.equipment.operator_cost) + 
-                         (log.fuel_used * log.equipment.fuel_cost) + 
-                         (log.equipment.rental_cost / 30); // Approximate daily rental
-    }
 
     // === NEEDS ATTENTION (ALERTS) ===
     const alerts: any[] = [];
@@ -188,35 +153,8 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       });
     }
 
-    // Calculate True Actual Cost (Total Spend)
-    const expenses = await prisma.expense.findMany({ where: { project_id: projectId } });
-    const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
-
-    const pos = await prisma.purchaseOrder.findMany({ 
-      where: { project_id: projectId, status: { in: ['APPROVED', 'SENT'] } } 
-    });
-    const totalPurchases = pos.reduce((s, p) => s + p.total_amount, 0);
-
-    const equipment = await prisma.equipment.findMany({ where: { project_id: projectId } });
-    const totalEquipmentCost = equipment.reduce((s, e) => s + e.rental_cost + e.fuel_cost, 0);
-
-    let totalLabourCost = 0;
-    if (siteIds.length > 0) {
-      const logs = await prisma.labourLog.findMany({
-        where: { site_id: { in: siteIds } },
-        include: { category: true }
-      });
-      totalLabourCost = logs.reduce((s, log) => {
-        const dailyWage = log.category?.daily_wage || 0;
-        const otMultiplier = log.category?.ot_multiplier || 1.5;
-        const halfMultiplier = log.category?.half_day_multiplier || 0.5;
-        const regularCost = log.present_count * dailyWage;
-        const halfCost = log.half_day_count * (dailyWage * halfMultiplier);
-        const otCost = log.ot_hours * ((dailyWage / 8) * otMultiplier);
-        return s + regularCost + halfCost + otCost;
-      }, 0);
-    }
-    const calculatedTotalSpent = totalExpenses + totalPurchases + totalEquipmentCost + totalLabourCost;
+    // Use unified Total Spend across Procurement, Expenses, Cashbook, Equipment & Labour
+    const calculatedTotalSpent = spendingSnapshot.totalSpent;
 
     // Budget nearing limit
     const totalBudget = project.budget || 0;
@@ -295,7 +233,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       todaySummary: {
         labourCount,
         labourCost,
-        todayExpense: todayExpenseTotal + labourCost + equipmentCost + todayPOCost,
+        todayExpense: spendingSnapshot.today.totalTodaySpend,
         pendingMaterialRequests,
         pendingVendorPayments,
         pendingVendorPaymentAmount,
