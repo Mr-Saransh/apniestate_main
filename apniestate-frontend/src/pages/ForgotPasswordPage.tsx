@@ -21,6 +21,19 @@ import '@/styles/login.css';
 
 type ResetStep = 'email' | 'otp' | 'password' | 'done';
 
+function formatResetError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.status === 404 || err.status === 405) {
+      return 'Password reset is temporarily unavailable. Please refresh and try again shortly.';
+    }
+    const cleaned = err.message
+      .replace(/^(email|otp|newPassword|resetToken):\s*/i, '')
+      .trim();
+    return cleaned || fallback;
+  }
+  return fallback;
+}
+
 export default function ForgotPasswordPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -99,11 +112,7 @@ export default function ForgotPasswordPage() {
         res.message || "If an active account exists with this email, a 6-digit verification code has been sent."
       );
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('Unable to reach server. Please check your connection and try again.');
-      }
+      setError(formatResetError(err, 'Unable to send verification code. Please check your connection and try again.'));
     } finally {
       setLoading(false);
       setResending(false);
@@ -197,11 +206,7 @@ export default function ForgotPasswordPage() {
       setStep('password');
       setInfoMessage('Code verified. Create your new password below.');
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('Unable to verify code. Please try again.');
-      }
+      setError(formatResetError(err, 'Unable to verify code. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -241,13 +246,10 @@ export default function ForgotPasswordPage() {
       }
       setStep('done');
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-        if (err.message.toLowerCase().includes('already been used') || err.message.toLowerCase().includes('expired')) {
-          setResetToken('');
-        }
-      } else {
-        setError('Unable to update password right now. Please try again.');
+      const msg = formatResetError(err, 'Unable to update password right now. Please try again.');
+      setError(msg);
+      if (msg.toLowerCase().includes('already been used') || msg.toLowerCase().includes('expired')) {
+        setResetToken('');
       }
     } finally {
       setLoading(false);

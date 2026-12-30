@@ -1,4 +1,4 @@
-import { API_BASE } from './client';
+import { API_BASE, formatHttpFallbackMessage } from './client';
 
 interface AdminApiResponse<T = unknown> {
   success: boolean;
@@ -55,14 +55,14 @@ class AdminApiClient {
       try {
         json = JSON.parse(rawText);
       } catch {
-        throw new Error(`Server returned invalid response (HTTP ${response.status})`);
+        throw new Error(formatHttpFallbackMessage(response.ok ? 502 : response.status));
       }
     }
     if (!response.ok) {
       throw new Error(
         json.error?.message ||
           json.message ||
-          (response.status === 401 ? 'Unauthorized' : `Request failed (HTTP ${response.status})`)
+          formatHttpFallbackMessage(response.status)
       );
     }
     return json;

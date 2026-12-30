@@ -28,6 +28,21 @@ export function resolveApiBase(rawUrl: string | undefined = import.meta.env.VITE
   return trimmed;
 }
 
+export function formatHttpFallbackMessage(status: number): string {
+  if (status === 401) return 'Your session has expired. Please sign in again.';
+  if (status === 403) return 'You do not have permission to perform this action.';
+  if (status === 404 || status === 405) {
+    return 'This service is temporarily unavailable or updating. Please refresh and try again shortly.';
+  }
+  if (status === 408 || status === 504) {
+    return 'The request timed out. Please check your connection and try again.';
+  }
+  if (status === 413) return 'The uploaded file or request is too large. Please try a smaller size.';
+  if (status === 429) return 'Too many requests. Please wait a moment and try again.';
+  if (status >= 500) return 'Service is temporarily busy. Please try again in a few moments.';
+  return 'Unable to complete your request. Please try again.';
+}
+
 export const API_BASE = resolveApiBase();
 
 export interface RefreshOutcome {
@@ -250,13 +265,17 @@ class ApiClient {
         return { success: true };
       }
 
-      let json;
+      let json: any = null;
       try {
         json = await response.json();
-      } catch (e) {
+      } catch {
+        json = null;
+      }
+
+      if (!json || typeof json !== 'object') {
         throw new ApiError(
-          `Server returned HTTP ${response.status} without valid JSON payload`,
-          response.status
+          formatHttpFallbackMessage(response.ok ? 502 : response.status),
+          response.status || 502
         );
       }
 
@@ -292,11 +311,17 @@ class ApiClient {
         let errorMsg =
           (typeof json?.error === 'string' ? json.error : json?.error?.message) ||
           json?.message ||
-          'Something went wrong';
+          formatHttpFallbackMessage(response.status);
 
         if (json?.error?.details && typeof json.error.details === 'object') {
           const detailEntries = Object.entries(json.error.details)
-            .map(([field, errs]) => `${field}: ${Array.isArray(errs) ? errs.join(', ') : errs}`)
+            .map(([field, errs]) => {
+              const detailText = Array.isArray(errs) ? errs.join(', ') : String(errs ?? '');
+              const formatted = `${field}: ${detailText}`;
+              return detailText && !errorMsg.includes(detailText) && !errorMsg.includes(formatted)
+                ? formatted
+                : '';
+            })
             .filter(Boolean);
           if (detailEntries.length > 0) {
             errorMsg = `${errorMsg} (${detailEntries.join('; ')})`;
@@ -561,8 +586,11 @@ class ApiClient {
       const errorMsg =
         (typeof json?.error === 'string' ? json.error : json?.error?.message) ||
         json?.message ||
-        'Upload failed';
+        formatHttpFallbackMessage(response.status);
       throw new ApiError(errorMsg, response.status);
+    }
+    if (!json || typeof json !== 'object') {
+      throw new ApiError(formatHttpFallbackMessage(502), 502);
     }
     this.invalidateForEndpoint(endpoint);
     return json;
