@@ -264,6 +264,8 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
           } else if (role === 'PROJECT_MANAGER') {
             const allowed = ['/dashboard', '/projects', '/progress', '/purchase', '/finance', '/operations', '/boq', '/material-requests', '/purchase-orders', '/inventory', '/vendors', '/dpr', '/documents', '/reports', '/milestone-report', '/employee-reports', '/notifications', '/settings'];
             items = items.filter(item => allowed.includes(item.id));
+          } else if (role === 'SITE_SUPERVISOR') {
+            items = items.filter(item => item.id !== '/reports' && item.id !== '/milestone-report');
           } else if (role === 'INVENTORY_MANAGER') {
             const allowed = ['/dashboard', '/projects', '/purchase', '/documents', '/employee-reports', '/notifications', '/settings'];
             items = items.filter(item => allowed.includes(item.id));

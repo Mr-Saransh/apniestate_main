@@ -59,7 +59,7 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
   switch (group) {
     case "projects": case "sites": case "units": case "project-summary": return read;
     case "activities": case "search": case "calendar": case "timeline": return read;
-    case "reports": return read && !inventory;
+    case "reports": return read && !inventory && !supervisor;
     case "budgets": return accountant;
     case "payroll": case "payments": case "invoices": return accountant;
     case "cashbook": return accountant || field;
@@ -67,7 +67,8 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
     case "attendance": case "labour-logs": return field || read && accountant;
     case "labour-categories": return read && !inventory;
     case "tasks": case "dpr": return field || read && accountant;
-    case "milestones": case "project-intelligence": return pm || read && !inventory;
+    case "milestones": return pm || (supervisor && method === "POST") || (read && !inventory);
+    case "project-intelligence": return pm || read && !inventory;
     case "cost-intelligence": return accountant;
     case "workers": return read && !inventory;
     case "attachments": case "cloudinary": return true;

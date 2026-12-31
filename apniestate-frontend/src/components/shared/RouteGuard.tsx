@@ -40,6 +40,10 @@ export default function RouteGuard({ permission, financeOnly }: RouteGuardProps)
     }
   }
 
+  if (user?.role === 'SITE_SUPERVISOR' && (location.pathname.startsWith('/reports') || location.pathname.startsWith('/milestone-report'))) {
+    return <AccessDeniedPage />;
+  }
+
   if (financeOnly && !canViewCriticalFinance(user)) {
     return <AccessDeniedPage />;
   }

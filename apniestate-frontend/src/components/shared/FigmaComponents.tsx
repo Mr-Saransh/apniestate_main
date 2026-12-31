@@ -123,8 +123,8 @@ export function Badge({ children, variant = "secondary" }: { children: React.Rea
   return <Chip color={v as any}>{children}</Chip>;
 }
 
-export function Button({ children, onClick, variant = "primary", size = "md", icon }: { children: React.ReactNode; onClick?: () => void; variant?: "primary" | "secondary" | "danger" | "success"; size?: "sm" | "md"; icon?: React.ReactNode }) {
-  const base = "inline-flex items-center justify-center font-medium rounded-lg transition-colors";
+export function Button({ children, onClick, variant = "primary", size = "md", icon, disabled }: { children: React.ReactNode; onClick?: () => void; variant?: "primary" | "secondary" | "danger" | "success"; size?: "sm" | "md"; icon?: React.ReactNode; disabled?: boolean }) {
+  const base = "inline-flex items-center justify-center font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
   const vs = {
     primary: "bg-primary text-white hover:bg-primary/90",
     secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
@@ -133,7 +133,7 @@ export function Button({ children, onClick, variant = "primary", size = "md", ic
   };
   const sz = size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm";
   return (
-    <button onClick={onClick} className={`${base} ${vs[variant]} ${sz} gap-2`}>
+    <button onClick={onClick} disabled={disabled} className={`${base} ${vs[variant]} ${sz} gap-2`}>
       {icon}
       {children}
     </button>

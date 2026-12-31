@@ -395,54 +395,10 @@ export default function SmartProjectHealth({
               style={{ width: `${compositeScore}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[9px] text-muted-foreground font-medium">
-            <span>Critical (&lt;60)</span>
-            <span>Watch (60-74)</span>
-            <span>Stable (75-89)</span>
-            <span>Optimal (90-100)</span>
+          <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground font-medium">
+            <span className="truncate">{recommendationText}</span>
+            <span className="shrink-0 text-[9px] hidden sm:inline">Critical &lt;60 · Watch 60–74 · Optimal 90+</span>
           </div>
-        </div>
-
-        {/* Interactive Glanceable Shortcut Strip */}
-        <div className={`grid grid-cols-1 ${hideFinance ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2 mt-3`}>
-          {factors.map((factor) => {
-            const shortTitle = factor.id === 'finance' ? 'Finance' : factor.id === 'schedule' ? 'Schedule' : 'Operations';
-            return (
-              <button
-                key={factor.id}
-                type="button"
-                onClick={() => navigate(factor.link)}
-                className="group flex items-center justify-between p-2.5 rounded-xl border border-border/80 bg-slate-50/50 hover:bg-white hover:border-[#2648E7]/40 hover:shadow-xs transition-all text-left cursor-pointer"
-                title={`Jump to ${factor.pageName}`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="size-6 rounded-lg bg-white border border-border/60 flex items-center justify-center shrink-0 shadow-2xs">
-                    {factor.icon}
-                  </span>
-                  <div className="truncate">
-                    <p className="text-[11px] font-bold text-foreground group-hover:text-[#2648E7] transition-colors truncate">
-                      {shortTitle}
-                    </p>
-                    <span className="text-[10px] text-muted-foreground truncate block">
-                      {factor.statusLabel}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 shrink-0 pl-1">
-                  <span className="text-xs font-bold text-foreground">{factor.score}</span>
-                  <ArrowUpRight size={11} className="text-muted-foreground group-hover:text-[#2648E7] transition-colors" />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Dynamic Diagnostic Banner */}
-        <div className={`mt-2.5 px-3 py-1.5 rounded-xl text-xs flex items-center gap-2 border ${ratingTheme.softBg} ${ratingTheme.borderColor}`}>
-          <Sparkles size={13} className={`${ratingTheme.textColor} shrink-0`} />
-          <span className="text-foreground text-[11px] font-medium truncate">
-            <strong className={ratingTheme.textColor}>Diagnostic:</strong> {recommendationText}
-          </span>
         </div>
       </div>
 

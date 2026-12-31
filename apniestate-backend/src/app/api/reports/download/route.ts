@@ -4,6 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { assertProjectAccess, isOrgFinanceRole } from "@/modules/finance/expense-auth";
 
 export const GET = withAuth(async (req: NextRequest, user) => {
+  if (user.role === 'SITE_SUPERVISOR') {
+    return NextResponse.json(
+      { error: 'Project and milestone reports are not available for Site Supervisor / Engineer.' },
+      { status: 403 }
+    );
+  }
   const { searchParams } = new URL(req.url);
   const projectId = searchParams.get('project_id');
   const type = searchParams.get('type');

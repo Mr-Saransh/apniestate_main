@@ -3,9 +3,13 @@ import { z } from "zod";
 import { CreateMilestoneSchema, UpdateMilestoneSchema } from "./milestones.schema";
 import { calculateScheduleStatus } from "@/lib/schedule";
 
-export async function getMilestones(projectId?: string) {
+export async function getMilestones(projectId?: string, allowedProjectIds?: string[]) {
   const where: any = {};
-  if (projectId) where.project_id = projectId;
+  if (projectId) {
+    where.project_id = projectId;
+  } else if (allowedProjectIds) {
+    where.project_id = { in: allowedProjectIds };
+  }
 
   const milestones = await prisma.milestone.findMany({
     where,

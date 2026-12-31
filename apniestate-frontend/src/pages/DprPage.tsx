@@ -480,6 +480,7 @@ export default function DprPage() {
 
         <Button
           onClick={() => setShowCreateModal(true)}
+          disabled={projectLoading}
           variant={isReviewer ? 'secondary' : 'primary'}
           icon={<Plus size={15} />}
         >
@@ -1097,9 +1098,9 @@ export default function DprPage() {
       {selectedDpr && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60">
           <Card className="w-full max-w-4xl h-[90vh] flex flex-col overflow-hidden bg-white rounded-2xl shadow-2xl border-0">
-            <div className="p-4 border-b flex justify-between items-center bg-slate-50">
-              <div>
-                <h2 className="text-base font-bold flex items-center gap-2">
+            <div className="p-4 border-b flex flex-wrap justify-between items-start sm:items-center gap-2 bg-slate-50">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold flex flex-wrap items-center gap-2">
                   {selectedDpr.site?.name}
                   <Badge
                     variant={

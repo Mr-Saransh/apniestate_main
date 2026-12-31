@@ -1,9 +1,17 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withAuth } from '@/middleware/auth.middleware';
+import { assertProjectAccess, getAuthorizedProjectIdsForUser } from '@/modules/finance/expense-auth';
 
 export const GET = withAuth(async (request: any, user) => {
   try {
+    if (user.role === 'SITE_SUPERVISOR') {
+      return NextResponse.json(
+        { error: 'Project and labour reports are not available for Site Supervisor / Engineer.' },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const start_date = searchParams.get('start_date');
     const end_date = searchParams.get('end_date');
@@ -18,7 +26,18 @@ export const GET = withAuth(async (request: any, user) => {
     
     if (site_id) where.site_id = site_id;
     if (project_id) {
+        const access = await assertProjectAccess(user, project_id);
+        if (!access.ok) {
+          return NextResponse.json({ error: access.error }, { status: access.status });
+        }
         const sites = await prisma.site.findMany({ where: { project_id }});
+        where.site_id = { in: sites.map((s: any) => s.id) };
+    } else if (!['ADMIN', 'BUILDER', 'ACCOUNTANT'].includes(user.role)) {
+        const allowedProjects = await getAuthorizedProjectIdsForUser(user);
+        const sites = await prisma.site.findMany({
+          where: { project_id: { in: allowedProjects } },
+          select: { id: true },
+        });
         where.site_id = { in: sites.map((s: any) => s.id) };
     }
     

@@ -6,6 +6,9 @@ import { assertProjectAccess, isOrgFinanceRole, resolveUserCompanyId } from "@/m
 
 // GET /api/reports?type=attendance|inventory|finance|projects|workforce|vendors&project_id=...&from=...&to=...
 export const GET = withAuth(async (req, user) => {
+  if (user.role === "SITE_SUPERVISOR") {
+    return forbidden("Project and milestone reports are not available for Site Supervisor / Engineer.");
+  }
   const company_id = (await resolveUserCompanyId(user)) || undefined;
   if (!company_id) {
     return ok({ type: "projects", total: 0, active: 0, completed: 0, projects: [] });

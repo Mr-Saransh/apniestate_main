@@ -19,10 +19,17 @@ function StatusBadge({ status }: { status: string }) {
   };
   const s = map[status] || { label: status, bg: "bg-white/10", text: "text-white", dot: "bg-white" };
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${s.bg} ${s.text}`}>
-      <span className={`size-1.5 rounded-full ${s.dot}`} />
-      {s.label}
-    </span>
+    <>
+      <span
+        className={`sm:hidden size-2 rounded-full shrink-0 ${s.dot}`}
+        title={s.label}
+        aria-label={s.label}
+      />
+      <span className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${s.bg} ${s.text}`}>
+        <span className={`size-1.5 rounded-full ${s.dot}`} />
+        {s.label}
+      </span>
+    </>
   );
 }
 
@@ -81,10 +88,10 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
   const isCrmModeActive = mode === 'CRM' || isCrmOnly;
 
   return (
-    <header className="shrink-0 h-14 lg:h-16 flex items-center px-4 lg:px-8 gap-4 z-30 relative shadow-md transition-all" style={{ background: "linear-gradient(90deg, #2648E7 0%, #1e3bbd 100%)", color: "white" }}>
+    <header className="shrink-0 min-h-14 lg:min-h-16 pt-[env(safe-area-inset-top,0px)] flex items-center px-3 sm:px-4 lg:px-8 gap-2 sm:gap-4 z-30 relative shadow-md transition-all" style={{ background: "linear-gradient(90deg, #2648E7 0%, #1e3bbd 100%)", color: "white" }}>
       <button
         onClick={onOpenSidebar}
-        className="lg:hidden size-9 rounded-xl bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center shrink-0"
+        className="lg:hidden size-8 sm:size-9 rounded-xl bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center shrink-0"
         aria-label="Toggle navigation"
       >
         <Menu size={18} className="text-white" />
@@ -93,7 +100,7 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
       {/* Left Branding / Switcher: CRM vs ERP vs Sub Contractor */}
       <div data-tour="topbar-switcher" className="flex-1 min-w-0 relative" ref={switcherRef}>
         {user?.role === 'SUB_CONTRACTOR' ? (
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="size-8 rounded-lg bg-white/15 text-white flex items-center justify-center font-black shrink-0 shadow-xs">
               <Briefcase size={16} />
             </div>
@@ -107,10 +114,10 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
             </div>
           </div>
         ) : isCrmModeActive ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => navigate('/crm')}
-              className="flex items-center gap-2.5 hover:bg-white/10 rounded-xl px-2.5 py-1.5 -ml-2 transition-colors text-left"
+              className="w-full min-w-0 flex items-center gap-2.5 hover:bg-white/10 rounded-xl px-2 sm:px-2.5 py-1.5 -ml-1 sm:-ml-2 transition-colors text-left"
               title="Return to CRM Workspace"
             >
               <div className="size-8 rounded-lg bg-[#FCC300] flex items-center justify-center text-[#0D1117] font-black shrink-0 shadow-sm">
@@ -127,39 +134,40 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
             </button>
           </div>
         ) : (
-          <div>
+          <div className="w-full min-w-0">
             <button 
               onClick={() => setShowSwitcher(!showSwitcher)}
-              className="flex flex-col items-start text-left max-w-full hover:bg-white/10 rounded-xl px-2 py-1 -ml-2 transition-colors"
+              className="w-full flex flex-col items-start text-left min-w-0 hover:bg-white/10 rounded-xl px-2 py-1 -ml-1 sm:-ml-2 transition-colors"
             >
               {activeProject ? (
-                <div>
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm lg:text-base font-bold text-white truncate" style={{ fontFamily: "var(--font-display)" }}>
+                <div className="w-full min-w-0">
+                  <div className="w-full min-w-0 flex items-center gap-1.5">
+                    <p className="text-sm lg:text-base font-bold text-white truncate min-w-0" style={{ fontFamily: "var(--font-display)" }}>
                       {activeProject.name}
                     </p>
-                    <ChevronDown size={16} className={`text-white/70 transition-transform ${showSwitcher ? 'rotate-180' : ''}`} />
+                    <ChevronDown size={15} className={`text-white/70 shrink-0 transition-transform ${showSwitcher ? 'rotate-180' : ''}`} />
                     <StatusBadge status={activeProject.status} />
                   </div>
                   {(activeProject.city || activeProject.address) && (
-                    <p className="text-xs text-white/70 flex items-center gap-1 leading-none mt-0.5">
-                      <MapPin size={10} />{activeProject.city || activeProject.address}
+                    <p className="text-[11px] sm:text-xs text-white/70 flex items-center gap-1 leading-none mt-0.5 truncate">
+                      <MapPin size={10} className="shrink-0" />
+                      <span className="truncate">{activeProject.city || activeProject.address}</span>
                     </p>
                   )}
                 </div>
               ) : (
-                <div className="flex items-center gap-2">
-                  <p className="text-sm lg:text-base font-bold text-white" style={{ fontFamily: "var(--font-display)" }}>
+                <div className="w-full min-w-0 flex items-center gap-1.5">
+                  <p className="text-sm lg:text-base font-bold text-white truncate min-w-0" style={{ fontFamily: "var(--font-display)" }}>
                     Apni Estate
                   </p>
-                  <ChevronDown size={16} className={`text-white/70 transition-transform ${showSwitcher ? 'rotate-180' : ''}`} />
+                  <ChevronDown size={15} className={`text-white/70 shrink-0 transition-transform ${showSwitcher ? 'rotate-180' : ''}`} />
                 </div>
               )}
             </button>
 
             {/* Dropdown Menu (Only in ERP mode) */}
             {showSwitcher && (
-              <div className="absolute top-full left-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-border overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200 z-50">
+              <div className="absolute top-full left-0 mt-2 w-[min(18rem,calc(100vw-2rem))] bg-white rounded-2xl shadow-xl border border-border overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200 z-50">
                 <div className="p-3 border-b border-border bg-slate-50/50">
                   <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Switch Project</p>
                 </div>
@@ -217,35 +225,35 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
       </div>
 
       {/* Right icons */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={() => navigate('/employee-reports')}
-          className="relative size-9 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+          className="relative size-8 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
           title={user?.role === 'BUILDER' || user?.role === 'ADMIN' ? 'Employee Reports Inbox' : 'Report to Builder'}
           aria-label="Employee Reports"
         >
-          <MessageSquareWarning size={18} className="text-white" />
+          <MessageSquareWarning size={17} className="text-white" />
         </button>
         <button
           type="button"
           data-tour="topbar-help"
           onClick={openTutorial}
-          className="relative size-9 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+          className="relative size-8 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
           title="Page & Web Guide (?)"
           aria-label="Open interactive guide"
         >
-          <HelpCircle size={18} className="text-white" />
+          <HelpCircle size={17} className="text-white" />
         </button>
         <button
           type="button"
           data-tour="topbar-notifications"
           onClick={() => navigate('/notifications')}
-          className="relative size-9 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center cursor-pointer"
+          className="relative size-8 sm:size-10 rounded-xl bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center cursor-pointer"
           title="Notifications"
           aria-label="Notifications"
         >
-          <Bell size={18} className="text-white" />
+          <Bell size={17} className="text-white" />
           {unreadCount > 0 && (
             <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-red-500 text-[9px] font-black text-white ring-2 ring-[#2648E7]">
               {unreadCount > 9 ? '9+' : unreadCount}
@@ -256,7 +264,7 @@ export default function TopBar({ onOpenSidebar }: { onOpenSidebar: () => void })
           type="button"
           data-tour="topbar-profile"
           onClick={() => navigate('/profile')}
-          className="size-9 sm:size-10 rounded-full flex items-center justify-center text-[#2648E7] font-bold text-sm shrink-0 shadow-md bg-white hover:bg-gray-50 transition-colors ring-2 ring-white/20 cursor-pointer"
+          className="size-8 sm:size-10 rounded-full flex items-center justify-center text-[#2648E7] font-bold text-xs sm:text-sm shrink-0 shadow-md bg-white hover:bg-gray-50 transition-colors ring-2 ring-white/20 cursor-pointer"
           title="User Profile"
         >
           {initials}

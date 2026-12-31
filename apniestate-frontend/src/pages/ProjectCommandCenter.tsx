@@ -9,7 +9,7 @@ import QuickQuotationEstimator from '@/components/dashboard/QuickQuotationEstima
 import {
   Users, IndianRupee, Package, CloudSun,
   ChevronRight, Calendar, Wallet, HardHat,
-  AlertTriangle, CheckCircle2, FileText, BookOpen
+  AlertTriangle, CheckCircle2, FileText, BookOpen, MapPin, FileBarChart
 } from 'lucide-react';
 
 interface ProjectIntelligence {
@@ -93,6 +93,8 @@ export default function ProjectCommandCenter() {
   const { activeProject, activeProjectId, loading: projectLoading } = useProject();
   const { user } = useAuth();
   const canSeeFinance = canViewCriticalFinance(user);
+  const canViewReports = user?.role !== 'SITE_SUPERVISOR';
+  const isWorkspaceAdmin = ['BUILDER', 'ADMIN'].includes(user?.role || '');
   const navigate = useNavigate();
   const [data, setData] = useState<ProjectSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -156,11 +158,110 @@ export default function ProjectCommandCenter() {
   const remainingBudget = intel?.remainingBudget ?? Math.max(0, budgetNum - actualSpendNum);
   const todayLabourCost = intel?.todayLabourCost ?? (summary?.labourCost || 0);
   const paymentExposure = intel?.pendingPaymentExposure ?? (summary?.pendingVendorPaymentAmount || 0);
+  const pendingBillsCount = intel?.pendingPaymentCount || summary?.pendingVendorPayments || 0;
   const budgetUtilizationPct = budgetNum > 0 ? Math.min(100, Math.round((actualSpendNum / budgetNum) * 100)) : 0;
 
+  const hasLowStock = Number(intel?.lowStockCount) > 0;
+  const hasOverdueMilestone = Number(intel?.overdueMilestoneCount) > 0;
+  const hasAlerts = hasLowStock || hasOverdueMilestone;
+
+  const kpiCards = canSeeFinance
+    ? [
+        {
+          icon: <Users size={17} className="text-[#2648E7]" />,
+          val: `${summary?.labourCount || 0}`,
+          label: "Workers Today",
+          sub: `Wages: ${fmt(todayLabourCost)}`,
+          bg: "bg-[#2648E7]/8",
+          link: "/operations?tab=labour",
+        },
+        {
+          icon: <IndianRupee size={17} className="text-rose-600" />,
+          val: fmt(summary?.todayExpense),
+          label: "Today's Spend",
+          sub: "Daily Expense",
+          bg: "bg-rose-50",
+          link: "/finance",
+        },
+        {
+          icon: <Wallet size={17} className="text-emerald-600" />,
+          val: fmt(remainingBudget),
+          label: "Budget Left",
+          sub: "View Budgets",
+          bg: "bg-emerald-50",
+          link: "/finance?tab=budgets",
+        },
+        {
+          icon: <FileText size={17} className={paymentExposure > 0 ? "text-amber-600" : "text-slate-600"} />,
+          val: fmt(paymentExposure),
+          label: "Payments Due",
+          sub: `${pendingBillsCount} Pending Bill${pendingBillsCount === 1 ? '' : 's'}`,
+          bg: paymentExposure > 0 ? "bg-amber-50" : "bg-slate-100",
+          link: "/finance?tab=invoices",
+        },
+      ]
+    : [
+        {
+          icon: <Users size={17} className="text-[#2648E7]" />,
+          val: `${summary?.labourCount || 0}`,
+          label: "Workers Today",
+          sub: "Site Attendance",
+          bg: "bg-[#2648E7]/8",
+          link: "/operations?tab=labour",
+        },
+        {
+          icon: <Package size={17} className="text-blue-600" />,
+          val: `${summary?.materialsReceivedToday || 0}`,
+          label: "Materials Today",
+          sub: "Received Stock",
+          bg: "bg-blue-50",
+          link: "/purchase?tab=materials",
+        },
+        {
+          icon: <Calendar size={17} className="text-emerald-600" />,
+          val: `${progress?.completedMilestones || 0}/${progress?.totalMilestones || 0}`,
+          label: "Milestones",
+          sub: "Timeline",
+          bg: "bg-emerald-50",
+          link: "/progress?tab=timeline",
+        },
+        {
+          icon: <BookOpen size={17} className={progress?.recentDpr ? "text-emerald-600" : "text-amber-600"} />,
+          val: progress?.recentDpr ? "Filed" : "Pending",
+          label: "Daily DPR",
+          sub: "Site Log",
+          bg: progress?.recentDpr ? "bg-emerald-50" : "bg-amber-50",
+          link: "/dpr",
+        },
+      ];
+
+  const quickActions = canSeeFinance
+    ? [
+        { icon: <IndianRupee size={18} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
+        { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
+        { icon: <BookOpen size={18} />, label: "Daily DPRs", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/dpr" },
+        { icon: <FileText size={18} />, label: "Quotations", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=quotations" },
+        ...(canViewReports
+          ? [{ icon: <FileBarChart size={18} />, label: "Reports", bg: "bg-purple-50", textClass: "text-purple-700", link: "/reports" }]
+          : []),
+        ...(isWorkspaceAdmin
+          ? [{ icon: <MapPin size={18} />, label: "Site Map", bg: "bg-blue-50", textClass: "text-blue-700", link: "/workforce" }]
+          : [{ icon: <Wallet size={18} />, label: "Analysis", bg: "bg-blue-50", textClass: "text-blue-700", link: "/project-intelligence?tab=intelligence" }]),
+      ]
+    : [
+        { icon: <BookOpen size={18} />, label: "Daily DPRs", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/dpr" },
+        { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
+        { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
+        { icon: <IndianRupee size={18} />, label: "Daily Expense", bg: "bg-blue-50", textClass: "text-blue-700", link: "/finance?tab=expenses" },
+        ...(user?.role === 'SITE_SUPERVISOR'
+          ? [{ icon: <MapPin size={18} />, label: "Site Map", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/workforce" }]
+          : [{ icon: <Calendar size={18} />, label: "Schedule", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/progress?tab=timeline" }]),
+        { icon: <AlertTriangle size={18} />, label: "Report Issue", bg: "bg-rose-50", textClass: "text-rose-700", link: "/employee-reports" },
+      ];
+
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5 animate-in fade-in duration-300">
-      {/* Hero Overview Banner (Clickable Shortcut to Timeline) */}
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 pb-24 space-y-5 animate-in fade-in duration-300">
+      {/* 1. Hero Overview Banner */}
       <div
         onClick={() => navigate('/progress?tab=timeline')}
         role="button"
@@ -217,253 +318,77 @@ export default function ProjectCommandCenter() {
         </div>
       </div>
 
-      {/* Info + Shortcut KPI Row */}
-      <div data-tour="erp-kpis" className="grid grid-cols-3 gap-3">
-        {[
-          {
-            icon: <Users size={18} className="text-[#2648E7]" />,
-            val: `${summary?.labourCount || 0}`,
-            label: "Workers Today",
-            bg: "bg-[#2648E7]/8",
-            shortcut: "Labour",
-            link: "/operations?tab=labour",
-          },
-          canSeeFinance
-            ? {
-                icon: <IndianRupee size={18} className="text-red-500" />,
-                val: fmt(summary?.todayExpense),
-                label: "Today's Spend",
-                bg: "bg-red-50",
-                shortcut: "Finance",
-                link: "/finance",
-              }
-            : {
-                icon: <Package size={18} className="text-blue-600" />,
-                val: `${summary?.materialsReceivedToday || 0}`,
-                label: "Materials Today",
-                bg: "bg-blue-50",
-                shortcut: "Materials",
-                link: "/purchase?tab=materials",
-              },
-          {
-            icon: <Package size={18} className={(intel?.lowStockCount || 0) > 0 ? "text-amber-600" : "text-emerald-600"} />,
-            val: `${intel?.lowStockCount || 0}`,
-            label: "Low Stock Alerts",
-            bg: (intel?.lowStockCount || 0) > 0 ? "bg-amber-50" : "bg-emerald-50",
-            shortcut: "Materials",
-            link: "/purchase?tab=materials",
-          },
-        ].map((s, i) => (
+      {/* 2. Unified Snapshot KPIs (Zero Duplicated Metrics) */}
+      <div data-tour="erp-kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {kpiCards.map((s, i) => (
           <Card
             key={i}
             onClick={() => navigate(s.link)}
-            className="p-3.5 text-center group flex flex-col justify-between"
+            className="p-3.5 group flex flex-col justify-between"
           >
-            <div>
-              <div className={`size-8 rounded-xl ${s.bg} flex items-center justify-center mx-auto mb-1.5 transition-transform group-hover:scale-105`}>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[11px] font-bold text-muted-foreground truncate">{s.label}</span>
+              <span className={`size-7 rounded-lg ${s.bg} flex items-center justify-center shrink-0 transition-transform group-hover:scale-105`}>
                 {s.icon}
-              </div>
-              <p className="text-lg sm:text-xl font-bold text-foreground leading-tight">{s.val}</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{s.label}</p>
+              </span>
             </div>
-            <div className="pt-2 mt-1 border-t border-border/50 flex items-center justify-center gap-1 text-[10px] font-bold text-[#2648E7] opacity-80 group-hover:opacity-100">
-              <span>{s.shortcut}</span>
-              <ChevronRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+            <p className="text-lg sm:text-xl font-bold text-foreground leading-tight truncate">{s.val}</p>
+            <div className="pt-2 mt-1.5 border-t border-border/50 flex items-center justify-between gap-1 text-[10px] font-semibold text-muted-foreground">
+              <span className="truncate">{s.sub}</span>
+              <ChevronRight size={12} className="text-[#2648E7] shrink-0 transition-transform group-hover:translate-x-0.5" />
             </div>
           </Card>
         ))}
       </div>
 
-      {/* Practical Project Intelligence & Alerts */}
-      {(canSeeFinance || (Number(intel?.lowStockCount) > 0) || (Number(intel?.overdueMilestoneCount) > 0)) && (
-      <div>
-        {canSeeFinance && (
-          <>
-            <div className="flex items-center justify-between mb-2.5">
-              <SectionLabel className="mb-0">Budget & Cost Exposure</SectionLabel>
-              <button
-                onClick={() => navigate('/project-intelligence?tab=intelligence')}
-                className="text-xs font-semibold text-[#2648E7] hover:text-[#1e3bbd] hover:underline flex items-center gap-1 transition-colors"
-              >
-                <span>Full Analysis</span>
-                <ChevronRight size={13} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <Card
-                onClick={() => navigate('/finance?tab=budgets')}
-                className="p-3.5 flex flex-col justify-between group"
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Remaining</span>
-                  <span className="size-5 rounded-md bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-[10px]">₹</span>
-                </div>
-                <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(remainingBudget)}</p>
-                <div className="flex items-center justify-between mt-0.5">
-                  <p className="text-[10px] text-muted-foreground">Budget Balance</p>
-                  <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Budgets →</span>
-                </div>
-              </Card>
-
-              <Card
-                onClick={() => navigate('/operations?tab=labour')}
-                className="p-3.5 flex flex-col justify-between group"
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Labour Cost</span>
-                  <span className="size-5 rounded-md bg-purple-50 text-purple-600 flex items-center justify-center">
-                    <Users size={10} />
-                  </span>
-                </div>
-                <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(todayLabourCost)}</p>
-                <div className="flex items-center justify-between mt-0.5">
-                  <p className="text-[10px] text-muted-foreground">Today's Wages</p>
-                  <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Labour →</span>
-                </div>
-              </Card>
-
-              <Card
-                onClick={() => navigate('/finance?tab=invoices')}
-                className="p-3.5 flex flex-col justify-between group"
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Payments Due</span>
-                  <span className="size-5 rounded-md bg-red-50 text-red-600 flex items-center justify-center">
-                    <IndianRupee size={10} />
-                  </span>
-                </div>
-                <p className="text-base sm:text-lg font-bold text-foreground truncate">{fmt(paymentExposure)}</p>
-                <div className="flex items-center justify-between mt-0.5">
-                  <p className="text-[10px] text-muted-foreground truncate">{intel?.pendingPaymentCount || summary?.pendingVendorPayments || 0} Bills</p>
-                  <span className="text-[10px] font-bold text-[#2648E7] opacity-0 group-hover:opacity-100 transition-opacity">Invoices →</span>
-                </div>
-              </Card>
-            </div>
-          </>
-        )}
-
-        {/* Real Warnings: Low stock / Milestone Delay */}
-        {((Number(intel?.lowStockCount) > 0) || (Number(intel?.overdueMilestoneCount) > 0)) ? (
-          <div className="mt-2.5 space-y-2">
-            {(Number(intel?.lowStockCount) > 0) && (
-              <div 
-                onClick={() => navigate('/purchase?tab=materials')}
-                className="cursor-pointer bg-amber-50/90 hover:bg-amber-100 border border-amber-200 rounded-xl p-2.5 sm:p-3 flex items-center justify-between transition-colors"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="size-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                    <AlertTriangle size={14} />
-                  </span>
-                  <div className="truncate">
-                    <p className="text-xs font-bold text-amber-900 truncate">
-                      Low Stock Alert: {intel?.lowStockItems?.[0]?.name ? `${intel.lowStockItems[0].name} (${intel.lowStockItems[0].quantity} ${intel.lowStockItems[0].unit} left)` : `${intel?.lowStockCount} items below threshold`}
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
-                  Materials <ChevronRight size={12} />
+      {/* 3. Active Warnings (Only rendered once if issues exist) */}
+      {hasAlerts && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {hasLowStock && (
+            <div
+              onClick={() => navigate('/purchase?tab=materials')}
+              className="cursor-pointer bg-amber-50/90 hover:bg-amber-100 border border-amber-200 rounded-xl p-3 flex items-center justify-between transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="size-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle size={14} />
                 </span>
+                <p className="text-xs font-bold text-amber-900 truncate">
+                  Low Stock ({intel?.lowStockCount}): {intel?.lowStockItems?.[0]?.name ? `${intel.lowStockItems[0].name} (${intel.lowStockItems[0].quantity} ${intel.lowStockItems[0].unit} left)` : 'Items below threshold'}
+                </p>
               </div>
-            )}
+              <span className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
+                Restock <ChevronRight size={12} />
+              </span>
+            </div>
+          )}
 
-            {(Number(intel?.overdueMilestoneCount) > 0) && (
-              <div 
-                onClick={() => navigate('/progress?tab=timeline')}
-                className="cursor-pointer bg-rose-50/90 hover:bg-rose-100 border border-rose-200 rounded-xl p-2.5 sm:p-3 flex items-center justify-between transition-colors"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="size-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
-                    <Calendar size={14} />
-                  </span>
-                  <div className="truncate">
-                    <p className="text-xs font-bold text-rose-900 truncate">
-                      Milestone Delay: {intel?.overdueMilestones?.[0]?.name || `${intel?.overdueMilestoneCount} overdue`}
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold text-rose-800 bg-rose-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
-                  Timeline <ChevronRight size={12} />
+          {hasOverdueMilestone && (
+            <div
+              onClick={() => navigate('/progress?tab=timeline')}
+              className="cursor-pointer bg-rose-50/90 hover:bg-rose-100 border border-rose-200 rounded-xl p-3 flex items-center justify-between transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="size-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                  <Calendar size={14} />
                 </span>
+                <p className="text-xs font-bold text-rose-900 truncate">
+                  Overdue ({intel?.overdueMilestoneCount}): {intel?.overdueMilestones?.[0]?.name || 'Milestone delayed'}
+                </p>
               </div>
-            )}
-          </div>
-        ) : null}
-      </div>
+              <span className="text-[10px] font-bold text-rose-800 bg-rose-100/80 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0 ml-2">
+                Timeline <ChevronRight size={12} />
+              </span>
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Smart Cross-Functional Project Health Index */}
+      {/* 4. Project Health Index (Expandable Summary) */}
       <SmartProjectHealth data={data} initiallyExpanded={false} hideFinance={!canSeeFinance} />
 
-      {/* Needs Attention (Streamlined Action Shortcuts) */}
-      <div>
-        <SectionLabel>Needs Attention</SectionLabel>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          {[
-            (intel?.lowStockCount || 0) > 0
-              ? { color: "#f59e0b", icon: <AlertTriangle size={16} className="text-amber-500" />, title: `${intel?.lowStockCount} Low Stock Alert${intel?.lowStockCount === 1 ? '' : 's'}`, action: "Materials", link: "/purchase?tab=materials" }
-              : { color: "#2648E7", icon: <BookOpen size={16} className="text-[#2648E7]" />, title: progress?.recentDpr ? "View Daily Progress" : "Daily DPR Pending", action: "DPR", link: "/dpr" },
-            canSeeFinance
-              ? { color: "#ef4444", icon: <IndianRupee size={16} className="text-red-500" />, title: `${summary?.pendingVendorPayments || 0} Vendor Payments Due`, action: "Pay", link: "/finance?tab=invoices" }
-              : { color: "#ef4444", icon: <AlertTriangle size={16} className="text-red-500" />, title: "Report Issue / Mistake to Builder", action: "Report", link: "/employee-reports" },
-            { color: "#6366f1", icon: <Users size={16} className="text-indigo-500" />, title: "Attendance Pending", action: "Log", link: "/operations?tab=labour" },
-          ].map((a) => (
-            <button
-              key={a.title}
-              onClick={() => navigate(a.link)}
-              className="group w-full bg-white rounded-xl px-3.5 py-3 border-l-4 flex items-center gap-3 shadow-2xs hover:shadow-md transition-all text-left cursor-pointer"
-              style={{ borderLeftColor: a.color }}
-            >
-              <span className="shrink-0">{a.icon}</span>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs sm:text-sm font-semibold text-foreground truncate">{a.title}</p>
-              </div>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-muted group-hover:bg-[#2648E7] group-hover:text-white transition-colors shrink-0">
-                {a.action} →
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Quick Actions */}
-      <div data-tour="erp-quick-actions">
-        <SectionLabel>Quick Actions</SectionLabel>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-          {(canSeeFinance
-            ? [
-                { icon: <IndianRupee size={18} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
-                { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
-                { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
-                { icon: <BookOpen size={18} />, label: "Daily DPRs", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/dpr" },
-                { icon: <FileText size={18} />, label: "Quotations", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=quotations" },
-                { icon: <Wallet size={18} />, label: "Finance", bg: "bg-rose-50", textClass: "text-rose-700", link: "/finance" },
-              ]
-            : [
-                { icon: <BookOpen size={18} />, label: "Daily DPRs", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/dpr" },
-                { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
-                { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
-                { icon: <Calendar size={18} />, label: "Schedule", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/progress?tab=timeline" },
-                { icon: <IndianRupee size={18} />, label: "Daily Expense", bg: "bg-blue-50", textClass: "text-blue-700", link: "/finance?tab=expenses" },
-                { icon: <AlertTriangle size={18} />, label: "Report Builder", bg: "bg-rose-50", textClass: "text-rose-700", link: "/employee-reports" },
-              ]
-          ).map(({ icon, label, style, bg, textClass, link }) => (
-            <button
-              key={label}
-              onClick={() => navigate(link)}
-              className={`rounded-xl p-3.5 flex flex-col items-center gap-1.5 border border-transparent shadow-2xs hover:shadow-md transition-all active:scale-95 cursor-pointer ${bg ?? ""} ${textClass}`}
-              style={style}
-            >
-              {icon}
-              <p className="text-[11px] font-bold text-center leading-tight">{label}</p>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Next Milestone & Site Command (Info + Direct Shortcut Cards) */}
+      {/* 5. Next Milestone & Site Command */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {/* Next Milestone */}
         <div>
           <SectionLabel>Next Milestone</SectionLabel>
           {progress?.nextMilestone ? (
@@ -482,11 +407,9 @@ export default function ProjectCommandCenter() {
                   Due: {new Date(progress.nextMilestone.targetDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                 </p>
               </div>
-              <div className="text-right shrink-0">
-                <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-block">
-                  {Math.max(0, Math.ceil((new Date(progress.nextMilestone.targetDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))}d left
-                </span>
-              </div>
+              <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md shrink-0">
+                {Math.max(0, Math.ceil((new Date(progress.nextMilestone.targetDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))}d left
+              </span>
             </Card>
           ) : (
             <Card
@@ -505,7 +428,6 @@ export default function ProjectCommandCenter() {
           )}
         </div>
 
-        {/* Supervisor */}
         <div>
           <SectionLabel>Site Command</SectionLabel>
           <Card
@@ -528,7 +450,25 @@ export default function ProjectCommandCenter() {
         </div>
       </div>
 
-      {/* Compact Dashboard Quotation Estimator (role-gated internally) */}
+      {/* 6. Quick Actions */}
+      <div data-tour="erp-quick-actions">
+        <SectionLabel>Quick Actions</SectionLabel>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+          {quickActions.map(({ icon, label, style, bg, textClass, link }) => (
+            <button
+              key={label}
+              onClick={() => navigate(link)}
+              className={`rounded-xl p-3.5 flex flex-col items-center gap-1.5 border border-transparent shadow-2xs hover:shadow-md transition-all active:scale-95 cursor-pointer ${bg ?? ""} ${textClass}`}
+              style={style}
+            >
+              {icon}
+              <p className="text-[11px] font-bold text-center leading-tight">{label}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 7. Compact Dashboard Quotation Estimator (role-gated internally) */}
       <QuickQuotationEstimator />
     </div>
   );

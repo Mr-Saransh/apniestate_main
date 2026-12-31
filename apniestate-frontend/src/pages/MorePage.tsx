@@ -38,12 +38,25 @@ const moreItems = [
 ];
 
 import { useAuth } from '@/context/AuthContext';
+import { canViewCriticalFinance } from '@/utils/rbac';
 
 export default function MorePage() {
   const { hasPermission, user } = useAuth();
+  const canSeeFinance = canViewCriticalFinance(user);
 
   const checkAccess = (path: string) => {
-    // Return true for all features as requested to undo role-based restrictions
+    if (user?.role === 'SITE_SUPERVISOR' && (path === '/reports' || path === '/milestone-report')) {
+      return false;
+    }
+    if (path === '/reports' || path === '/milestone-report') {
+      return hasPermission('reports.read');
+    }
+    if (['/invoices', '/payments', '/budgets', '/payroll'].includes(path)) {
+      return canSeeFinance;
+    }
+    if (path === '/users') {
+      return user?.role === 'ADMIN' || user?.role === 'BUILDER';
+    }
     return true;
   };
 

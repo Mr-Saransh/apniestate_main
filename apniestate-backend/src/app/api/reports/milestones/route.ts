@@ -1,12 +1,21 @@
 import { NextRequest } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import { prisma } from "@/lib/prisma";
-import { ok } from "@/lib/response";
+import { ok, forbidden } from "@/lib/response";
+import { assertProjectAccess } from "@/modules/finance/expense-auth";
 
-export const GET = withAuth(async (req) => {
+export const GET = withAuth(async (req, user) => {
+  if (user.role === "SITE_SUPERVISOR") {
+    return forbidden("Milestone progress reports are not available for Site Supervisor / Engineer.");
+  }
   const url = new URL(req.url);
   const projectId = url.searchParams.get("project_id");
   if (!projectId) return Response.json({ message: "project_id required" }, { status: 400 });
+
+  const access = await assertProjectAccess(user, projectId);
+  if (!access.ok) {
+    return Response.json({ success: false, message: access.error }, { status: access.status });
+  }
 
   const milestones = await prisma.milestone.findMany({
     where: { project_id: projectId },

@@ -116,7 +116,7 @@ export default function AppLayout() {
   const showNav = (activeProject !== null && location.pathname !== '/projects') || isCrmRoute || isAuxRoute || isSubContractor || location.pathname.startsWith('/sub-contractors');
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-background">
+    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-background">
       {/* TopBar */}
       {location.pathname === '/projects' ? (
         <TopBar onOpenSidebar={() => {}} /> 

@@ -17,9 +17,10 @@ export const GET = withAuth(async (_req, user) => {
 
   const perms = await getRolePermissions(user.role);
   const rawPermissions = perms.map(p => p.permission.module + "." + p.permission.action);
-  const permissionsList = isWorkspaceAdminRole(user.role)
+  const permissionsList = (isWorkspaceAdminRole(user.role)
     ? rawPermissions
-    : rawPermissions.filter((p) => !["projects.create", "projects.update", "projects.delete"].includes(p));
+    : rawPermissions.filter((p) => !["projects.create", "projects.update", "projects.delete"].includes(p))
+  ).filter((p) => !(user.role === "SITE_SUPERVISOR" && p === "reports.read"));
   // Shared workspaces combine multiple modules. Keep the entry point visible
   // when a role can use one of its tabs. Writes have their own API policy.
   if (permissionsList.some(p => ["inventory.read","material-requests.read","vendors.read"].includes(p)))

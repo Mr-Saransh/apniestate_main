@@ -244,10 +244,7 @@ export async function seedPermissions() {
     
     // Documents (DPR, site photos)
     { module: "documents", action: "create" },
-    { module: "documents", action: "read" },
-    
-    // Reports
-    { module: "reports", action: "read" }
+    { module: "documents", action: "read" }
   ]);
 
   // ACCOUNTANT role permissions (Finance only)
@@ -305,18 +302,33 @@ const ADMIN_ONLY_PROJECT_PERMS = new Set([
   "projects.delete",
 ]);
 
+const SUPERVISOR_RESTRICTED_PERMS = new Set([
+  "reports.read",
+]);
+
 function isProjectAdminRole(role: Role): boolean {
   return role === Role.ADMIN || role === Role.BUILDER;
 }
 
+function filterAllowedPermissionsForRole<T extends { permission: { module: string; action: string } }>(
+  role: Role,
+  rows: T[]
+): T[] {
+  return rows.filter(({ permission }) => {
+    const key = `${permission.module}.${permission.action}`;
+    if (!isProjectAdminRole(role) && ADMIN_ONLY_PROJECT_PERMS.has(key)) {
+      return false;
+    }
+    if (role === Role.SITE_SUPERVISOR && SUPERVISOR_RESTRICTED_PERMS.has(key)) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export async function getRolePermissions(role: Role) {
   const rows = await prisma.rolePermission.findMany({ where: { role }, include: { permission: true } });
-  if (isProjectAdminRole(role)) {
-    return rows;
-  }
-  return rows.filter(
-    ({ permission }) => !ADMIN_ONLY_PROJECT_PERMS.has(`${permission.module}.${permission.action}`)
-  );
+  return filterAllowedPermissionsForRole(role, rows);
 }
 
 export async function hasRestrictedProjectPermissions(permissionIds: string[]): Promise<boolean> {
@@ -330,13 +342,18 @@ export async function hasRestrictedProjectPermissions(permissionIds: string[]): 
 
 export async function updateRolePermissions(role: Role, permissionIds: string[]) {
   let allowedIds = permissionIds;
-  if (!isProjectAdminRole(role) && permissionIds.length > 0) {
+  if ((!isProjectAdminRole(role) || role === Role.SITE_SUPERVISOR) && permissionIds.length > 0) {
     const perms = await prisma.permission.findMany({
       where: { id: { in: permissionIds } },
       select: { id: true, module: true, action: true },
     });
     allowedIds = perms
-      .filter((p) => !ADMIN_ONLY_PROJECT_PERMS.has(`${p.module}.${p.action}`))
+      .filter((p) => {
+        const key = `${p.module}.${p.action}`;
+        if (!isProjectAdminRole(role) && ADMIN_ONLY_PROJECT_PERMS.has(key)) return false;
+        if (role === Role.SITE_SUPERVISOR && SUPERVISOR_RESTRICTED_PERMS.has(key)) return false;
+        return true;
+      })
       .map((p) => p.id);
   }
 

@@ -289,7 +289,7 @@ export default function SmartDprModal({
   onSuccess,
 }: SmartDprModalProps) {
   // Form Basic Fields
-  const [formSiteId, setFormSiteId] = useState('');
+  const [formSiteId, setFormSiteId] = useState(() => sites[0]?.id || '');
   const [formDate, setFormDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   
   // Single Unified Textarea (serves as both Site Work Report and Executive Summary)
@@ -346,6 +346,16 @@ export default function SmartDprModal({
   }, [workReport]);
 
   const [internalMilestones, setInternalMilestones] = useState<Milestone[]>([]);
+  const [createdMilestones, setCreatedMilestones] = useState<Milestone[]>([]);
+  const [showCreateMilestone, setShowCreateMilestone] = useState(false);
+  const [newMsName, setNewMsName] = useState('');
+  const [newMsTargetDate, setNewMsTargetDate] = useState(() =>
+    new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('en-CA')
+  );
+  const [newMsTotalArea, setNewMsTotalArea] = useState('');
+  const [newMsUnit, setNewMsUnit] = useState('sq ft');
+  const [creatingMilestone, setCreatingMilestone] = useState(false);
+  const [createMsError, setCreateMsError] = useState<string | null>(null);
 
   // Load project milestones if not supplied via prop
   useEffect(() => {
@@ -367,14 +377,22 @@ export default function SmartDprModal({
     }
   }, [formSiteId, projectId, sites, milestones]);
 
-  const effectiveMilestones = (milestones && milestones.length > 0) ? milestones : internalMilestones;
+  const effectiveMilestones = useMemo(() => {
+    const base = milestones && milestones.length > 0 ? milestones : internalMilestones;
+    if (createdMilestones.length === 0) return base;
+    const seen = new Set(base.map((m) => m.id));
+    return [...createdMilestones.filter((m) => !seen.has(m.id)), ...base];
+  }, [milestones, internalMilestones, createdMilestones]);
 
   // Initialize site and milestone cleanly (even when switching projects while mounted)
   useEffect(() => {
     if (sites.length > 0 && (!formSiteId || !sites.some((s) => s.id === formSiteId))) {
       setFormSiteId(sites[0].id);
+      if (formError === 'Please select a site location.') {
+        setFormError(null);
+      }
     }
-  }, [sites, formSiteId]);
+  }, [sites, formSiteId, formError]);
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
@@ -388,6 +406,12 @@ export default function SmartDprModal({
       setUnmatchedMaterials([]);
       setInventorySearch('');
       setFormMilestoneId(initialMilestone?.id || '');
+      setShowCreateMilestone(false);
+      setNewMsName('');
+      setNewMsTargetDate(new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('en-CA'));
+      setNewMsTotalArea('');
+      setNewMsUnit('sq ft');
+      setCreateMsError(null);
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, initialMilestone]);
@@ -744,7 +768,9 @@ export default function SmartDprModal({
 
   // Submit DPR
   const handleSubmit = async (targetStatus: 'SUBMITTED' | 'APPROVED' | 'DRAFT' = 'APPROVED') => {
-    if (!formSiteId) {
+    const effectiveSiteId =
+      formSiteId && sites.some((s) => s.id === formSiteId) ? formSiteId : sites[0]?.id || '';
+    if (!effectiveSiteId) {
       setFormError('Please select a site location.');
       return;
     }
@@ -778,13 +804,16 @@ export default function SmartDprModal({
       // Single report textarea serves as both summary and work_completed
       const payload: CreateDprData = {
         project_id: projectId,
-        site_id: formSiteId,
+        site_id: effectiveSiteId,
         date: formDate || new Date().toLocaleDateString('en-CA'),
         summary: workReport.trim(),
         work_completed: workReport.trim(),
         milestone_id: formMilestoneId || undefined,
-        work_completed_area: formWorkCompletedArea !== '' ? Number(formWorkCompletedArea) : undefined,
-        completion_percentage: calculatedProgressPercentage,
+        work_completed_area:
+          formMilestoneId && formWorkCompletedArea !== ''
+            ? Number(formWorkCompletedArea)
+            : undefined,
+        completion_percentage: formMilestoneId ? calculatedProgressPercentage : undefined,
         status: targetStatus,
         consumptions: approvedConsumptions.length > 0 ? approvedConsumptions : undefined,
         photos: photos.length > 0 ? photos : undefined,
@@ -795,6 +824,7 @@ export default function SmartDprModal({
       apiClient.clearCache('/inventory');
       apiClient.clearCache('/purchase');
       apiClient.clearCache('/project-summary');
+      apiClient.clearCache('/milestones');
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -802,6 +832,55 @@ export default function SmartDprModal({
       setFormError(err.message || 'Failed to submit Daily Progress Report');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleCreateInlineMilestone = async () => {
+    const currentSite = sites.find((s) => s.id === formSiteId);
+    const effectiveProjId = projectId || currentSite?.project_id;
+    if (!effectiveProjId) {
+      setCreateMsError('Please select a project site first.');
+      return;
+    }
+    if (newMsName.trim().length < 2) {
+      setCreateMsError('Milestone name must be at least 2 characters.');
+      return;
+    }
+    const targetIso =
+      newMsTargetDate || new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('en-CA');
+    const parsedArea = newMsTotalArea.trim() ? Number(newMsTotalArea) : null;
+    if (parsedArea !== null && (Number.isNaN(parsedArea) || parsedArea < 0)) {
+      setCreateMsError('Target area must be 0 or greater.');
+      return;
+    }
+
+    setCreatingMilestone(true);
+    setCreateMsError(null);
+    try {
+      const res = await milestonesApi.create({
+        project_id: effectiveProjId,
+        name: newMsName.trim(),
+        target_date: targetIso,
+        planned_end_date: targetIso,
+        total_area: parsedArea,
+        area_unit: newMsUnit || 'sq ft',
+        status: 'IN_PROGRESS',
+      });
+      const created = res.data;
+      if (created?.id) {
+        apiClient.clearCache('/milestones');
+        setCreatedMilestones((prev) => [created, ...prev.filter((m) => m.id !== created.id)]);
+        setFormMilestoneId(created.id);
+        setFormWorkCompletedArea('');
+        setShowCreateMilestone(false);
+        setNewMsName('');
+        setNewMsTotalArea('');
+        window.dispatchEvent(new Event('apni:data-updated'));
+      }
+    } catch (err: any) {
+      setCreateMsError(err?.message || 'Failed to create milestone');
+    } finally {
+      setCreatingMilestone(false);
     }
   };
 
@@ -831,27 +910,28 @@ export default function SmartDprModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="w-full max-w-5xl h-full sm:h-[92vh] sm:max-h-[760px] bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-gray-100">
+      <div className="w-full max-w-5xl h-[100dvh] sm:h-[92vh] sm:max-h-[760px] bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-gray-100">
         
         {/* ─── MODAL HEADER ─── */}
-        <div className="h-14 px-4 sm:px-5 border-b border-gray-100 flex justify-between items-center bg-gray-50/80 shrink-0 z-20">
-          <div className="flex items-center gap-2.5">
-            <div className="size-8 bg-[#2648E7]/10 text-[#2648E7] rounded-xl flex items-center justify-center shadow-xs">
+        <div className="min-h-14 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 sm:py-3 px-3.5 sm:px-5 border-b border-gray-100 flex justify-between items-center gap-2 bg-gray-50/80 shrink-0 z-20">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="size-8 bg-[#2648E7]/10 text-[#2648E7] rounded-xl flex items-center justify-center shrink-0 shadow-xs">
               <Building size={18} />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 leading-tight">Daily Progress Report (DPR)</h2>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  Universal Area Progress
-                </span>
-              </div>
-              <p className="text-[11px] text-gray-500">Record site work, log area executed, and deduct consumed inventory</p>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-gray-900 leading-tight truncate">
+                Daily Progress Report (DPR)
+              </h2>
+              <p className="hidden sm:block text-[11px] text-gray-500 truncate">
+                Record site work, optional milestone progress, and consumed materials
+              </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="size-8 rounded-full hover:bg-gray-200/80 flex items-center justify-center text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
+            aria-label="Close DPR modal"
+            className="size-8 rounded-full hover:bg-gray-200/80 flex items-center justify-center text-gray-500 hover:text-gray-800 transition-colors cursor-pointer shrink-0"
           >
             <X size={18} />
           </button>
@@ -919,7 +999,7 @@ export default function SmartDprModal({
               
               {/* Card 1: SINGLE UNIFIED TEXTAREA FOR SITE WORK REPORT & SUMMARY */}
               <div className="bg-white border border-gray-200 rounded-2xl p-3.5 flex flex-col gap-2.5 shrink-0 shadow-xs">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[11px] font-black uppercase tracking-wider text-gray-800">
                       Site Work Report & Summary *
@@ -927,12 +1007,12 @@ export default function SmartDprModal({
                   </div>
 
                   {/* Speech Dictation Mode Toggle */}
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <div className="inline-flex rounded-lg p-0.5 bg-gray-100 border border-gray-200 text-xs">
                       <button
                         type="button"
                         onClick={() => setInputMode('voice')}
-                        className={`px-2 py-0.5 rounded-md font-semibold text-[11px] transition-colors flex items-center gap-1 cursor-pointer ${
+                        className={`px-2 py-0.5 rounded-md font-semibold text-[11px] whitespace-nowrap transition-colors flex items-center gap-1 cursor-pointer ${
                           inputMode === 'voice'
                             ? 'bg-[#2648E7] text-white shadow-xs'
                             : 'text-gray-600 hover:text-gray-900'
@@ -943,7 +1023,7 @@ export default function SmartDprModal({
                       <button
                         type="button"
                         onClick={() => setInputMode('text')}
-                        className={`px-2 py-0.5 rounded-md font-semibold text-[11px] transition-colors flex items-center gap-1 cursor-pointer ${
+                        className={`px-2 py-0.5 rounded-md font-semibold text-[11px] whitespace-nowrap transition-colors flex items-center gap-1 cursor-pointer ${
                           inputMode === 'text'
                             ? 'bg-[#2648E7] text-white shadow-xs'
                             : 'text-gray-600 hover:text-gray-900'
@@ -1060,22 +1140,106 @@ export default function SmartDprModal({
                 </p>
               </div>
 
-              {/* Card 2: UNIVERSAL MILESTONE PROGRESS (AREA-BASED ONLY) */}
+              {/* Card 2: OPTIONAL MILESTONE PROGRESS + INLINE CREATE MILESTONE */}
               <div className="bg-white border border-gray-200 rounded-2xl p-3.5 flex flex-col gap-3 shrink-0 shadow-xs">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[11px] font-black uppercase tracking-wider text-gray-800 flex items-center gap-1.5">
                     <Calendar size={13} className="text-[#2648E7]" />
-                    Milestone Progress Tracking
+                    Milestone Progress (Optional)
                   </span>
-                  <span className="text-[10px] font-semibold text-gray-400">
-                    Real progress based on area executed
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCreateMilestone((prev) => !prev);
+                      setCreateMsError(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2648E7]/10 hover:bg-[#2648E7]/20 text-[#2648E7] text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    <Plus size={12} /> {showCreateMilestone ? 'Close' : 'New Milestone'}
+                  </button>
                 </div>
+
+                {/* Inline New Milestone Creator */}
+                {showCreateMilestone && (
+                  <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-2.5 animate-in fade-in duration-150">
+                    <p className="text-[11px] font-bold text-gray-900">Create Milestone for This Project</p>
+                    {createMsError && (
+                      <p className="text-[11px] font-semibold text-red-600 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                        {createMsError}
+                      </p>
+                    )}
+                    <input
+                      type="text"
+                      value={newMsName}
+                      onChange={(e) => setNewMsName(e.target.value)}
+                      placeholder="Milestone title (e.g. First Floor Slab)"
+                      className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs font-semibold text-gray-900 outline-none focus:border-[#2648E7]"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Target Date</label>
+                        <input
+                          type="date"
+                          value={newMsTargetDate}
+                          onChange={(e) => setNewMsTargetDate(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-800 outline-none focus:border-[#2648E7]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Target Area</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={newMsTotalArea}
+                          onChange={(e) => setNewMsTotalArea(e.target.value)}
+                          placeholder="e.g. 1200"
+                          className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-800 outline-none focus:border-[#2648E7]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Unit</label>
+                        <select
+                          value={newMsUnit}
+                          onChange={(e) => setNewMsUnit(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-800 outline-none focus:border-[#2648E7]"
+                        >
+                          <option value="sq ft">sq ft</option>
+                          <option value="sq m">sq m</option>
+                          <option value="rft">rft</option>
+                          <option value="units">units</option>
+                          <option value="floors">floors</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCreateMilestone(false);
+                          setCreateMsError(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-gray-600 hover:bg-white cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={creatingMilestone}
+                        onClick={handleCreateInlineMilestone}
+                        className="px-3 py-1.5 rounded-lg bg-[#2648E7] hover:bg-[#1a35b3] text-white text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                      >
+                        {creatingMilestone ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                        {creatingMilestone ? 'Creating...' : 'Create & Link'}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Milestone Select */}
                 <div>
                   <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                    Link Milestone
+                    Link Milestone (Optional)
                   </label>
                   <div className="relative">
                     <select
@@ -1084,7 +1248,7 @@ export default function SmartDprModal({
                         setFormMilestoneId(e.target.value);
                         setFormWorkCompletedArea('');
                       }}
-                      className="w-full px-3 py-2 bg-gray-50/80 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-[#2648E7] focus:bg-white cursor-pointer appearance-none"
+                      className="w-full px-3 py-2 bg-gray-50/80 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:border-[#2648E7] focus:bg-white cursor-pointer appearance-none pr-8 truncate"
                     >
                       <option value="">-- No Milestone Linked --</option>
                       {effectiveMilestones.map((m) => (
@@ -1165,7 +1329,7 @@ export default function SmartDprModal({
                   </div>
                 ) : (
                   <p className="text-[11px] text-gray-400 italic">
-                    Select a milestone above to log work progress against project targets.
+                    Optional — link a milestone to track area progress, or submit DPR without one.
                   </p>
                 )}
 
@@ -1455,14 +1619,14 @@ export default function SmartDprModal({
         </div>
 
         {/* ─── MODAL FOOTER ─── */}
-        <div className="h-16 px-3 sm:px-5 border-t border-gray-100 bg-gray-50/90 backdrop-blur-sm flex items-center justify-between shrink-0 z-20">
+        <div className="min-h-16 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] px-3 sm:px-5 border-t border-gray-100 bg-gray-50/90 backdrop-blur-sm flex items-center justify-between gap-2 shrink-0 z-20">
           <div className="flex items-center gap-2">
             <span className="text-xs text-gray-500 hidden sm:inline">
               Work Report + Area Progress + Inventory deduction saved in 1 step.
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ml-auto">
             <button
               type="button"
               onClick={onClose}
