@@ -29,7 +29,27 @@ export const PATCH = withAuth(async (req: NextRequest, user, ctx?: Ctx) => {
   }
   const parsed = await validateBody(req, UpdateMilestoneSchema);
   if ("error" in parsed) return parsed.error;
-  const milestone = await updateMilestone(id, parsed.data);
+  const payload =
+    user.role === "SITE_SUPERVISOR"
+      ? {
+          status:
+            parsed.data.status === "COMPLETED"
+              ? ("COMPLETED" as const)
+              : parsed.data.status
+              ? ("IN_PROGRESS" as const)
+              : undefined,
+          progress_percentage:
+            parsed.data.status === "COMPLETED"
+              ? 100
+              : parsed.data.status
+              ? 0
+              : undefined,
+          work_details: parsed.data.work_details,
+          pending_reason: parsed.data.pending_reason,
+          problem_statement: parsed.data.problem_statement,
+        }
+      : parsed.data;
+  const milestone = await updateMilestone(id, payload);
   return ok(milestone, "Milestone updated");
 });
 

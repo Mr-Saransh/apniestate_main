@@ -769,9 +769,13 @@ model Milestone {
   progress_percentage Int?            @default(0)
   total_area          Float?          @default(0)
   completed_area      Float?          @default(0)
-  area_unit           String?         @default("sq m")
-  status              MilestoneStatus @default(PENDING)
-  created_at          DateTime        @default(now())
+  area_unit               String?         @default("sq m")
+  status                  MilestoneStatus @default(PENDING)
+  work_details            String?
+  pending_reason          String?
+  problem_statement       String?
+  supervisor_submitted_at DateTime?
+  created_at              DateTime        @default(now())
   updated_at          DateTime        @updatedAt
 
   project       Project       @relation(fields: [project_id], references: [id])

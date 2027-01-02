@@ -46,6 +46,26 @@ interface ProjectSummary {
     completionPercent: number;
     nextMilestone: { name: string; targetDate: string } | null;
     recentDpr: { date: string; summary: string; site: string } | null;
+    recentDprs?: {
+      id: string;
+      date: string;
+      summary: string;
+      site: string;
+      submitter: string;
+      status: string;
+      reasonsForDelay?: string | null;
+    }[];
+    supervisorProblems?: {
+      id: string;
+      source: 'MILESTONE' | 'DPR';
+      title: string;
+      problemStatement: string | null;
+      pendingReason: string | null;
+      date: string;
+      siteName?: string | null;
+      reporterName?: string | null;
+      link: string;
+    }[];
     totalMilestones: number; completedMilestones: number;
   };
   recentActivity: { id: string; type: string; action: string; description: string; time: string; metadata: any }[];
@@ -152,6 +172,8 @@ export default function ProjectCommandCenter() {
   const summary = data?.todaySummary;
   const progress = data?.progress;
   const intel = data?.projectIntelligence;
+  const recentDprs = progress?.recentDprs || [];
+  const supervisorProblems = progress?.supervisorProblems || [];
 
   const budgetNum = project?.budget || 0;
   const actualSpendNum = project?.actual_cost || 0;
@@ -231,7 +253,7 @@ export default function ProjectCommandCenter() {
           label: "Daily DPR",
           sub: "Site Log",
           bg: progress?.recentDpr ? "bg-emerald-50" : "bg-amber-50",
-          link: "/dpr",
+          link: "/progress?tab=dpr",
         },
       ];
 
@@ -239,7 +261,7 @@ export default function ProjectCommandCenter() {
     ? [
         { icon: <IndianRupee size={18} />, label: "Add Expense", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/finance?create=true" },
         { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
-        { icon: <BookOpen size={18} />, label: "Daily DPRs", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/dpr" },
+        { icon: <BookOpen size={18} />, label: "Daily DPRs", bg: "bg-emerald-50", textClass: "text-emerald-700", link: "/progress?tab=dpr" },
         { icon: <FileText size={18} />, label: "Quotations", bg: "bg-orange-50", textClass: "text-orange-700", link: "/purchase?tab=quotations" },
         ...(canViewReports
           ? [{ icon: <FileBarChart size={18} />, label: "Reports", bg: "bg-purple-50", textClass: "text-purple-700", link: "/reports" }]
@@ -249,7 +271,7 @@ export default function ProjectCommandCenter() {
           : [{ icon: <Wallet size={18} />, label: "Analysis", bg: "bg-blue-50", textClass: "text-blue-700", link: "/project-intelligence?tab=intelligence" }]),
       ]
     : [
-        { icon: <BookOpen size={18} />, label: "Daily DPRs", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/dpr" },
+        { icon: <BookOpen size={18} />, label: "Daily DPRs", style: { backgroundColor: "#2648E7" }, textClass: "text-white", link: "/progress?tab=dpr" },
         { icon: <Package size={18} />, label: "Materials", bg: "bg-amber-50", textClass: "text-amber-700", link: "/purchase?tab=materials" },
         { icon: <Users size={18} />, label: "Attendance", bg: "bg-purple-50", textClass: "text-purple-700", link: "/operations?tab=labour" },
         { icon: <IndianRupee size={18} />, label: "Daily Expense", bg: "bg-blue-50", textClass: "text-blue-700", link: "/finance?tab=expenses" },
@@ -387,67 +409,155 @@ export default function ProjectCommandCenter() {
       {/* 4. Project Health Index (Expandable Summary) */}
       <SmartProjectHealth data={data} initiallyExpanded={false} hideFinance={!canSeeFinance} />
 
-      {/* 5. Next Milestone & Site Command */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div>
-          <SectionLabel>Next Milestone</SectionLabel>
-          {progress?.nextMilestone ? (
+      {/* 5. Recent DPRs & Site Command (plus highlighted Supervisor Problems) */}
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">Recent DPRs</p>
+              <button
+                type="button"
+                onClick={() => navigate('/progress?tab=dpr')}
+                className="text-[11px] font-bold text-[#2648E7] hover:underline flex items-center gap-0.5 cursor-pointer"
+              >
+                View all <ChevronRight size={12} />
+              </button>
+            </div>
             <Card
-              onClick={() => navigate('/progress?tab=timeline')}
-              className="p-3.5 flex items-center gap-3.5 h-[calc(100%-24px)] group"
+              onClick={() => navigate('/progress?tab=dpr')}
+              className="p-3.5 h-[calc(100%-24px)] group flex flex-col justify-center"
             >
-              <div className="size-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: "#FCC300" }}>
-                <Calendar size={18} className="text-gray-900" />
+              {recentDprs.length > 0 ? (
+                <div className="divide-y divide-border/60">
+                  {recentDprs.slice(0, 3).map((dpr) => (
+                    <div key={dpr.id} className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[11px] font-bold text-foreground truncate">{dpr.site || 'Site Log'}</span>
+                          <span className="text-[10px] text-muted-foreground">
+                            · {new Date(dpr.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                          </span>
+                          {dpr.reasonsForDelay && (
+                            <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                              Problem Noted
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate mt-0.5">{dpr.summary}</p>
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md shrink-0">
+                        {dpr.submitter}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : progress?.recentDpr ? (
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-xl bg-blue-50 text-[#2648E7] flex items-center justify-center shrink-0">
+                    <BookOpen size={18} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-sm text-foreground truncate group-hover:text-[#2648E7] transition-colors">
+                      {progress.recentDpr.site}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground truncate mt-0.5">{progress.recentDpr.summary}</p>
+                  </div>
+                  <ChevronRight size={14} className="text-muted-foreground group-hover:text-[#2648E7] shrink-0" />
+                </div>
+              ) : (
+                <div className="flex items-center gap-3.5">
+                  <div className="size-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <BookOpen size={18} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-sm text-foreground">No DPRs Submitted Yet</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">Tap to view or submit daily progress</p>
+                  </div>
+                  <ChevronRight size={14} className="text-muted-foreground group-hover:text-[#2648E7]" />
+                </div>
+              )}
+            </Card>
+          </div>
+
+          <div>
+            <SectionLabel>Site Command</SectionLabel>
+            <Card
+              onClick={() => navigate('/operations?tab=labour')}
+              className="p-3.5 flex items-center gap-3 h-[calc(100%-24px)] group"
+            >
+              <div className="size-10 rounded-full bg-[#2648E7]/10 flex items-center justify-center shrink-0">
+                <HardHat size={18} className="text-[#2648E7]" />
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Site Supervisor / Engineer</p>
                 <p className="font-bold text-sm text-foreground truncate group-hover:text-[#2648E7] transition-colors">
-                  {progress.nextMilestone.name}
-                </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                  Due: {new Date(progress.nextMilestone.targetDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                  {project?.supervisor || 'Not Assigned'}
                 </p>
               </div>
-              <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md shrink-0">
-                {Math.max(0, Math.ceil((new Date(progress.nextMilestone.targetDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))}d left
+              <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full font-bold shrink-0">
+                On Site →
               </span>
             </Card>
-          ) : (
-            <Card
-              onClick={() => navigate('/progress?tab=timeline')}
-              className="p-3.5 flex items-center gap-3.5 h-[calc(100%-24px)] group"
-            >
-              <div className="size-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                <CheckCircle2 size={18} />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-bold text-sm text-foreground">All Milestones Completed</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Schedule is on track</p>
-              </div>
-              <ChevronRight size={14} className="text-muted-foreground group-hover:text-[#2648E7]" />
-            </Card>
-          )}
+          </div>
         </div>
 
-        <div>
-          <SectionLabel>Site Command</SectionLabel>
-          <Card
-            onClick={() => navigate('/operations?tab=labour')}
-            className="p-3.5 flex items-center gap-3 h-[calc(100%-24px)] group"
-          >
-            <div className="size-10 rounded-full bg-[#2648E7]/10 flex items-center justify-center shrink-0">
-              <HardHat size={18} className="text-[#2648E7]" />
+        {supervisorProblems.length > 0 && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50/75 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="size-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle size={15} />
+                </span>
+                <p className="text-xs font-extrabold text-rose-950 uppercase tracking-wider truncate">
+                  Supervisor Problems & Delays ({supervisorProblems.length})
+                </p>
+              </div>
+              <span className="text-[10px] font-bold text-rose-700 bg-white border border-rose-200 px-2 py-0.5 rounded-full shrink-0">
+                Attention
+              </span>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Site Supervisor / Engineer</p>
-              <p className="font-bold text-sm text-foreground truncate group-hover:text-[#2648E7] transition-colors">
-                {project?.supervisor || 'Not Assigned'}
-              </p>
+            <div className="space-y-2">
+              {supervisorProblems.map((prob) => (
+                <div
+                  key={`${prob.source}-${prob.id}`}
+                  onClick={() => navigate(prob.link || '/progress?tab=timeline')}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(prob.link || '/progress?tab=timeline'); } }}
+                  className="bg-white/95 hover:bg-white rounded-xl border border-rose-200/80 p-3 cursor-pointer transition-all hover:shadow-xs flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                        {prob.source === 'MILESTONE' ? 'Milestone' : 'DPR'}
+                      </span>
+                      <span className="text-xs font-bold text-foreground truncate">{prob.title}</span>
+                      {prob.reporterName && (
+                        <span className="text-[11px] text-muted-foreground">· {prob.reporterName}</span>
+                      )}
+                      {prob.date && (
+                        <span className="text-[10px] text-muted-foreground">
+                          · {new Date(prob.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                        </span>
+                      )}
+                    </div>
+                    {prob.problemStatement && (
+                      <p className="text-xs text-rose-900">
+                        <strong className="font-bold">Problem:</strong> {prob.problemStatement}
+                      </p>
+                    )}
+                    {prob.pendingReason && (
+                      <p className="text-xs text-amber-900">
+                        <strong className="font-bold">Pending Reason:</strong> {prob.pendingReason}
+                      </p>
+                    )}
+                  </div>
+                  <ChevronRight size={14} className="text-rose-500 shrink-0 mt-1" />
+                </div>
+              ))}
             </div>
-            <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full font-bold shrink-0">
-              On Site →
-            </span>
-          </Card>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* 6. Quick Actions */}

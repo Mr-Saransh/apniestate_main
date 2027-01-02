@@ -24,7 +24,10 @@ export const POST = withAuth(async (req: NextRequest, user) => {
       .replace(/[^a-z0-9_-]/g, "");
     const scope = ALLOWED_SCOPES.has(rawScope) ? rawScope : "general";
 
-    if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+    const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+    const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+    if (!cloudName || !apiKey || !apiSecret) {
       return badRequest("Cloud storage is not configured.");
     }
 
@@ -35,8 +38,8 @@ export const POST = withAuth(async (req: NextRequest, user) => {
       signature: sig.signature,
       timestamp: sig.timestamp,
       folder: sig.folder,
-      cloudName: process.env.CLOUDINARY_CLOUD_NAME,
-      apiKey: process.env.CLOUDINARY_API_KEY,
+      cloudName,
+      apiKey,
     });
   } catch (err: any) {
     console.error("Cloudinary signature error:", err);

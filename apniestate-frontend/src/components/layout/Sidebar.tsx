@@ -9,7 +9,7 @@ import Logo from '@/components/shared/Logo';
 import {
   LayoutDashboard, Building2, ShoppingCart, Wallet, Users,
   BarChart2, FileSpreadsheet, Package, ClipboardList, Archive,
-  Truck, BookOpen, FolderOpen, FileBarChart, Bell, Settings, X,
+  Truck, FolderOpen, FileBarChart, Bell, Settings, X,
   LogOut, UserCheck, GitCommit, Clock, IndianRupee, Calendar,
   Sparkles, Layers, Lock, Shield, Handshake, Briefcase, Receipt, ListTodo,
   ChevronDown, ChevronRight, MessageSquareWarning
@@ -111,7 +111,6 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
     },
     {
       label: "More", items: [
-        { id: "/dpr", label: "DPR", icon: BookOpen },
         { id: "/users", label: "Users", icon: Users },
         { id: "/reports", label: "Reports", icon: FileBarChart },
         { id: "/milestone-report", label: "Milestone Prog. Report", icon: FileBarChart },
@@ -262,7 +261,7 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
             const allowed = ['/dashboard', '/finance', '/purchase', '/operations', '/reports', '/boq', '/purchase-orders', '/inventory', '/vendors', '/documents', '/employee-reports', '/notifications', '/settings'];
             items = items.filter(item => allowed.includes(item.id));
           } else if (role === 'PROJECT_MANAGER') {
-            const allowed = ['/dashboard', '/projects', '/progress', '/purchase', '/finance', '/operations', '/boq', '/material-requests', '/purchase-orders', '/inventory', '/vendors', '/dpr', '/documents', '/reports', '/milestone-report', '/employee-reports', '/notifications', '/settings'];
+            const allowed = ['/dashboard', '/projects', '/progress', '/purchase', '/finance', '/operations', '/boq', '/material-requests', '/purchase-orders', '/inventory', '/vendors', '/documents', '/reports', '/milestone-report', '/employee-reports', '/notifications', '/settings'];
             items = items.filter(item => allowed.includes(item.id));
           } else if (role === 'SITE_SUPERVISOR') {
             items = items.filter(item => item.id !== '/reports' && item.id !== '/milestone-report');

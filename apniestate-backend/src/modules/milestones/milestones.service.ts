@@ -19,6 +19,37 @@ export async function getMilestones(projectId?: string, allowedProjectIds?: stri
     orderBy: { target_date: "asc" },
   });
 
+  const msIds = milestones.map((m) => m.id);
+  const attachments =
+    msIds.length > 0
+      ? await prisma.attachment.findMany({
+          where: {
+            entity_type: "MILESTONE",
+            entity_id: { in: msIds },
+            deleted_at: null,
+          },
+          select: {
+            id: true,
+            entity_id: true,
+            category: true,
+            file_name: true,
+            original_name: true,
+            mime_type: true,
+            secure_url: true,
+            thumbnail_url: true,
+            created_at: true,
+          },
+          orderBy: { created_at: "desc" },
+        })
+      : [];
+
+  const attMap = new Map<string, typeof attachments>();
+  for (const att of attachments) {
+    const list = attMap.get(att.entity_id) || [];
+    list.push(att);
+    attMap.set(att.entity_id, list);
+  }
+
   return milestones.map(m => {
     const schedule = calculateScheduleStatus({
       status: m.status,
@@ -33,6 +64,7 @@ export async function getMilestones(projectId?: string, allowedProjectIds?: stri
 
     return {
       ...m,
+      attachments: attMap.get(m.id) || [],
       planned_start_date: m.planned_start_date,
       planned_end_date: m.planned_end_date || m.target_date,
       actual_start_date: m.actual_start_date,
@@ -55,6 +87,26 @@ export async function getMilestoneById(id: string) {
 
   if (!m) return null;
 
+  const attachments = await prisma.attachment.findMany({
+    where: {
+      entity_type: "MILESTONE",
+      entity_id: m.id,
+      deleted_at: null,
+    },
+    select: {
+      id: true,
+      entity_id: true,
+      category: true,
+      file_name: true,
+      original_name: true,
+      mime_type: true,
+      secure_url: true,
+      thumbnail_url: true,
+      created_at: true,
+    },
+    orderBy: { created_at: "desc" },
+  });
+
   const schedule = calculateScheduleStatus({
     status: m.status,
     planned_start_date: m.planned_start_date,
@@ -68,6 +120,7 @@ export async function getMilestoneById(id: string) {
 
   return {
     ...m,
+    attachments,
     planned_start_date: m.planned_start_date,
     planned_end_date: m.planned_end_date || m.target_date,
     actual_start_date: m.actual_start_date,
@@ -138,6 +191,9 @@ export async function createMilestone(data: z.infer<typeof CreateMilestoneSchema
       completed_area: completedArea,
       area_unit: areaUnit,
       status,
+      work_details: data.work_details?.trim() || null,
+      pending_reason: data.pending_reason?.trim() || null,
+      problem_statement: data.problem_statement?.trim() || null,
     },
     include: {
       project: { select: { id: true, name: true } },
@@ -174,16 +230,37 @@ export async function updateMilestone(id: string, data: z.infer<typeof UpdateMil
   if (data.description !== undefined) updateData.description = data.description;
   if (data.weight !== undefined) updateData.weight = data.weight;
   if (data.progress_percentage !== undefined) updateData.progress_percentage = data.progress_percentage;
+  if (data.work_details !== undefined) {
+    updateData.work_details = data.work_details ? data.work_details.trim() : null;
+  }
+  if (data.pending_reason !== undefined) {
+    updateData.pending_reason = data.pending_reason ? data.pending_reason.trim() : null;
+  }
+  if (data.problem_statement !== undefined) {
+    updateData.problem_statement = data.problem_statement ? data.problem_statement.trim() : null;
+  }
+  if (
+    data.work_details !== undefined ||
+    data.pending_reason !== undefined ||
+    data.problem_statement !== undefined ||
+    data.status !== undefined
+  ) {
+    updateData.supervisor_submitted_at = new Date();
+  }
 
   if (data.total_area !== undefined) updateData.total_area = data.total_area !== null ? Number(data.total_area) : 0;
   if (data.completed_area !== undefined) updateData.completed_area = data.completed_area !== null ? Number(data.completed_area) : 0;
   if (data.area_unit !== undefined) updateData.area_unit = data.area_unit ? data.area_unit.trim() : 'sq m';
 
-  // Area-based universal progress calculation
+  // Area-based progress calculation (only recompute when area changes and not explicitly completed)
   const effectiveTotalArea = updateData.total_area !== undefined ? updateData.total_area : (existing.total_area || 0);
   const effectiveCompletedArea = updateData.completed_area !== undefined ? updateData.completed_area : (existing.completed_area || 0);
 
-  if (effectiveTotalArea > 0) {
+  if (
+    effectiveTotalArea > 0 &&
+    data.status !== 'COMPLETED' &&
+    (data.completed_area !== undefined || data.total_area !== undefined)
+  ) {
     const calcProgress = Math.min(100, Math.round((effectiveCompletedArea / effectiveTotalArea) * 100));
     updateData.progress_percentage = calcProgress;
     if (calcProgress >= 100) {

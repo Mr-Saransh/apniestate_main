@@ -1,5 +1,16 @@
 import { apiClient } from './client';
 
+export interface MilestoneAttachment {
+  id: string;
+  file_name: string;
+  original_name?: string | null;
+  secure_url: string;
+  thumbnail_url?: string | null;
+  mime_type: string;
+  category?: string | null;
+  created_at?: string;
+}
+
 export interface Milestone {
   id: string;
   project_id: string;
@@ -21,6 +32,11 @@ export interface Milestone {
   completed_area?: number | null;
   area_unit?: string | null;
   status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'DELAYED';
+  work_details?: string | null;
+  pending_reason?: string | null;
+  problem_statement?: string | null;
+  supervisor_submitted_at?: string | null;
+  attachments?: MilestoneAttachment[];
   created_at: string;
   updated_at: string;
 }
@@ -57,6 +73,9 @@ export interface UpdateMilestoneData {
   area_unit?: string | null;
   status?: Milestone['status'];
   actual_date?: string | null;
+  work_details?: string | null;
+  pending_reason?: string | null;
+  problem_statement?: string | null;
 }
 
 export const milestonesApi = {

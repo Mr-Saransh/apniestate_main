@@ -67,7 +67,7 @@ export async function apiAccess(path: string, method: string, actor: JWTPayload,
     case "attendance": case "labour-logs": return field || read && accountant;
     case "labour-categories": return read && !inventory;
     case "tasks": case "dpr": return field || read && accountant;
-    case "milestones": return pm || (supervisor && method === "POST") || (read && !inventory);
+    case "milestones": return pm || (supervisor && (method === "POST" || method === "PATCH")) || (read && !inventory);
     case "project-intelligence": return pm || read && !inventory;
     case "cost-intelligence": return accountant;
     case "workers": return read && !inventory;

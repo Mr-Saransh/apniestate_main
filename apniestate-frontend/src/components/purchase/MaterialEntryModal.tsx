@@ -299,9 +299,13 @@ export default function MaterialEntryModal({
     setSaving(true);
     try {
       let billUrl: string | undefined;
+      let billFileName: string | undefined;
+      let billMimeType: string | undefined;
       if (billFile) {
         const uploaded = await uploadFileSmart(billFile, { scope: 'materials' });
         billUrl = uploaded.secureUrl;
+        billFileName = uploaded.fileName;
+        billMimeType = uploaded.mimeType;
       }
 
       const now = new Date();
@@ -342,7 +346,7 @@ export default function MaterialEntryModal({
         deliverySpeed,
         quality,
         remarks: remarks.trim() || undefined,
-        ...(billUrl ? { billUrl } : {}),
+        ...(billUrl ? { billUrl, billFileName, billMimeType } : {}),
       };
 
       await purchaseApi.performAction(
@@ -760,6 +764,7 @@ export default function MaterialEntryModal({
           <ChallanCameraUpload
             label="Bill Photo (Optional)"
             value={billFile}
+            currentUrl={editingEntry?.billUrl || null}
             onChange={(file) => setBillFile(file)}
           />
 

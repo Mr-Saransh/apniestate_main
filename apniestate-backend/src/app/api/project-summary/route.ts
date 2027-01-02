@@ -142,7 +142,7 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       alerts.push({
         type: "NO_DPR",
         message: `${missing} site${missing > 1 ? 's' : ''} missing DPR today`,
-        link: "/dpr",
+        link: "/progress?tab=dpr",
         severity: "warning"
       });
     }
@@ -191,11 +191,77 @@ export const GET = withAuth(async (req: NextRequest, user) => {
       : milestones.length;
     const nextMilestone = milestones[nextMilestoneIdx] || null;
 
-    const recentDpr = await prisma.dailyReport.findFirst({
-      where: { site_id: { in: siteIds } },
-      orderBy: { report_date: "desc" },
-      include: { site: { select: { name: true } } }
+    const recentDprs = await prisma.dailyReport.findMany({
+      where: {
+        project_id: projectId,
+        deleted_at: null,
+      },
+      orderBy: [{ report_date: "desc" }, { created_at: "desc" }],
+      take: 5,
+      include: {
+        site: { select: { name: true } },
+        submitter: { select: { name: true, role: true } },
+        milestone: { select: { name: true } },
+      },
     });
+    const recentDpr = recentDprs[0] || null;
+
+    const supervisorProblems: Array<{
+      id: string;
+      source: "MILESTONE" | "DPR";
+      title: string;
+      problemStatement: string | null;
+      pendingReason: string | null;
+      date: string;
+      siteName?: string | null;
+      reporterName?: string | null;
+      link: string;
+    }> = [];
+
+    for (const m of milestones) {
+      const prob = m.problem_statement?.trim() || null;
+      const pend = m.pending_reason?.trim() || null;
+      if (prob || pend) {
+        supervisorProblems.push({
+          id: `ms-${m.id}`,
+          source: "MILESTONE",
+          title: m.name,
+          problemStatement: prob,
+          pendingReason: pend,
+          date: (m.supervisor_submitted_at || m.updated_at).toISOString(),
+          siteName: null,
+          reporterName: project.sites[0]?.supervisor?.name || null,
+          link: "/progress?tab=timeline",
+        });
+      }
+    }
+
+    for (const d of recentDprs) {
+      const delay = d.reasons_for_delay?.trim() || null;
+      const issuesText =
+        typeof d.issues_faced === "string"
+          ? d.issues_faced.trim()
+          : Array.isArray(d.issues_faced) && d.issues_faced.length > 0
+          ? d.issues_faced.map((x: any) => (typeof x === "string" ? x : x?.description || x?.title || "")).filter(Boolean).join(", ")
+          : null;
+      const safetyObs = d.safety_observations?.trim() || null;
+      const problemText = issuesText || safetyObs || null;
+      if (problemText || delay) {
+        supervisorProblems.push({
+          id: `dpr-${d.id}`,
+          source: "DPR",
+          title: d.site?.name ? `DPR · ${d.site.name}` : "Daily Progress Report",
+          problemStatement: problemText,
+          pendingReason: delay,
+          date: (d.report_date || d.created_at).toISOString(),
+          siteName: d.site?.name || null,
+          reporterName: d.submitter?.name || null,
+          link: "/progress?tab=dpr",
+        });
+      }
+    }
+
+    supervisorProblems.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
     // === RECENT ACTIVITY ===
     const recentActivity = await prisma.activityLog.findMany({
@@ -285,6 +351,16 @@ export const GET = withAuth(async (req: NextRequest, user) => {
           summary: recentDpr.summary,
           site: recentDpr.site?.name,
         } : null,
+        recentDprs: recentDprs.slice(0, 3).map((d) => ({
+          id: d.id,
+          date: d.report_date,
+          summary: d.summary || d.work_completed || "",
+          site: d.site?.name || "Site",
+          submitter: d.submitter?.name || "Team",
+          status: d.status,
+          reasonsForDelay: d.reasons_for_delay || null,
+        })),
+        supervisorProblems: supervisorProblems.slice(0, 5),
         totalMilestones: milestones.length,
         completedMilestones,
       },

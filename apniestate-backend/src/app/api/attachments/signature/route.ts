@@ -19,7 +19,10 @@ export const POST = withAuth(async (req: NextRequest, user) => {
       return forbidden();
     }
 
-    if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+    const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+    const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+    if (!cloudName || !apiKey || !apiSecret) {
       return badRequest("Cloud storage is not configured.");
     }
 
@@ -31,8 +34,8 @@ export const POST = withAuth(async (req: NextRequest, user) => {
       signature: signatureData.signature,
       timestamp: signatureData.timestamp,
       folder: signatureData.folder,
-      cloudName: process.env.CLOUDINARY_CLOUD_NAME,
-      apiKey: process.env.CLOUDINARY_API_KEY,
+      cloudName,
+      apiKey,
     });
   } catch (err: any) {
     console.error("Attachment signature error:", err);

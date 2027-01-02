@@ -61,7 +61,7 @@ export async function prepareUploadFile(file: File): Promise<File> {
 
   try {
     const forceJpeg = ext === 'heic' || ext === 'heif' || ext === 'bmp' || ext === 'tif' || ext === 'tiff';
-    const compressed = await imageCompression(file, {
+    let compressed = await imageCompression(file, {
       maxSizeMB: 0.9,
       maxWidthOrHeight: 1920,
       useWebWorker: false,
@@ -69,8 +69,23 @@ export async function prepareUploadFile(file: File): Promise<File> {
       ...(forceJpeg ? { fileType: 'image/jpeg' } : {}),
     });
 
-    const targetExt = forceJpeg ? 'jpg' : ext || 'jpg';
-    const baseName = file.name.replace(/\.[^/.]+$/, '') || 'upload';
+    if (compressed.size > 1.2 * 1024 * 1024) {
+      compressed = await imageCompression(compressed, {
+        maxSizeMB: 0.65,
+        maxWidthOrHeight: 1600,
+        useWebWorker: false,
+        initialQuality: 0.72,
+        fileType: 'image/jpeg',
+      });
+    }
+
+    const effectiveForceJpeg = forceJpeg || compressed.type === 'image/jpeg';
+    const targetExt = effectiveForceJpeg ? 'jpg' : ext || 'jpg';
+    const baseName =
+      (file.name.replace(/\.[^/.]+$/, '') || 'upload')
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 60) || 'upload';
     const finalName = `${baseName}.${targetExt}`;
     return new File([compressed], finalName, {
       type: compressed.type || (forceJpeg ? 'image/jpeg' : file.type || 'image/jpeg'),

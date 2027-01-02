@@ -664,7 +664,7 @@ export const POST = withAuth(async (request: Request, user: any) => {
     }
 
     if (action === 'RECEIVE_GOODS') {
-      const { projectId, poId, quality, items, billUrl, deliveryDate, deliveryTime, deliverySpeed, remarks } = payload;
+      const { projectId, poId, quality, items, billUrl, billFileName, billMimeType, deliveryDate, deliveryTime, deliverySpeed, remarks } = payload;
       const po = await prisma.purchaseOrder.findUnique({ 
         where: { id: poId },
         include: { items: { include: { material: true } } }
@@ -804,18 +804,25 @@ export const POST = withAuth(async (request: Request, user: any) => {
           }
         });
         
-        if (billUrl) {
+        if (billUrl && typeof billUrl === "string" && /^https?:\/\//i.test(billUrl.trim())) {
+          const cleanUrl = billUrl.trim();
+          const inferredMime =
+            billMimeType ||
+            (cleanUrl.toLowerCase().includes(".pdf") ? "application/pdf" : "image/jpeg");
+          const cleanName = String(billFileName || "bill_upload")
+            .replace(/[^a-zA-Z0-9._-]/g, "_")
+            .slice(0, 120);
           await tx.attachment.create({
             data: {
               entity_type: "GRN",
               entity_id: newGrn.id,
               category: "Bill",
-              file_name: "bill_upload",
-              mime_type: "image/jpeg",
-              secure_url: billUrl,
+              file_name: cleanName || "bill_upload",
+              mime_type: inferredMime,
+              secure_url: cleanUrl,
               uploaded_by: user.sub,
-              company_id: user.company_id
-            }
+              company_id: user.company_id || null,
+            },
           });
         }
 
@@ -1047,6 +1054,8 @@ export const POST = withAuth(async (request: Request, user: any) => {
         challanNumber,
         remarks,
         billUrl,
+        billFileName,
+        billMimeType,
       } = payload;
 
       if (!projectId) {
@@ -1275,17 +1284,26 @@ export const POST = withAuth(async (request: Request, user: any) => {
           },
         });
 
-        if (billUrl) {
+        if (billUrl && typeof billUrl === 'string' && /^https?:\/\//i.test(billUrl.trim())) {
+          const cleanUrl = billUrl.trim();
+          const inferredMime =
+            billMimeType ||
+            (cleanUrl.toLowerCase().includes('.pdf') ? 'application/pdf' : 'image/jpeg');
+          const cleanName = String(
+            billFileName || (challanNumber?.trim() ? `challan_${challanNumber.trim()}` : 'bill_upload')
+          )
+            .replace(/[^a-zA-Z0-9._-]/g, '_')
+            .slice(0, 120);
           await tx.attachment.create({
             data: {
               entity_type: 'GRN',
               entity_id: newGrn.id,
               category: 'Bill',
-              file_name: challanNumber?.trim() ? `challan_${challanNumber.trim()}` : 'bill_upload',
-              mime_type: 'image/jpeg',
-              secure_url: billUrl,
+              file_name: cleanName || 'bill_upload',
+              mime_type: inferredMime,
+              secure_url: cleanUrl,
               uploaded_by: user.sub,
-              company_id: user.company_id,
+              company_id: user.company_id || null,
             },
           });
         }
@@ -1427,6 +1445,8 @@ export const POST = withAuth(async (request: Request, user: any) => {
         challanNumber,
         remarks,
         billUrl,
+        billFileName,
+        billMimeType,
       } = payload;
 
       if (!grnId) {
@@ -1658,17 +1678,26 @@ export const POST = withAuth(async (request: Request, user: any) => {
           await tx.attachment.deleteMany({
             where: { entity_type: 'GRN', entity_id: existingGrn.id, category: 'Bill' },
           });
-          if (billUrl) {
+          if (billUrl && typeof billUrl === 'string' && /^https?:\/\//i.test(billUrl.trim())) {
+            const cleanUrl = billUrl.trim();
+            const inferredMime =
+              billMimeType ||
+              (cleanUrl.toLowerCase().includes('.pdf') ? 'application/pdf' : 'image/jpeg');
+            const cleanName = String(
+              billFileName || (challanNumber?.trim() ? `challan_${challanNumber.trim()}` : 'bill_upload')
+            )
+              .replace(/[^a-zA-Z0-9._-]/g, '_')
+              .slice(0, 120);
             await tx.attachment.create({
               data: {
                 entity_type: 'GRN',
                 entity_id: existingGrn.id,
                 category: 'Bill',
-                file_name: challanNumber?.trim() ? `challan_${challanNumber.trim()}` : 'bill_upload',
-                mime_type: 'image/jpeg',
-                secure_url: billUrl,
+                file_name: cleanName || 'bill_upload',
+                mime_type: inferredMime,
+                secure_url: cleanUrl,
                 uploaded_by: user.sub,
-                company_id: user.company_id,
+                company_id: user.company_id || null,
               },
             });
           }
@@ -1908,6 +1937,9 @@ export const POST = withAuth(async (request: Request, user: any) => {
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (error: any) {
     console.error('Purchase Actions API Error:', error);
-    return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 400 });
+    const safeMsg = String(error?.message || 'Unable to process material action.')
+      .replace(/prisma|invocation|postgres(ql)?:|database_url/gi, 'server')
+      .slice(0, 300);
+    return NextResponse.json({ success: false, error: safeMsg }, { status: 400 });
   }
 });

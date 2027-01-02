@@ -2,6 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/middleware/auth.middleware";
 import cloudinary, { configureCloudinary, isAllowedUpload, isImageUpload } from "@/lib/cloudinary";
 
+export const maxDuration = 60;
+
+function sanitizePublicIdSegment(rawName: string): string {
+  const base = String(rawName || "file")
+    .replace(/\.[^/.]+$/, "")
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${base || "upload"}_${Date.now()}_${rand}`;
+}
+
 export const POST = withAuth(async (req: NextRequest, user) => {
   try {
     configureCloudinary();
@@ -23,15 +35,17 @@ export const POST = withAuth(async (req: NextRequest, user) => {
     const buffer = Buffer.from(bytes);
     const folder = `apniestate/${user.company_id || "shared"}/${scopeRaw}`;
     const isImage = isImageUpload(file.name, file.type);
+    const safePublicId = sanitizePublicIdSegment(file.name);
 
     const uploadWithType = (resourceType: "image" | "raw" | "auto") =>
       new Promise<any>((resolve, reject) => {
         const uploadStream = cloudinary.uploader.upload_stream(
           {
             folder,
+            public_id: safePublicId,
             resource_type: resourceType,
-            use_filename: true,
             unique_filename: true,
+            overwrite: false,
           },
           (error, result) => {
             if (error) reject(error);
@@ -45,7 +59,7 @@ export const POST = withAuth(async (req: NextRequest, user) => {
     try {
       result = await uploadWithType(isImage ? "image" : "raw");
     } catch (primaryErr) {
-      result = await uploadWithType(isImage ? "auto" : "auto").catch(() => {
+      result = await uploadWithType("auto").catch(() => {
         throw primaryErr;
       });
     }
@@ -65,9 +79,13 @@ export const POST = withAuth(async (req: NextRequest, user) => {
     });
   } catch (error: any) {
     console.error("Cloudinary upload error:", error);
+    const status =
+      typeof error?.http_code === "number" && error.http_code >= 400 && error.http_code < 500
+        ? 400
+        : 500;
     return NextResponse.json(
       { success: false, error: error?.message || "Failed to upload file" },
-      { status: 500 }
+      { status }
     );
   }
 });

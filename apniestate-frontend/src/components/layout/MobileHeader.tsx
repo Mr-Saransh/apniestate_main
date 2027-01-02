@@ -19,6 +19,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/finance': 'Finance',
   '/documents': 'Documents',
   '/sites': 'Sites',
+  '/progress': 'Progress',
   '/vendors': 'Vendors',
   '/reports': 'Reports & Analytics',
   '/settings': 'Company Settings',

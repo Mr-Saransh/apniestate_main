@@ -55,12 +55,12 @@ function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
-export default function DprPage() {
+export default function DprPage({ embedded = false }: { embedded?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const { projects, activeProject, activeProjectId, loading: projectLoading } = useProject();
 
-  const initialTab = searchParams.get('tab') === 'report' ? 'report' : 'list';
+  const initialTab = searchParams.get('tab') === 'report' || searchParams.get('dprView') === 'report' ? 'report' : 'list';
   const [activeTab, setActiveTab] = useState<'list' | 'report'>(initialTab);
 
   const isAdmin = isAdminRole(user);
@@ -134,7 +134,7 @@ export default function DprPage() {
   const [reportLoading, setReportLoading] = useState(false);
 
   useEffect(() => {
-    if (searchParams.get('tab') === 'report') setActiveTab('report');
+    if (searchParams.get('tab') === 'report' || searchParams.get('dprView') === 'report') setActiveTab('report');
     if (searchParams.get('action') === 'create') {
       setShowCreateModal(true);
       const next = new URLSearchParams(searchParams);
@@ -451,11 +451,11 @@ export default function DprPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 pb-24 space-y-5">
+    <div className={embedded ? 'space-y-4 pb-12' : 'max-w-5xl mx-auto px-4 sm:px-6 py-6 pb-24 space-y-5'}>
       {/* Compact Header + Tab Switch */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-xl font-bold text-slate-900">Daily Progress Reports</h1>
+          {!embedded && <h1 className="text-xl font-bold text-slate-900">Daily Progress Reports</h1>}
           <div className="inline-flex rounded-xl bg-slate-100 p-1">
             <button
               type="button"
